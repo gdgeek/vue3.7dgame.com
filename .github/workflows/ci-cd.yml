@@ -2,9 +2,9 @@ name: CI/CD
 
 on:
   push:
-    branches: [main, develop, publish]
+    branches: [main, develop, publish, test]
   pull_request:
-    branches: [main, master, develop, publish]
+    branches: [main, master, develop, publish, test]
   workflow_dispatch:
 
 concurrency:
@@ -65,7 +65,7 @@ jobs:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
     needs: test
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/publish')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/publish' || github.ref == 'refs/heads/test')
     # Registry writers share one cross-ref queue so mutable tags never race.
     concurrency:
       group: image-push-${{ github.repository }}
