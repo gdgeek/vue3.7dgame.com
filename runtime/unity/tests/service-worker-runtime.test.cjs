@@ -707,17 +707,24 @@ test("video range without an exposed Content-Range falls back to a complete stre
   const { runtime, messages } = sceneFailureFixture(async (_url, options) => {
     const range = options.headers.get("range");
     ranges.push(range);
-    if (!range) return new Response("abcdef", {
-      headers: { "content-type": "video/mp4", "content-length": "6" },
-    });
-    return new Response(new ReadableStream({
-      cancel() { cancelled = true; },
-    }), { status: 206 });
+    if (!range)
+      return new Response("abcdef", {
+        headers: { "content-type": "video/mp4", "content-length": "6" },
+      });
+    return new Response(
+      new ReadableStream({
+        cancel() {
+          cancelled = true;
+        },
+      }),
+      { status: 206 }
+    );
   });
-  const result = await runtime.dispatchFetch(new Request(
-    "https://data.7dgame.com/video/clip.mp4",
-    { headers: { range: "bytes=2-" } }
-  ));
+  const result = await runtime.dispatchFetch(
+    new Request("https://data.7dgame.com/video/clip.mp4", {
+      headers: { range: "bytes=2-" },
+    })
+  );
   assert.equal(result.status, 200);
   assert.equal(result.headers.get("content-type"), "video/mp4");
   assert.equal(await result.text(), "abcdef");
