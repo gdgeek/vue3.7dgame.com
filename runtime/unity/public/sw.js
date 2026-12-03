@@ -623,10 +623,11 @@ const cacheSceneResponse = async (cache, targetUrl, response) => {
   return true;
 };
 
-const fetchSceneTarget = (request, targetUrl) => {
+const fetchSceneTarget = (request, targetUrl, { includeRange = true } = {}) => {
   const headers = new Headers();
   const mode = request.mode === "no-cors" ? "no-cors" : "cors";
   for (const name of ["range", "if-none-match", "if-modified-since"]) {
+    if (name === "range" && !includeRange) continue;
     if (mode === "no-cors" && name !== "range") continue;
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
@@ -693,11 +694,11 @@ const reportSceneResourceFailure = async (event, targetUrl, reason, status) => {
   }
 };
 
-const fetchForegroundSceneTarget = async (event, targetUrl) => {
+const fetchForegroundSceneTarget = async (event, targetUrl, options) => {
   const report = (reason, status) => reportSceneResourceFailure(event, targetUrl, reason, status);
   let response;
   try {
-    response = await fetchSceneTarget(event.request, targetUrl);
+    response = await fetchSceneTarget(event.request, targetUrl, options);
   } catch (error) {
     await report("network");
     throw error;
@@ -709,7 +710,7 @@ const fetchForegroundSceneTarget = async (event, targetUrl) => {
     await report("http", response.status);
     return response;
   }
-  if (event.request.headers.has("range")) return response;
+  if (event.request.headers.has("range") && options?.includeRange !== false) return response;
 
   const reader = response.body && response.body.getReader();
   let first;
@@ -750,11 +751,23 @@ const fetchForegroundSceneTarget = async (event, targetUrl) => {
 const handleSceneResourceRequest = async (event, targetUrl) => {
   const request = event.request;
 
-  // Never materialize a complete cached body in memory to manufacture a Range
-  // response. A Range request and every oversized/unknown-size response goes
-  // directly upstream and is not written to Cache Storage.
-  if (request.headers.has("range") || request.mode === "no-cors") {
+  if (request.mode === "no-cors") {
     return responseForSceneClient(await fetchForegroundSceneTarget(event, targetUrl));
+  }
+
+  const hasRange = request.headers.has("range");
+  if (hasRange) {
+    const partial = await fetchForegroundSceneTarget(event, targetUrl);
+    if (
+      partial.status !== 206 ||
+      partial.headers.has("content-range") ||
+      !/\.(?:mp4|webm)$/i.test(new URL(targetUrl).pathname)
+    ) {
+      return responseForSceneClient(partial);
+    }
+    // Some CDNs omit Content-Range from their CORS exposed headers.
+    // Serve a complete representation rather than forwarding an invalid 206.
+    if (partial.body) await partial.body.cancel();
   }
 
   let cache = null;
@@ -766,7 +779,9 @@ const handleSceneResourceRequest = async (event, targetUrl) => {
     console.warn("[WebPreview] Scene cache unavailable; using network.", error);
   }
 
-  const upstream = await fetchForegroundSceneTarget(event, targetUrl);
+  const upstream = await fetchForegroundSceneTarget(event, targetUrl, {
+    includeRange: !hasRange,
+  });
   if (cache && isSceneResponseCacheCandidate(upstream)) {
     const candidate = upstream.clone();
     event.waitUntil(
