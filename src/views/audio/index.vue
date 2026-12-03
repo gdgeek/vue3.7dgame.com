@@ -252,7 +252,7 @@
         v-model="subtitleDialogVisible"
         :resource-id="currentAudio?.id ?? null"
         @saved="handleSubtitlesSaved"
-      />
+      ></AudioSubtitleDialog>
     </div>
   </TransitionWrapper>
 </template>
@@ -311,7 +311,7 @@ import { denseResourceCardGutter } from "@/utils/resourceGrid";
 const { t } = useI18n();
 const userStore = useUserStore();
 const canAuthorSubtitles = computed(() =>
-  userStore.isUserPermissionGreater("admin"),
+  userStore.isUserPermissionGreater("admin")
 );
 
 const {
@@ -590,7 +590,11 @@ const saveAudio = async (
       name,
       file_id,
     };
-    if (canAuthorSubtitles.value && totalFiles === 1 && uploadSubtitles.value.length) {
+    if (
+      canAuthorSubtitles.value &&
+      totalFiles === 1 &&
+      uploadSubtitles.value.length
+    ) {
       data.info = JSON.stringify({
         ...audioMetadata(info),
         subtitles: uploadSubtitles.value,

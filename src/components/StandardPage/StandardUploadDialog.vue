@@ -21,7 +21,10 @@
     />
     <div
       class="upload-area"
-      :class="{ 'is-dragover': isDragOver, 'is-disabled': isDisabled || preparing }"
+      :class="{
+        'is-dragover': isDragOver,
+        'is-disabled': isDisabled || preparing,
+      }"
       @dragover.prevent="onDragOver"
       @dragleave.prevent="onDragLeave"
       @drop.prevent="onDrop"

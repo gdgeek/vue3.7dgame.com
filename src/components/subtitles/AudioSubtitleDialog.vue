@@ -169,7 +169,7 @@
                   wrap="off"
                   maxlength="500"
                   placeholder="输入字幕内容"
-                />
+                ></textarea>
                 <span
                   v-if="cue.text"
                   class="subtitle-cell-summary"
@@ -194,7 +194,7 @@
                   wrap="off"
                   maxlength="500"
                   placeholder="输入译文（可留空）"
-                />
+                ></textarea>
                 <span
                   v-if="cue.translation"
                   class="subtitle-cell-summary"
@@ -228,7 +228,7 @@
           @seeking="time = player?.currentTime ?? -1"
           @ended="time = -1"
           @pause="mediaType === 'audio' && (time = -1)"
-        />
+        ></component>
         <div class="subtitle-preview-slot">
           <Transition name="subtitle-fade" mode="out-in">
             <div v-if="preview.length" class="subtitle-preview-caption">

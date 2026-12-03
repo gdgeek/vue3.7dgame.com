@@ -250,7 +250,7 @@
         :resource-id="currentVideo?.id ?? null"
         media-type="video"
         @saved="handleSubtitlesSaved"
-      />
+      ></AudioSubtitleDialog>
     </div>
   </TransitionWrapper>
 </template>
@@ -313,7 +313,7 @@ import {
 const { t } = useI18n();
 const userStore = useUserStore();
 const canAuthorSubtitles = computed(() =>
-  userStore.isUserPermissionGreater("admin"),
+  userStore.isUserPermissionGreater("admin")
 );
 
 type Vector2 = { x: number; y: number };
@@ -614,7 +614,11 @@ const saveVideo = async (
       info?: string;
       image_id?: number;
     } = { name, file_id };
-    if (canAuthorSubtitles.value && totalFiles === 1 && uploadSubtitles.value.length) {
+    if (
+      canAuthorSubtitles.value &&
+      totalFiles === 1 &&
+      uploadSubtitles.value.length
+    ) {
       data.info = JSON.stringify({
         ...audioMetadata(info),
         subtitles: uploadSubtitles.value,

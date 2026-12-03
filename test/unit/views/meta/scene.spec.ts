@@ -234,7 +234,6 @@ vi.mock("@/composables/useSceneSaveGuard", async (importOriginal) => {
   };
 });
 
-
 vi.mock("@/components/MrPP/ResourceDialog.vue", () => ({
   default: defineComponent({
     name: "ResourceDialogStub",
@@ -609,16 +608,21 @@ describe("views/meta/scene.vue", () => {
       sendReady("subtitle-editor-document");
       await flushAsync();
       (page.metaDetail.resources as unknown[]).push({ id: 22, type: "audio" });
-      window.dispatchEvent(new MessageEvent("message", {
-        source: document.querySelector("iframe")?.contentWindow,
-        origin: "https://editor.example.test",
-        data: { type: "EVENT", payload: { event, resourceId: 22 } },
-      }));
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: document.querySelector("iframe")?.contentWindow,
+          origin: "https://editor.example.test",
+          data: { type: "EVENT", payload: { event, resourceId: 22 } },
+        })
+      );
       await flushAsync();
       expect(document.querySelector(".subtitle-dialog-stub")).toBeNull();
       expect(page.subtitleDialogVisible).toBeUndefined();
       expect(mockPutMeta).not.toHaveBeenCalled();
-      expect(mockSendRequest).not.toHaveBeenCalledWith("media-subtitles-updated", expect.anything());
+      expect(mockSendRequest).not.toHaveBeenCalledWith(
+        "media-subtitles-updated",
+        expect.anything()
+      );
     }
   );
 
