@@ -229,6 +229,10 @@
           </div>
         </template>
         <template #info>
+          <MediaSubtitleBinding
+            v-if="viewDialogVisible && currentVideo"
+            :resource="currentVideo"
+          ></MediaSubtitleBinding>
           <div
             v-if="currentVideo && canAuthorSubtitles"
             class="subtitle-file-row subtitle-editor-entry"
@@ -252,6 +256,7 @@
 </template>
 
 <script setup lang="ts">
+import MediaSubtitleBinding from "@/views/subtitle/MediaSubtitleBinding.vue";
 import { logger } from "@/utils/logger";
 import { ref, computed, watch } from "vue";
 import {

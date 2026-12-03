@@ -104,7 +104,7 @@ describe("CI/CD release workflow", () => {
     }
   });
 
-  it("limits registry-writing pushes to the three release branches", () => {
+  it("limits registry-writing pushes to the release and test branches", () => {
     const onBlock = getIndentedBlock(workflow, "on", 0);
     const pushTrigger = getIndentedBlock(onBlock, "push", 2);
     const buildJob = getJobBlocks(workflow).build;
@@ -122,12 +122,13 @@ describe("CI/CD release workflow", () => {
       "main",
       "develop",
       "publish",
+      "test",
     ]);
-    expect(buildRefs).toEqual(["main", "develop", "publish"]);
+    expect(buildRefs).toEqual(["main", "develop", "publish", "test"]);
     expect(buildJob).toContain("if: github.event_name == 'push'");
   });
 
-  it("tests release pull requests without granting them image writes", () => {
+  it("tests release and test branch pull requests without writing images", () => {
     const onBlock = getIndentedBlock(workflow, "on", 0);
     const pullRequestTrigger = getIndentedBlock(onBlock, "pull_request", 2);
     const buildJob = getJobBlocks(workflow).build;
@@ -137,6 +138,7 @@ describe("CI/CD release workflow", () => {
       "master",
       "develop",
       "publish",
+      "test",
     ]);
     expect(buildJob).toContain("if: github.event_name == 'push'");
   });
