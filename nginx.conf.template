@@ -7,6 +7,12 @@
 # the nearest checked-in white-label config and unknown hosts use default.json.
 include /usr/share/nginx/html/config/domains/white-label-nginx-map.conf;
 
+map $host $webgl_static_asset_origin {
+    default "";
+    "d.dev.xrugc.com" " https://webgl.7dgame.com";
+    "d.xrugc.com" " https://webgl.7dgame.com";
+}
+
 server {
     listen 80;
     server_name localhost;
@@ -94,7 +100,7 @@ server {
             add_header Cache-Control "no-cache, must-revalidate" always;
             add_header X-Content-Type-Options "nosniff" always;
             add_header Referrer-Policy "no-referrer" always;
-            add_header Content-Security-Policy "connect-src 'self' https://data.7dgame.com https://7dgame-public-1251022382.cos.ap-nanjing.myqcloud.com https://mrpp-1257979353.cos.ap-chengdu.myqcloud.com blob:; frame-src 'self' blob:; worker-src 'self' blob:" always;
+            add_header Content-Security-Policy "connect-src 'self' https://data.7dgame.com https://7dgame-public-1251022382.cos.ap-nanjing.myqcloud.com https://mrpp-1257979353.cos.ap-chengdu.myqcloud.com${webgl_static_asset_origin} blob:; frame-src 'self' blob:; worker-src 'self' blob:" always;
             try_files $uri =404;
         }
         location ~ (?:/sw\.js|\.json)$ {
