@@ -23,6 +23,8 @@ vi.mock("@/components/ScenePlayer/composables/useComponentHandlers", () => ({
     .mockReturnValue({ type: "model", data: { mesh: {} } }),
 }));
 
+const publicCos = "7dgame-public-1251022382.cos.ap-nanjing.myqcloud.com";
+
 describe("combineTransforms (pure utility)", () => {
   const importCombineTransforms = async () => {
     const { combineTransforms } = await import(
@@ -176,6 +178,38 @@ describe("useResourceLoaders", () => {
   });
 
   describe("loadModel - audio type", () => {
+    it.each([
+      [
+        `http://${publicCos}/audio/a%20b.mp3?v=%2f&v=2#sample`,
+        "https://data.7dgame.com/audio/a%20b.mp3?v=%2f&v=2#sample",
+      ],
+      [
+        `//${publicCos}/audio/sound.mp3`,
+        "https://data.7dgame.com/audio/sound.mp3",
+      ],
+      [
+        `https://${publicCos}/audio/sound.mp3?q-signature=example`,
+        `https://${publicCos}/audio/sound.mp3?q-signature=example`,
+      ],
+      [
+        `https://${publicCos}.example.com/audio/sound.mp3`,
+        `https://${publicCos}.example.com/audio/sound.mp3`,
+      ],
+    ])("resolves scene audio URL %s to %s", async (url, expected) => {
+      const { useResourceLoaders } = await import(
+        "@/components/ScenePlayer/composables/useResourceLoaders"
+      );
+      const ctx = makeCtx();
+      const { loadModel } = useResourceLoaders(ctx as never);
+      const resource = { type: "audio", file: { url } };
+      const entity = { type: "Sound", parameters: { uuid: "sound" } };
+
+      await loadModel(resource as never, entity as never);
+
+      expect(ctx.sources.get("sound")?.data.url).toBe(expected);
+      expect(resource.file.url).toBe(url);
+    });
+
     it("stores audio URL in sources map", async () => {
       const { useResourceLoaders } = await import(
         "@/components/ScenePlayer/composables/useResourceLoaders"
