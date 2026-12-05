@@ -5,6 +5,7 @@ import argparse
 import base64
 from dataclasses import dataclass
 import hashlib
+from io import BufferedReader
 import json
 import logging
 import os
@@ -20,6 +21,7 @@ from github_cos_oidc import get_credentials
 
 BUCKET = "xrugc-develop-webgl-pilot-1251022382"
 REGION = "ap-nanjing"
+ENDPOINT = f"cos.{REGION}.tencentcos.cn"
 CACHE_CONTROL = "public, max-age=31536000, immutable"
 CACHE_DIRECTIVES = {"public", "max-age=31536000", "immutable"}
 ASSET_TYPES = {
@@ -38,6 +40,21 @@ class Asset:
     sha256: str
     md5: bytes
     content_type: str
+
+
+class UploadBody(BufferedReader):
+    def __init__(self, asset):
+        super().__init__(asset.path.open("rb", buffering=0))
+        self.asset = asset
+        self.next_progress = CHUNK_SIZE
+
+    def read(self, size=-1):
+        chunk = super().read(size)
+        offset = self.tell()
+        if offset >= self.next_progress:
+            print(f"Sent {offset} of {self.asset.size} bytes to the upload stream for {self.asset.key}")
+            self.next_progress = (offset // PROGRESS_INTERVAL + 1) * PROGRESS_INTERVAL
+        return chunk
 
 
 def load_assets(staged_root, lock):
@@ -131,7 +148,7 @@ def sync_asset(client, asset, *, full_readback=False):
 
     print(f"Uploading {asset.key} ({asset.size} bytes)")
     try:
-        with asset.path.open("rb") as stream:
+        with UploadBody(asset) as stream:
             client.put_object(
                 Bucket=BUCKET,
                 Key=asset.key,
@@ -168,11 +185,12 @@ def main():
     logging.getLogger("qcloud_cos").setLevel(logging.CRITICAL)
     client = CosS3Client(CosConfig(
         Region=REGION,
+        Endpoint=ENDPOINT,
         SecretId=credentials["TmpSecretId"],
         SecretKey=credentials["TmpSecretKey"],
         Token=credentials["Token"],
     ))
-    for asset in assets:
+    for asset in sorted(assets, key=lambda item: item.size):
         try:
             sync_asset(client, asset, full_readback=full_readback)
         except CosServiceError as error:
