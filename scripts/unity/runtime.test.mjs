@@ -5,7 +5,6 @@ import os from "node:os";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import manifestTools from "./build-manifest.cjs";
-import { stageCosArtifacts } from "./stage-cos-artifacts.mjs";
 import {
   assertLockedBuild,
   describeSources,
@@ -97,37 +96,5 @@ test("source inventory changes for SW edits and Docker sources cannot float", as
     }
   } finally {
     await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("COS staging includes only the active release's two large files under its build hash", async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "unity-stage-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const current = "a".repeat(24);
-  const previous = "b".repeat(24);
-  for (const releaseId of [current, previous]) {
-    const build = path.join(root, "releases", releaseId, "Build");
-    await mkdir(build, { recursive: true });
-    for (const { url } of lock.files) {
-      await writeFile(path.join(build, path.basename(url)), releaseId);
-    }
-  }
-
-  const staged = path.join(root, "cos");
-  await mkdir(staged);
-  await stageCosArtifacts(
-    root,
-    { runtimeReleaseId: current, buildId: lock.buildId },
-    staged
-  );
-  const stagedFiles = await describeSources(staged);
-  assert.deepEqual(
-    stagedFiles.map(({ url }) => url),
-    ["public.data.gz", "public.wasm.gz"].map(
-      (name) => `webgl-preview/builds/${lock.buildId.slice(7)}/Build/${name}`
-    )
-  );
-  for (const { url } of stagedFiles) {
-    assert.equal(await readFile(path.join(staged, url), "utf8"), current);
   }
 });

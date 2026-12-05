@@ -74,9 +74,6 @@ jobs:
     outputs:
       tags: ${{ steps.meta.outputs.tags }}
       digest: ${{ steps.publish.outputs.digest }}
-      webgl_cos_needed: ${{ steps.webgl-cos-plan.outputs.needed }}
-      webgl_cos_cache_key: ${{ steps.webgl-cos-cache.outputs.cache-primary-key }}
-      webgl_cos_cache_hit: ${{ steps.webgl-cos-cache.outputs.cache-hit }}
 
     permissions:
       contents: read
@@ -111,41 +108,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
 
-      - name: Identify the pinned development WebGL build
-        id: webgl-build
-        if: github.ref == 'refs/heads/develop'
-        run: |
-          node --input-type=module <<'JS'
-          import { appendFileSync, readFileSync } from "node:fs";
-          const { buildId } = JSON.parse(readFileSync("scripts/unity/artifact-lock.json", "utf8"));
-          const match = /^sha256:([a-f0-9]{64})$/.exec(buildId);
-          if (!match) throw new Error("Invalid Unity build ID in artifact lock");
-          appendFileSync(process.env.GITHUB_OUTPUT, `sha256=${match[1]}\n`);
-          JS
-
-      - name: Check whether this WebGL build already passed development COS verification
-        id: webgl-cos-cache
-        if: github.ref == 'refs/heads/develop'
-        uses: actions/cache/restore@v5
-        with:
-          path: .webgl-dev-cos-verified.txt
-          key: webgl-dev-cos-verified-v1-${{ steps.webgl-build.outputs.sha256 }}
-          lookup-only: true
-
-      - name: Decide whether the WebGL build needs COS verification
-        id: webgl-cos-plan
-        if: github.ref == 'refs/heads/develop'
-        env:
-          VERIFIED: ${{ steps.webgl-cos-cache.outputs.cache-hit }}
-          FORCE_READBACK: ${{ vars.WEBGL_DEV_COS_FULL_READBACK }}
-        run: |
-          if [[ "$VERIFIED" == true && "$FORCE_READBACK" != true ]]; then
-            printf 'needed=false\n' >> "$GITHUB_OUTPUT"
-            echo 'Skipping COS staging for this previously verified WebGL build.'
-          else
-            printf 'needed=true\n' >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Build the complete image before publication
         id: build
         uses: docker/build-push-action@v6
@@ -165,24 +127,9 @@ jobs:
       - name: Verify final image and static HTTP behavior with old plugin DNS blocked
         env:
           IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
-          STAGE_WEBGL_COS: ${{ steps.webgl-cos-plan.outputs.needed }}
         run: |
           image=$(printf '%s\n' "$IMAGE_TAGS" | head -n 1)
-          stage_args=()
-          if [[ "$STAGE_WEBGL_COS" == true ]]; then
-            stage_args=(--stage-cos "$RUNNER_TEMP/webgl-cos-assets")
-          fi
-          node scripts/unity/container-smoke.mjs "$image" "${stage_args[@]}"
-
-      - name: Stage verified files for the development COS job
-        if: steps.webgl-cos-plan.outputs.needed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: webgl-dev-cos-files
-          path: ${{ runner.temp }}/webgl-cos-assets/
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
+          node scripts/unity/container-smoke.mjs "$image"
 
       - name: Push only the verified image
         id: publish
@@ -196,53 +143,3 @@ jobs:
           digest=$(docker image inspect "$image" --format '{{index .RepoDigests 0}}' | cut -d@ -f2)
           test -n "$digest"
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
-
-  webgl-dev-cos:
-    name: Upload & Verify Development WebGL in COS
-    runs-on: ubuntu-latest
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.build.outputs.webgl_cos_needed == 'true'
-    timeout-minutes: 28
-    permissions:
-      contents: read
-      id-token: write
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - name: Retrieve the files from the verified image
-        uses: actions/download-artifact@v4
-        with:
-          name: webgl-dev-cos-files
-          path: ${{ runner.temp }}/webgl-cos-assets
-
-      - name: Prepare and test the development COS uploader
-        run: |
-          python3 -m venv "$RUNNER_TEMP/webgl-cos-python"
-          python="$RUNNER_TEMP/webgl-cos-python/bin/python"
-          "$python" -m pip install cos-python-sdk-v5==1.9.46
-          "$python" -B -m unittest discover -s scripts/unity
-
-      - name: Upload and verify WebGL files in development COS
-        env:
-          WEBGL_DEV_COS_ROLE_ARN: ${{ vars.WEBGL_DEV_COS_ROLE_ARN }}
-          WEBGL_DEV_COS_FULL_READBACK: ${{ vars.WEBGL_DEV_COS_FULL_READBACK }}
-        run: |
-          "$RUNNER_TEMP/webgl-cos-python/bin/python" -u -B scripts/unity/sync-dev-cos.py "$RUNNER_TEMP/webgl-cos-assets"
-
-      - name: Record the verified development WebGL build
-        if: needs.build.outputs.webgl_cos_cache_hit != 'true'
-        env:
-          VERIFICATION_CACHE_KEY: ${{ needs.build.outputs.webgl_cos_cache_key }}
-        run: |
-          printf '%s\n' "$VERIFICATION_CACHE_KEY" > .webgl-dev-cos-verified.txt
-
-      - name: Save the completed COS verification record
-        if: needs.build.outputs.webgl_cos_cache_hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: .webgl-dev-cos-verified.txt
-          key: ${{ needs.build.outputs.webgl_cos_cache_key }}
