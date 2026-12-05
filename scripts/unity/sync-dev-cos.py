@@ -27,6 +27,7 @@ ASSET_TYPES = {
     "Build/public.wasm.gz": "application/wasm",
 }
 CHUNK_SIZE = 1024 * 1024
+PROGRESS_INTERVAL = 32 * CHUNK_SIZE
 
 
 @dataclass(frozen=True)
@@ -100,11 +101,35 @@ def verify_existing(client, asset):
     return True
 
 
-def sync_asset(client, asset):
+def verify_full_readback(client, asset):
+    print(f"Reading back {asset.key} ({asset.size} bytes)")
+    response = client.get_object(Bucket=BUCKET, Key=asset.key)
+    with response["Body"].get_raw_stream() as stream:
+        verify_headers(asset, response, partial=False)
+        sha256 = hashlib.sha256()
+        size = 0
+        next_progress = PROGRESS_INTERVAL
+        for chunk in stream.stream(CHUNK_SIZE, decode_content=False):
+            size += len(chunk)
+            sha256.update(chunk)
+            if size >= next_progress and size < asset.size:
+                print(f"Read {size} of {asset.size} bytes from {asset.key}")
+                next_progress += PROGRESS_INTERVAL
+        if size != asset.size or sha256.hexdigest() != asset.sha256:
+            raise ValueError(f"Downloaded COS bytes do not match the artifact lock for {asset.key}")
+    print(f"Verified full COS readback {asset.key} ({size} bytes, SHA-256 {asset.sha256})")
+
+
+def sync_asset(client, asset, *, full_readback=False):
+    print(f"Checking COS for {asset.key}")
     if verify_existing(client, asset):
-        print(f"Verified existing {asset.key} ({asset.size} bytes, SHA-256 {asset.sha256})")
+        if full_readback:
+            verify_full_readback(client, asset)
+        else:
+            print(f"Verified existing COS size, ETag and headers for {asset.key}")
         return
 
+    print(f"Uploading {asset.key} ({asset.size} bytes)")
     try:
         with asset.path.open("rb") as stream:
             client.put_object(
@@ -118,22 +143,13 @@ def sync_asset(client, asset):
                 ForbidOverwrite="true",
                 Metadata={"x-cos-meta-sha256": asset.sha256},
             )
+        print(f"COS accepted the upload of {asset.key}")
     except CosServiceError as error:
         if error.get_status_code() != 409 or error.get_error_code() != "FileAlreadyExists":
             raise
         # Another run may have created the same immutable object after our ranged GET.
 
-    response = client.get_object(Bucket=BUCKET, Key=asset.key)
-    with response["Body"].get_raw_stream() as stream:
-        verify_headers(asset, response, partial=False)
-        sha256 = hashlib.sha256()
-        size = 0
-        for chunk in stream.stream(CHUNK_SIZE, decode_content=False):
-            size += len(chunk)
-            sha256.update(chunk)
-        if size != asset.size or sha256.hexdigest() != asset.sha256:
-            raise ValueError(f"Downloaded COS bytes do not match the artifact lock for {asset.key}")
-    print(f"Verified uploaded {asset.key} ({size} bytes, SHA-256 {asset.sha256})")
+    verify_full_readback(client, asset)
 
 
 def main():
@@ -146,6 +162,8 @@ def main():
 
     lock = json.loads(Path(__file__).with_name("artifact-lock.json").read_text())
     assets = load_assets(args.staged_root, lock)
+    full_readback = os.environ.get("WEBGL_DEV_COS_FULL_READBACK") == "true"
+    print("Staged files match the Unity artifact lock. Requesting short-lived COS credentials.")
     credentials = get_credentials(role_arn)
     logging.getLogger("qcloud_cos").setLevel(logging.CRITICAL)
     client = CosS3Client(CosConfig(
@@ -156,7 +174,7 @@ def main():
     ))
     for asset in assets:
         try:
-            sync_asset(client, asset)
+            sync_asset(client, asset, full_readback=full_readback)
         except CosServiceError as error:
             raise ValueError(
                 f"COS rejected {asset.key}: HTTP {error.get_status_code()} {error.get_error_code()}"

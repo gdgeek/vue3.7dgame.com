@@ -163,7 +163,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
-    timeout-minutes: 15
+    timeout-minutes: 28
     permissions:
       contents: read
       id-token: write
@@ -190,5 +190,6 @@ jobs:
       - name: Upload and verify WebGL files in development COS
         env:
           WEBGL_DEV_COS_ROLE_ARN: ${{ vars.WEBGL_DEV_COS_ROLE_ARN }}
+          WEBGL_DEV_COS_FULL_READBACK: ${{ vars.WEBGL_DEV_COS_FULL_READBACK }}
         run: |
-          "$RUNNER_TEMP/webgl-cos-python/bin/python" -B scripts/unity/sync-dev-cos.py "$RUNNER_TEMP/webgl-cos-assets"
+          "$RUNNER_TEMP/webgl-cos-python/bin/python" -u -B scripts/unity/sync-dev-cos.py "$RUNNER_TEMP/webgl-cos-assets"

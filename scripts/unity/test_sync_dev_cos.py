@@ -87,6 +87,13 @@ class SyncDevCosTest(unittest.TestCase):
             Bucket=sync.BUCKET, Key=self.asset.key, Range="bytes=0-0"
         )
 
+    def test_forced_full_readback_verifies_existing_object_without_overwriting(self):
+        self.client.get_object.side_effect = [self.response(partial=True), self.response()]
+        sync.sync_asset(self.client, self.asset, full_readback=True)
+        self.client.put_object.assert_not_called()
+        self.assertEqual(self.client.get_object.call_count, 2)
+        self.assertNotIn("Range", self.client.get_object.call_args.kwargs)
+
     def test_immutable_write_race_still_verifies_the_full_object(self):
         self.client.get_object.side_effect = [
             CosServiceError("GET", {"code": "NoSuchKey"}, 404),
