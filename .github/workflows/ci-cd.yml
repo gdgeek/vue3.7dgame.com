@@ -129,7 +129,21 @@ jobs:
           IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           image=$(printf '%s\n' "$IMAGE_TAGS" | head -n 1)
-          node scripts/unity/container-smoke.mjs "$image"
+          stage_args=()
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/develop ]]; then
+            stage_args=(--stage-cos "$RUNNER_TEMP/webgl-cos-assets")
+          fi
+          node scripts/unity/container-smoke.mjs "$image" "${stage_args[@]}"
+
+      - name: Stage verified files for the development COS job
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+        uses: actions/upload-artifact@v4
+        with:
+          name: webgl-dev-cos-files
+          path: ${{ runner.temp }}/webgl-cos-assets/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
 
       - name: Push only the verified image
         id: publish
@@ -143,3 +157,38 @@ jobs:
           digest=$(docker image inspect "$image" --format '{{index .RepoDigests 0}}' | cut -d@ -f2)
           test -n "$digest"
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+  webgl-dev-cos:
+    name: Upload & Verify Development WebGL in COS
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Retrieve the files from the verified image
+        uses: actions/download-artifact@v4
+        with:
+          name: webgl-dev-cos-files
+          path: ${{ runner.temp }}/webgl-cos-assets
+
+      - name: Prepare and test the development COS uploader
+        run: |
+          python3 -m venv "$RUNNER_TEMP/webgl-cos-python"
+          python="$RUNNER_TEMP/webgl-cos-python/bin/python"
+          "$python" -m pip install cos-python-sdk-v5==1.9.46
+          "$python" -B -m unittest discover -s scripts/unity
+
+      - name: Upload and verify WebGL files in development COS
+        env:
+          WEBGL_DEV_COS_ROLE_ARN: ${{ vars.WEBGL_DEV_COS_ROLE_ARN }}
+        run: |
+          "$RUNNER_TEMP/webgl-cos-python/bin/python" -B scripts/unity/sync-dev-cos.py "$RUNNER_TEMP/webgl-cos-assets"

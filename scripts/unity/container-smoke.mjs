@@ -7,10 +7,19 @@ import { mkdtemp, rm, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { parseArgs } from "node:util";
 import { lock, verifyRuntime } from "./runtime.mjs";
+import { stageCosArtifacts } from "./stage-cos-artifacts.mjs";
 
-const image = process.argv[2];
-if (!image) throw new Error("Usage: pnpm unity:smoke <main-web-image>");
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { "stage-cos": { type: "string" } },
+});
+const [image] = positionals;
+if (!image || positionals.length !== 1 || values["stage-cos"] === "")
+  throw new Error(
+    "Usage: pnpm unity:smoke <main-web-image> [--stage-cos <directory>]"
+  );
 const docker = (args) => {
   const result = spawnSync("docker", args, { encoding: "utf8" });
   if (result.status !== 0)
@@ -62,7 +71,8 @@ try {
     image,
   ]);
   docker(["cp", `${container}:/usr/share/nginx/html/webgl-preview`, temporary]);
-  const active = await verifyRuntime(path.join(temporary, "webgl-preview"));
+  const runtimeRoot = path.join(temporary, "webgl-preview");
+  const active = await verifyRuntime(runtimeRoot);
   const port = docker(["port", container, "80/tcp"]).split(":").pop();
   const origin = `http://127.0.0.1:${port}`;
   let pointer;
@@ -182,10 +192,7 @@ try {
     assert.equal((await request(`${origin}${pathname}`)).status, 404);
   }
   const retention = JSON.parse(
-    await readFile(
-      path.join(temporary, "webgl-preview/retained-releases.json"),
-      "utf8"
-    )
+    await readFile(path.join(runtimeRoot, "retained-releases.json"), "utf8")
   );
   for (const retained of retention.retained) {
     const previousPrefix = `/webgl-preview/releases/${retained.runtimeReleaseId}/`;
@@ -213,6 +220,8 @@ try {
       );
     }
   }
+  if (values["stage-cos"])
+    await stageCosArtifacts(runtimeRoot, active, values["stage-cos"]);
   console.log(
     JSON.stringify(
       {

@@ -38,3 +38,9 @@ The final image contains the complete frontend/runner/SW/manifest/Unity deployme
 Docker verifies exact file inventory, sizes, SHA-256 hashes, gzip decoding, decoded-response hashes and the pinned Unity build combination before copying the final tree to nginx. The final-image smoke command copies the published static tree back out and independently verifies it, then checks four real Unity files over HTTP, their raw transfer hashes, MIME types, encodings, byte ranges, immutable cache headers, the uncacheable active pointer and true missing-file 404s. Runtime HTML has a resource-domain CSP that excludes the old plugin domain, and its service worker cannot claim a scope above its release directory.
 
 CI loads and checks the exact image before pushing its tags. These artifact/HTTP checks do not replace the separate real-browser, native WebMCP, scene-behavior and headset acceptance records.
+
+## Development COS upload
+
+On a push to `develop`, CI takes `public.data.gz` and `public.wasm.gz` from the verified image and uploads them to the private development bucket `xrugc-develop-webgl-pilot-1251022382` under `webgl-preview/builds/<Unity build SHA-256>/Build/`. The job confirms the compressed bytes match `artifact-lock.json`, forbids overwrites, and verifies the uploaded bytes and HTTP headers by reading them back from COS. If the objects already exist, it verifies their ETags, sizes and headers with a one-byte range request. A mismatch fails the job.
+
+GitHub Actions reads `WEBGL_DEV_COS_ROLE_ARN` from the repository's Actions variables. The development upload job exchanges its GitHub OIDC token for 30-minute Tencent CAM credentials. It requires no COS GitHub Secrets. The role grants read and write access to the development upload prefix, where builds are kept separately from the EdgeOne releases currently in use.
