@@ -1,6 +1,6 @@
 importScripts("modules/sw-build-cache.js");
 
-const { BuildArtifactCoordinator, fetchDevBuildArtifact } =
+const { BuildArtifactCoordinator, fetchStaticBuildArtifact } =
   self.WebGlBuildCacheCore;
 const BUILD_MANIFEST_PATH = "build-manifest.json";
 // Every release is immutable and owns a narrow registration scope. Cache
@@ -51,7 +51,7 @@ let manifestPromise = null;
 let warmAbortController = null;
 const buildArtifactCoordinator = new BuildArtifactCoordinator({
   fetchImpl: (request, options) =>
-    fetchDevBuildArtifact(fetch, self.location.origin, request, options),
+    fetchStaticBuildArtifact(fetch, self.location.origin, request, options),
   maxInflight: BUILD_INFLIGHT_MAX_ENTRIES,
   maxForegroundConsumers: BUILD_INFLIGHT_MAX_FOREGROUND_CONSUMERS,
 });

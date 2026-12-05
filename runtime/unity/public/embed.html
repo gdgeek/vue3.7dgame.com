@@ -113,7 +113,7 @@
       }
       // All fetches belong to this iframe. Cancellation never touches the host.
       var originalWebPreviewFetch = window.fetch.bind(window);
-      function fetchWebPreview(input, options, preferDevBuildArtifact = false) {
+      function fetchWebPreview(input, options, preferStaticBuildArtifact = false) {
         var next = Object.assign({}, options || {});
         var suppliedSignal = next.signal || (input instanceof Request ? input.signal : null);
         var controller = new AbortController();
@@ -148,8 +148,8 @@
           webPreviewCleanups.push(clearIdle);
           controller.signal.addEventListener("abort", clearIdle, { once: true });
         }
-        var request = preferDevBuildArtifact
-          ? window.WebGlBuildCacheCore.fetchDevBuildArtifact(originalWebPreviewFetch, window.location.origin, input, next)
+        var request = preferStaticBuildArtifact
+          ? window.WebGlBuildCacheCore.fetchStaticBuildArtifact(originalWebPreviewFetch, window.location.origin, input, next)
           : originalWebPreviewFetch(input, next);
         return request.then(function(response) {
           if (!file || !response.body || !response.ok) { clearIdle(); return response; }

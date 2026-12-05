@@ -279,35 +279,41 @@
   const responseCanBeVerified = (response) =>
     Boolean(response && response.ok && response.status === 200 && response.body);
 
-  const DEV_BUILD_ORIGIN = "https://d.dev.xrugc.com";
-  const DEV_BUILD_ID =
+  const STATIC_BUILD_PREFIXES = new Map([
+    ["https://d.dev.xrugc.com", "develop"],
+    ["https://d.xrugc.com", "prod"],
+  ]);
+  const STATIC_BUILD_ID =
     "sha256:f87c87f9a33799d61dda6dac165aff09887914699d952947b00efeb5c660c689";
   // This is the immutable COS copy of the pinned binaries, independent of the
   // release ID derived from the current HTML and service worker.
-  const DEV_BUILD_ASSET_BASE =
-    "https://webgl.7dgame.com/develop/webgl-preview/releases/1e445155eeb90d5fc8f76451/Build/";
-  const DEV_BUILD_ASSET_PATH =
+  const STATIC_BUILD_RELEASE_PATH =
+    "/webgl-preview/releases/1e445155eeb90d5fc8f76451/Build/";
+  const STATIC_BUILD_ASSET_PATH =
     /^\/webgl-preview\/releases\/[a-f0-9]{24}\/Build\/(public\.(?:data|wasm)\.gz)$/;
 
-  async function fetchDevBuildArtifact(fetchImpl, origin, input, options = {}) {
-    if (origin === DEV_BUILD_ORIGIN) {
+  async function fetchStaticBuildArtifact(fetchImpl, origin, input, options = {}) {
+    const prefix = STATIC_BUILD_PREFIXES.get(origin);
+    if (prefix) {
       const request = input instanceof Request ? input : null;
       const url = new URL(request?.url || input, origin);
-      const file = DEV_BUILD_ASSET_PATH.exec(url.pathname)?.[1];
+      const file = STATIC_BUILD_ASSET_PATH.exec(url.pathname)?.[1];
       const headers = new Headers(options.headers || request?.headers);
       const cache = options.cache || request?.cache;
       const signal = options.signal || request?.signal;
       if (
         url.origin === origin &&
         file &&
-        url.searchParams.get("v") === DEV_BUILD_ID &&
+        url.searchParams.get("v") === STATIC_BUILD_ID &&
         !url.searchParams.has("__xrugc_cache_ready") &&
         (options.method || request?.method || "GET") === "GET" &&
         !headers.has("range") &&
         cache !== "only-if-cached"
       ) {
         try {
-          const response = await fetchImpl(DEV_BUILD_ASSET_BASE + file, {
+          const assetUrl =
+            `https://webgl.7dgame.com/${prefix}${STATIC_BUILD_RELEASE_PATH}${file}`;
+          const response = await fetchImpl(assetUrl, {
             mode: "cors",
             credentials: "omit",
             redirect: "error",
@@ -546,6 +552,6 @@
     BuildArtifactMismatchError,
     IncrementalSha256,
     cacheVerifiedResponse,
-    fetchDevBuildArtifact,
+    fetchStaticBuildArtifact,
   };
 });
