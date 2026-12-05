@@ -301,8 +301,6 @@ watch(isDark, (newValue) => {
   min-height: 100vh;
   padding: clamp(16px, 3vw, 40px);
   overflow: auto;
-  font-family:
-    "SourceHanSansSC-VF", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: #172033;
   background: #edf6f8;
   place-items: center;
