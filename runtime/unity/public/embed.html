@@ -113,7 +113,7 @@
       }
       // All fetches belong to this iframe. Cancellation never touches the host.
       var originalWebPreviewFetch = window.fetch.bind(window);
-      window.fetch = function(input, options) {
+      function fetchWebPreview(input, options, preferDevBuildArtifact = false) {
         var next = Object.assign({}, options || {});
         var suppliedSignal = next.signal || (input instanceof Request ? input.signal : null);
         var controller = new AbortController();
@@ -148,7 +148,10 @@
           webPreviewCleanups.push(clearIdle);
           controller.signal.addEventListener("abort", clearIdle, { once: true });
         }
-        return originalWebPreviewFetch(input, next).then(function(response) {
+        var request = preferDevBuildArtifact
+          ? window.WebGlBuildCacheCore.fetchDevBuildArtifact(originalWebPreviewFetch, window.location.origin, input, next)
+          : originalWebPreviewFetch(input, next);
+        return request.then(function(response) {
           if (!file || !response.body || !response.ok) { clearIdle(); return response; }
           return window.XRUGCUnityDownloadProgress.trackResponse(response, file, function(progress) {
             if (!webPreviewUnityReady && !webPreviewDisposed && !webPreviewLargeDataCacheReady) {
@@ -158,7 +161,8 @@
             }
           }, { onActivity: resetIdle, onComplete: clearIdle, cached: requestUrl.searchParams.get("__xrugc_cache_ready") === "1" });
         }).catch(function(error) { clearIdle(); throw error; });
-      };
+      }
+      window.fetch = fetchWebPreview;
       async function loadWebPreviewRuntimeRelease() {
         var url = new URL("runtime-release.json", window.location.href);
         var response = await fetch(url, { cache: "no-store", credentials: "same-origin" });
@@ -699,11 +703,11 @@
             }
           });
 
-          var response = await fetch(requestUrl, {
+          var response = await fetchWebPreview(requestUrl, {
             method: "GET",
             cache: "reload",
             credentials: "same-origin"
-          });
+          }, true);
           if (!response.ok || !response.body) {
             throw new Error("Unity data HTTP " + response.status);
           }

@@ -9,6 +9,7 @@ const {
   BuildArtifactCoordinator,
   IncrementalSha256,
   cacheVerifiedResponse,
+  fetchDevBuildArtifact,
 } = require("../public/modules/sw-build-cache");
 
 const root = path.resolve(__dirname, "..");
@@ -1035,6 +1036,157 @@ const buildRequest = (scope, file, buildId, init) => {
   url.searchParams.set("v", buildId);
   return new Request(url, init);
 };
+
+const devPilotBuildId =
+  "sha256:f87c87f9a33799d61dda6dac165aff09887914699d952947b00efeb5c660c689";
+const devPilotScope =
+  "https://d.dev.xrugc.com/webgl-preview/releases/111111111111111111111111/";
+const devPilotAssetBase =
+  "https://webgl.7dgame.com/develop/webgl-preview/releases/1e445155eeb90d5fc8f76451/Build/";
+
+test("the verified page prefetch uses a credential-free CDN GET and falls back to the original data URL on a miss", async () => {
+  const original = new URL("Build/public.data.gz", devPilotScope);
+  original.searchParams.set("v", devPilotBuildId);
+  original.searchParams.set("unrelated", "local-only");
+  const localOptions = { cache: "reload", credentials: "same-origin" };
+  const seen = [];
+  const response = await fetchDevBuildArtifact(
+    async (input, options) => {
+      seen.push([String(input), options]);
+      return seen.length === 1
+        ? new Response(null, { status: 404 })
+        : new Response("local");
+    },
+    new URL(devPilotScope).origin,
+    original,
+    localOptions
+  );
+  assert.equal(await response.text(), "local");
+  assert.equal(seen[0][0], devPilotAssetBase + "public.data.gz");
+  assert.equal(seen[0][1].credentials, "omit");
+  assert.equal(seen[0][1].mode, "cors");
+  assert.equal(seen[0][1].redirect, "error");
+  assert.equal(seen[0][1].referrerPolicy, "no-referrer");
+  assert.equal(seen[0][1].headers, undefined);
+  assert.deepEqual(seen[1], [original.href, localOptions]);
+});
+
+test("the CDN pilot preserves local requests for production, unknown builds, cached data and ranges", async () => {
+  for (const [origin, buildId, suffix, headers] of [
+    ["https://d.xrugc.com", devPilotBuildId, "", {}],
+    ["https://t.dev.xrugc.com", devPilotBuildId, "", {}],
+    [new URL(devPilotScope).origin, "sha256:" + "b".repeat(64), "", {}],
+    [
+      new URL(devPilotScope).origin,
+      devPilotBuildId,
+      "&__xrugc_cache_ready=1",
+      {},
+    ],
+    [
+      new URL(devPilotScope).origin,
+      devPilotBuildId,
+      "",
+      { range: "bytes=0-15" },
+    ],
+  ]) {
+    const url = new URL("Build/public.data.gz", devPilotScope);
+    url.host = new URL(origin).host;
+    url.search = "?v=" + encodeURIComponent(buildId) + suffix;
+    const original = new Request(url, { headers });
+    let requests = 0;
+    await fetchDevBuildArtifact(
+      async (input) => {
+        requests += 1;
+        assert.equal(input, original);
+        return new Response("local");
+      },
+      origin,
+      original
+    );
+    assert.equal(requests, 1);
+  }
+});
+
+test("the development worker verifies the CDN WASM body and caches it under the same-origin key", async () => {
+  const fixture = buildFixture("1");
+  fixture.manifest.buildId = devPilotBuildId;
+  const file = fixture.manifest.files.find((entry) => entry.role === "wasm");
+  const body = fixture.bodies.get(file.url);
+  const storage = new MemoryCacheStorage();
+  const seen = [];
+  const localFetch = fixtureFetch({ fixture, scope: devPilotScope });
+  const runtime = loadServiceWorker({
+    scope: devPilotScope,
+    caches: storage,
+    fetchImpl: async (request, options) => {
+      const { href } = new URL(request.url || request);
+      seen.push(href);
+      if (href !== devPilotAssetBase + "public.wasm.gz")
+        return localFetch(request, options);
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.headers, undefined);
+      return new Response(body, {
+        headers: {
+          "content-type": "application/wasm",
+          "content-encoding": "gzip",
+          "content-length": "7",
+        },
+      });
+    },
+  });
+  const request = buildRequest(devPilotScope, file, devPilotBuildId, {
+    headers: { authorization: "test host-only credential" },
+  });
+  const response = await runtime.dispatchFetch(request);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), body);
+  assert.equal(response.headers.get("content-type"), "application/wasm");
+  assert.equal(response.headers.get("content-encoding"), null);
+  assert.deepEqual(seen, [
+    new URL("build-manifest.json", devPilotScope).href,
+    devPilotAssetBase + "public.wasm.gz",
+  ]);
+  const cache = await storage.open(runtime.buildCacheName(fixture.manifest));
+  const cached = await cache.match(
+    runtime.buildCacheKey(request, fixture.manifest)
+  );
+  assert.deepEqual(Buffer.from(await cached.arrayBuffer()), body);
+});
+
+test("a failed CDN WASM fetch keeps the same-origin worker fallback and its verified cache", async () => {
+  const fixture = buildFixture("1");
+  fixture.manifest.buildId = devPilotBuildId;
+  const file = fixture.manifest.files.find((entry) => entry.role === "wasm");
+  const body = fixture.bodies.get(file.url);
+  const storage = new MemoryCacheStorage();
+  const localRequests = [];
+  const localFetch = fixtureFetch({
+    fixture,
+    scope: devPilotScope,
+    artifactRequests: localRequests,
+  });
+  let cdnRequests = 0;
+  const runtime = loadServiceWorker({
+    scope: devPilotScope,
+    caches: storage,
+    fetchImpl: async (request, options) => {
+      if (String(request) === devPilotAssetBase + "public.wasm.gz") {
+        cdnRequests += 1;
+        throw new TypeError("CDN unavailable");
+      }
+      return localFetch(request, options);
+    },
+  });
+  const request = buildRequest(devPilotScope, file, devPilotBuildId);
+  const response = await runtime.dispatchFetch(request);
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), body);
+  assert.equal(cdnRequests, 1);
+  assert.equal(localRequests.length, 1);
+  assert.equal(localRequests[0].request.url, request.url);
+  const cache = await storage.open(runtime.buildCacheName(fixture.manifest));
+  assert.ok(
+    await cache.match(runtime.buildCacheKey(request, fixture.manifest))
+  );
+});
 
 const fixtureFetch =
   ({ fixture, scope, artifactRequests = [], artifactResponse }) =>
