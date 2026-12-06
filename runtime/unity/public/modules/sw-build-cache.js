@@ -279,6 +279,63 @@
   const responseCanBeVerified = (response) =>
     Boolean(response && response.ok && response.status === 200 && response.body);
 
+  const TEST_BUILD_ID =
+    "sha256:f87c87f9a33799d61dda6dac165aff09887914699d952947b00efeb5c660c689";
+  // The immutable COS copy belongs to the locked Unity build. Its path does
+  // not change with the runner or service worker release ID.
+  const TEST_BUILD_ASSET_BASE =
+    "https://webgl.7dgame.com/test/webgl-preview/releases/1e445155eeb90d5fc8f76451/Build/";
+  const TEST_BUILD_ASSET_PATH =
+    /^\/webgl-preview\/releases\/[a-f0-9]{24}\/Build\/(public\.(?:data|wasm)\.gz)$/;
+
+  async function fetchTestBuildArtifact(fetchImpl, origin, input, options = {}) {
+    const request = input instanceof Request ? input : null;
+    const url = new URL(request?.url || input, origin);
+    const file = TEST_BUILD_ASSET_PATH.exec(url.pathname)?.[1];
+    const headers = new Headers(options.headers || request?.headers);
+    const cache = options.cache || request?.cache;
+    const signal = options.signal || request?.signal;
+    if (
+      url.protocol === "https:" &&
+      url.origin === origin &&
+      origin !== "https://d.xrugc.com" &&
+      origin !== "https://d.dev.xrugc.com" &&
+      file &&
+      url.searchParams.get("v") === TEST_BUILD_ID &&
+      !url.searchParams.has("__xrugc_cache_ready") &&
+      (options.method || request?.method || "GET") === "GET" &&
+      !headers.has("range") &&
+      cache !== "only-if-cached"
+    ) {
+      try {
+        const response = await fetchImpl(TEST_BUILD_ASSET_BASE + file, {
+          mode: "cors",
+          credentials: "omit",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+          cache,
+          signal,
+        });
+        const type = file.endsWith(".wasm.gz")
+          ? "application/wasm"
+          : "application/octet-stream";
+        if (
+          responseCanBeVerified(response) &&
+          response.headers.get("content-type")?.split(";")[0].trim() === type
+        ) {
+          const decodedHeaders = new Headers(response.headers);
+          decodedHeaders.delete("content-encoding");
+          decodedHeaders.delete("content-length");
+          return new Response(response.body, { headers: decodedHeaders });
+        }
+        if (response.body) await response.body.cancel().catch(() => {});
+      } catch (error) {
+        if (signal?.aborted) throw error;
+      }
+    }
+    return fetchImpl(input, options);
+  }
+
   class BuildArtifactCoordinator {
     constructor({
       fetchImpl = (...args) => fetch(...args),
@@ -489,5 +546,6 @@
     BuildArtifactMismatchError,
     IncrementalSha256,
     cacheVerifiedResponse,
+    fetchTestBuildArtifact,
   };
 });

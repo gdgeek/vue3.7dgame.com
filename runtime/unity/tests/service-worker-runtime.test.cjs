@@ -9,6 +9,7 @@ const {
   BuildArtifactCoordinator,
   IncrementalSha256,
   cacheVerifiedResponse,
+  fetchTestBuildArtifact,
 } = require("../public/modules/sw-build-cache");
 
 const root = path.resolve(__dirname, "..");
@@ -1003,6 +1004,143 @@ const buildRequest = (scope, file, buildId, init) => {
   url.searchParams.set("v", buildId);
   return new Request(url, init);
 };
+
+const testStaticBuildId =
+  "sha256:f87c87f9a33799d61dda6dac165aff09887914699d952947b00efeb5c660c689";
+const testStaticOrigin = "https://preview.example.test";
+const testStaticScope =
+  testStaticOrigin + "/webgl-preview/releases/111111111111111111111111/";
+const testStaticAssetBase =
+  "https://webgl.7dgame.com/test/webgl-preview/releases/1e445155eeb90d5fc8f76451/Build/";
+
+test("the test CDN rejects requests outside the pinned same-origin build downloads", async () => {
+  const file = { url: "Build/public.data.gz" };
+  const tests = [
+    [buildRequest(testStaticScope, file, "sha256:" + "a".repeat(64))],
+    [
+      buildRequest(testStaticScope, file, testStaticBuildId, {
+        headers: { Range: "bytes=0-15" },
+      }),
+    ],
+    [
+      buildRequest(
+        testStaticScope,
+        { url: "Build/public.loader.js" },
+        testStaticBuildId
+      ),
+    ],
+    [
+      buildRequest(
+        testStaticScope.replace("https:", "http:"),
+        file,
+        testStaticBuildId
+      ),
+      testStaticOrigin.replace("https:", "http:"),
+    ],
+    [
+      buildRequest(
+        testStaticScope.replace(testStaticOrigin, "https://external.example"),
+        file,
+        testStaticBuildId
+      ),
+    ],
+    ...["https://d.xrugc.com", "https://d.dev.xrugc.com"].map((origin) => [
+      buildRequest(
+        testStaticScope.replace(testStaticOrigin, origin),
+        file,
+        testStaticBuildId
+      ),
+      origin,
+    ]),
+  ];
+  for (const [original, origin = testStaticOrigin] of tests) {
+    let count = 0;
+    await fetchTestBuildArtifact(
+      async (input) => {
+        count += 1;
+        assert.equal(input, original);
+        return new Response("local");
+      },
+      origin,
+      original
+    );
+    assert.equal(count, 1);
+  }
+});
+
+test("the test CDN attempts credential-free page data downloads then falls back on a miss", async () => {
+  const original = new URL("Build/public.data.gz", testStaticScope);
+  original.searchParams.set("v", testStaticBuildId);
+  original.searchParams.set("unrelated", "local-only");
+  const localOptions = { cache: "reload", credentials: "same-origin" };
+  const seen = [];
+  const response = await fetchTestBuildArtifact(
+    async (input, options) => {
+      seen.push([String(input), options]);
+      return seen.length === 1
+        ? new Response(null, { status: 404 })
+        : new Response("local");
+    },
+    testStaticOrigin,
+    original,
+    localOptions
+  );
+  assert.equal(await response.text(), "local");
+  assert.equal(seen[0][0], testStaticAssetBase + "public.data.gz");
+  assert.equal(seen[0][1].credentials, "omit");
+  assert.equal(seen[0][1].mode, "cors");
+  assert.equal(seen[0][1].redirect, "error");
+  assert.equal(seen[0][1].referrerPolicy, "no-referrer");
+  assert.equal(seen[0][1].headers, undefined);
+  assert.deepEqual(seen[1], [original.href, localOptions]);
+});
+
+test("the worker offloads WASM only when its release is enabled and keeps verified same-origin caching", async () => {
+  for (const enabled of [true, false]) {
+    const fixture = buildFixture("1");
+    fixture.manifest.buildId = testStaticBuildId;
+    if (enabled) fixture.manifest.testAssetCdn = true;
+    const file = fixture.manifest.files.find((entry) => entry.role === "wasm");
+    const body = fixture.bodies.get(file.url);
+    const storage = new MemoryCacheStorage();
+    const seen = [];
+    const localFetch = fixtureFetch({ fixture, scope: testStaticScope });
+    const runtime = loadServiceWorker({
+      scope: testStaticScope,
+      caches: storage,
+      fetchImpl: async (request, options) => {
+        const { href } = new URL(request.url || request);
+        seen.push(href);
+        if (href !== testStaticAssetBase + "public.wasm.gz")
+          return localFetch(request, options);
+        assert.equal(options.credentials, "omit");
+        assert.equal(options.headers, undefined);
+        return new Response(body, {
+          headers: {
+            "content-type": "application/wasm",
+            "content-encoding": "gzip",
+            "content-length": "7",
+          },
+        });
+      },
+    });
+    const request = buildRequest(testStaticScope, file, testStaticBuildId, {
+      headers: { authorization: "test host-only credential" },
+    });
+    const response = await runtime.dispatchFetch(request);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), body);
+    assert.equal(response.headers.get("content-encoding"), null);
+    assert.deepEqual(seen, [
+      new URL("build-manifest.json", testStaticScope).href,
+      enabled ? testStaticAssetBase + "public.wasm.gz" : request.url,
+    ]);
+    const cache = await storage.open(runtime.buildCacheName(fixture.manifest));
+    const cached = await cache.match(
+      runtime.buildCacheKey(request, fixture.manifest)
+    );
+    assert.deepEqual(Buffer.from(await cached.arrayBuffer()), body);
+  }
+});
 
 const fixtureFetch =
   ({ fixture, scope, artifactRequests = [], artifactResponse }) =>

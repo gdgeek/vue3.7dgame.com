@@ -143,6 +143,16 @@ describe("CI/CD release workflow", () => {
     expect(buildJob).toContain("if: github.event_name == 'push'");
   });
 
+  it("enables the WebGL COS release flag only for test images", () => {
+    const buildJob = getJobBlocks(workflow).build;
+    expect(buildJob).toContain(
+      "UNITY_TEST_ASSET_CDN: ${{ github.ref == 'refs/heads/test' && '1' || '0' }}"
+    );
+    expect(buildJob).toContain(
+      "UNITY_TEST_ASSET_CDN=${{ env.UNITY_TEST_ASSET_CDN }}"
+    );
+  });
+
   it("emits only a branch tag plus publish-only latest", () => {
     const buildJob = getJobBlocks(workflow).build;
     const metadataTags = buildJob

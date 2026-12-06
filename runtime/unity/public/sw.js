@@ -1,6 +1,6 @@
 importScripts("modules/sw-build-cache.js");
 
-const { BuildArtifactCoordinator } = self.WebGlBuildCacheCore;
+const { BuildArtifactCoordinator, fetchTestBuildArtifact } = self.WebGlBuildCacheCore;
 const BUILD_MANIFEST_PATH = "build-manifest.json";
 // Every release is immutable and owns a narrow registration scope. Cache
 // namespaces never overlap the independent plugin or another runtime release.
@@ -49,6 +49,12 @@ const SCENE_RESOURCE_PATH_RE =
 let manifestPromise = null;
 let warmAbortController = null;
 const buildArtifactCoordinator = new BuildArtifactCoordinator({
+  fetchImpl: async (request, options) => {
+    const manifest = await getBuildManifest().catch(() => null);
+    return manifest?.testAssetCdn === true
+      ? fetchTestBuildArtifact(fetch, self.location.origin, request, options)
+      : fetch(request, options);
+  },
   maxInflight: BUILD_INFLIGHT_MAX_ENTRIES,
   maxForegroundConsumers: BUILD_INFLIGHT_MAX_FOREGROUND_CONSUMERS,
 });

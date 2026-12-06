@@ -108,6 +108,22 @@ try {
   );
   const manifest = JSON.parse(manifestResponse.body);
   assert.equal(manifest.buildId, lock.buildId);
+  const connectSrc = embed.headers["content-security-policy"]
+    .split(";")
+    .find((directive) => directive.trim().startsWith("connect-src "));
+  const usesTestAssetCdn = manifest.testAssetCdn === true;
+  assert.equal(
+    connectSrc.trim().split(/\s+/).includes("https://webgl.7dgame.com"),
+    usesTestAssetCdn,
+    "runner CSP must match the immutable CDN flag"
+  );
+  if (process.env.UNITY_TEST_ASSET_CDN !== undefined) {
+    assert.equal(
+      usesTestAssetCdn,
+      process.env.UNITY_TEST_ASSET_CDN === "1",
+      "the final image must match the CI branch's CDN flag"
+    );
+  }
   for (const file of manifest.files) {
     const url = `${origin}${prefix}${file.url}`;
     const response = await request(url);

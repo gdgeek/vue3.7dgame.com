@@ -78,9 +78,12 @@ export async function prepareRuntime({
   artifacts,
   output,
   source = path.join(webRoot, "runtime/unity/public"),
+  testAssetCdn = false,
 }) {
   // Validate before writing output; the repository's LFS metadata is never accepted.
   const build = await manifestTools.createBuildManifest({ rootDir: artifacts });
+  // The flag is part of the hashed build-manifest bytes for this release.
+  if (testAssetCdn) build.testAssetCdn = true;
   assertLockedBuild(build);
   const sourceFiles = await describeSources(source);
   for (const required of [
@@ -317,6 +320,7 @@ if (
               path.join(webRoot, ".unity-artifacts")
             ),
             output,
+            testAssetCdn: process.env.UNITY_TEST_ASSET_CDN === "1",
           })
         : command === "retain"
           ? await retainPreviousRuntime({

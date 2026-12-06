@@ -14,7 +14,8 @@ WORKDIR /runtime-tools
 COPY scripts/unity ./scripts/unity
 COPY runtime/unity/public ./runtime/unity/public
 COPY --from=unity-source /usr/share/nginx/html/Build /unity-artifacts/Build
-RUN node scripts/unity/runtime.mjs prepare --artifacts /unity-artifacts --output /runtime/webgl-preview
+ARG UNITY_TEST_ASSET_CDN=0
+RUN UNITY_TEST_ASSET_CDN="$UNITY_TEST_ASSET_CDN" node scripts/unity/runtime.mjs prepare --artifacts /unity-artifacts --output /runtime/webgl-preview
 
 FROM node:24-alpine@sha256:d32cdf619f63fe0471182d08996dd516c6275bb5fd31ae06e55a570bd9e1ad43 AS build
 WORKDIR /app
@@ -44,6 +45,10 @@ RUN node scripts/unity/runtime.mjs verify --output /html/webgl-preview
 
 FROM nginx:alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752 AS final
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
+ARG UNITY_TEST_ASSET_CDN=0
+RUN if [ "$UNITY_TEST_ASSET_CDN" = 1 ]; then \
+      sed -i 's| blob:; frame-src| https://webgl.7dgame.com blob:; frame-src|' /etc/nginx/templates/default.conf.template; \
+    fi
 COPY docker-entrypoint.sh /docker-entrypoint.sh
 RUN chmod +x /docker-entrypoint.sh
 ENV APP_DOC_API_URL=http://127.0.0.1:65535

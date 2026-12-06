@@ -64,6 +64,8 @@ jobs:
   build:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
+    env:
+      UNITY_TEST_ASSET_CDN: ${{ github.ref == 'refs/heads/test' && '1' || '0' }}
     needs: test
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/publish' || github.ref == 'refs/heads/test')
     # Registry writers share one cross-ref queue so mutable tags never race.
@@ -120,6 +122,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BUILD_MODE=production
+            UNITY_TEST_ASSET_CDN=${{ env.UNITY_TEST_ASSET_CDN }}
             UNITY_PREVIOUS_IMAGE=${{ vars.UNITY_PREVIOUS_IMAGE || 'hkccr.ccs.tencentyun.com/gdgeek/vue3@sha256:43db003cbbf69688a85a44d94ca3daee8ebe8483f11c2ab1734ba2e4006fe7d1' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
