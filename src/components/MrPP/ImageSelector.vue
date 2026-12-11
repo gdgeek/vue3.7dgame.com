@@ -399,7 +399,28 @@ const getCroppedBlob = () =>
     });
   });
 
+const readCropSize = (file: File) =>
+  new Promise<{ x: number; y: number }>((resolve, reject) => {
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    const fail = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Cannot read cropped image dimensions"));
+    };
+    image.onload = () => {
+      if (image.naturalWidth <= 0 || image.naturalHeight <= 0) {
+        fail();
+        return;
+      }
+      URL.revokeObjectURL(url);
+      resolve({ x: image.naturalWidth, y: image.naturalHeight });
+    };
+    image.onerror = fail;
+    image.src = url;
+  });
+
 const uploadSingleImage = async (file: File) => {
+  const size = await readCropSize(file);
   const md5 = await fileStore.store.fileMD5(file);
   const handler = await fileStore.store.publicHandler();
   if (!handler) {
@@ -430,6 +451,7 @@ const uploadSingleImage = async (file: File) => {
   const pictureResponse = await postPicture({
     name: file.name,
     file_id: fileResponse.data.id,
+    info: JSON.stringify({ size }),
   });
   const pictureResourceId = pictureResponse.data.id;
 
