@@ -350,11 +350,9 @@ const saveFile = async (
 
 // 处理体素加载完成，生成缩略图
 const loaded = async (info: VoxelInfo) => {
-  if (prepare.value) {
+  if (!voxelData.value || (prepare.value && voxelData.value.image_id)) {
     return;
   }
-
-  if (!voxelData.value) return;
 
   // 获取体素渲染的截图
   const blob: Blob | undefined = await three.value?.screenshot();

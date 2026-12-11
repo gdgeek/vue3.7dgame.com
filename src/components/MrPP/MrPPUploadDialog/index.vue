@@ -131,7 +131,9 @@ import { UploadFileType } from "@/api/user/model";
 import { postFile } from "@/api/v1/files";
 import { FileHandler } from "@/assets/js/file/server";
 import { Delete, Document, UploadFilled } from "@element-plus/icons-vue";
+import { ElMessage } from "element-plus";
 import { processModel } from "@/utils/modelProcessor";
+import { readVoxelFileInfo } from "@/utils/voxelMetadata";
 
 const { t } = useI18n();
 
@@ -247,15 +249,15 @@ const getUploadedIds = () => {
 const getImageSize = (file: File): Promise<{ x: number; y: number }> => {
   return new Promise((resolve) => {
     const img = new Image();
-    img.src = URL.createObjectURL(file);
     img.onload = () => {
-      resolve({ x: img.width, y: img.height });
+      resolve({ x: img.naturalWidth, y: img.naturalHeight });
       URL.revokeObjectURL(img.src);
     };
     img.onerror = () => {
       resolve({ x: 0, y: 0 });
       URL.revokeObjectURL(img.src);
     };
+    img.src = URL.createObjectURL(file);
   });
 };
 
@@ -415,8 +417,26 @@ const select = async () => {
       }
     }
 
-    selectedFiles.value = files;
     isDisabled.value = true; // 禁用按钮
+    const voxelInfoByFile = new Map<File, string>();
+    if (props.dir === "voxel") {
+      for (const file of files) {
+        try {
+          const info = readVoxelFileInfo(await file.arrayBuffer());
+          voxelInfoByFile.set(file, JSON.stringify(info));
+        } catch (error) {
+          logger.error(`Failed to read voxel file ${file.name}:`, error);
+          ElMessage.error(`${file.name}: ${t("upload.modelProcessFailed")}`);
+        }
+      }
+      files = files.filter((file) => voxelInfoByFile.has(file));
+      if (files.length === 0) {
+        isDisabled.value = false;
+        return;
+      }
+    }
+
+    selectedFiles.value = files;
     uploadedCount.value = 0; // 重置已完成文件计数
     totalFilesCount.value = files.length; // 总文件数
     uploadedIds.value = []; // 重置上传ID列表
@@ -455,11 +475,11 @@ const select = async () => {
           );
         }
 
-        let info: string | undefined;
+        let info = voxelInfoByFile.get(file);
         let image_id: number | undefined;
 
         // 如果是图片，获取尺寸信息
-        if (props.dir === "picture" && file.type.startsWith("image/")) {
+        if (props.dir === "picture") {
           const size = await getImageSize(file);
           if (size.x > 0 && size.y > 0) {
             info = JSON.stringify({ size });
@@ -473,7 +493,7 @@ const select = async () => {
         }
 
         // 如果是视频，获取时长和尺寸信息
-        if (props.dir === "video" && file.type.startsWith("video/")) {
+        if (props.dir === "video") {
           const videoInfo = await getVideoInfo(file);
           if (videoInfo.size.x > 0) {
             info = JSON.stringify(videoInfo);
@@ -481,7 +501,7 @@ const select = async () => {
         }
 
         // 如果是音频，获取时长信息
-        if (props.dir === "audio" && file.type.startsWith("audio/")) {
+        if (props.dir === "audio") {
           const audioInfo = await getAudioInfo(file);
           if (audioInfo.length > 0) {
             const size = { x: 800, y: 800 };
