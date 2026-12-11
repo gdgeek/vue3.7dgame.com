@@ -500,21 +500,21 @@ const uploadSingleFile = async (file: File) => {
     let image_id: number | undefined;
 
     // Image
-    if (props.dir === "picture" && file.type.startsWith("image/")) {
+    if (props.dir === "picture") {
       const size = await getImageSize(file);
       if (size.x > 0 && size.y > 0) {
         info = JSON.stringify({ size });
       }
     }
     // Video
-    else if (props.dir === "video" && file.type.startsWith("video/")) {
+    else if (props.dir === "video") {
       const videoInfo = await getVideoInfo(file);
       if (videoInfo.size.x > 0) {
         info = JSON.stringify(videoInfo);
       }
     }
     // Audio
-    else if (props.dir === "audio" && file.type.startsWith("audio/")) {
+    else if (props.dir === "audio") {
       const audioInfo = await getAudioInfo(file);
       if (audioInfo.length > 0) {
         const size = { x: 800, y: 800 };
@@ -611,15 +611,15 @@ const saveFileRecord = async (
 const getImageSize = (file: File): Promise<{ x: number; y: number }> => {
   return new Promise((resolve) => {
     const img = new Image();
-    img.src = URL.createObjectURL(file);
     img.onload = () => {
-      resolve({ x: img.width, y: img.height });
+      resolve({ x: img.naturalWidth, y: img.naturalHeight });
       URL.revokeObjectURL(img.src);
     };
     img.onerror = () => {
       resolve({ x: 0, y: 0 });
       URL.revokeObjectURL(img.src);
     };
+    img.src = URL.createObjectURL(file);
   });
 };
 
