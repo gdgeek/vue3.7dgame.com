@@ -141,4 +141,60 @@ describe("space editor", () => {
       })
     );
   });
+
+  it("keeps the selected scan when reordering, checks the draft revision, and copies without its publication", async () => {
+    const editor = useSpaceEditor();
+    const point = {
+      id: "anchor-a",
+      name: "A",
+      verseId: 12,
+      trigger: { type: "slam" as const, regionId: "154014", pointId: "A" },
+      placement: { position: [0, 0, 0], eulerAngles: [0, 0, 0] },
+      exit: { type: "next-trigger" as const },
+    };
+    const slamMaps = [
+      {
+        slamSpaceId: 77,
+        regionId: "154014",
+        mapSha256: "0".repeat(64),
+        anchors: [
+          { pointId: "A", position: [0, 0, 0], rotation: [0, 0, 0, 1] },
+        ],
+      },
+    ];
+    const detail = {
+      id: 42,
+      name: "Demo",
+      revision: 2,
+      updatedAt: "2026-12-12T00:00:00Z",
+      publishedRevision: 1,
+      publishedVersion: 1,
+      hasCredential: true,
+      slamMaps,
+      points: [
+        point,
+        {
+          ...point,
+          id: "voice",
+          trigger: { type: "voice", phrase: "入口", pinyin: "ru kou" },
+        },
+      ],
+    } satisfies Parameters<typeof editor.open>[0];
+    editor.open(detail);
+    editor.reorderPoint(1, -1);
+    expect(editor.draft.value!.points[0].id).toBe("voice");
+    request.mockResolvedValueOnce({ data: { ...detail, revision: 3 } });
+    await editor.save();
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "put",
+        data: expect.objectContaining({ revision: 2, slamMaps }),
+      })
+    );
+    editor.copySpace();
+    expect(editor.current.value).toBeNull();
+    expect(editor.dirty.value).toBe(true);
+    expect(editor.draft.value!.points[0].id).not.toBe("voice");
+    expect(editor.draft.value!.slamMaps).toEqual(slamMaps);
+  });
 });

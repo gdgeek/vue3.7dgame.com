@@ -1,134 +1,152 @@
 <template>
-  <main class="space-page">
-    <header class="space-page-header">
-      <h1>{{ t("title") }}</h1>
-      <el-button
-        :type="draft ? 'default' : 'primary'"
-        :disabled="busy"
-        @click="createSpace"
-      >
-        {{ t("newSpace") }}
-      </el-button>
+  <main class="space-page" @submit.prevent="save">
+    <header class="toolbar">
+      <div class="row">
+        <el-button v-if="draft" :disabled="busy" text @click="back"
+          >‹ {{ t("mySpaces") }}</el-button
+        >
+        <h1 v-else>{{ t("mySpaces") }}</h1>
+        <template v-if="draft">
+          <span v-if="id" class="space-id">Space ID {{ id }}</span>
+          <span role="status" class="muted">{{
+            dirty ? t("notSaved") : current ? status(current) : t("newSpace")
+          }}</span>
+        </template>
+      </div>
+      <div class="row actions">
+        <el-button
+          v-if="!draft"
+          type="primary"
+          :disabled="busy"
+          @click="createSpace"
+          >{{ t("newSpace") }}</el-button
+        >
+        <template v-else>
+          <el-button
+            :type="dirty ? 'primary' : 'default'"
+            :loading="saving"
+            :disabled="busy || !dirty"
+            @click="save"
+            >{{ t("save") }}</el-button
+          >
+          <SpacePublishing
+            v-if="current"
+            :key="current.id"
+            v-model:processing="processing"
+            :space="current"
+            :busy="busy"
+            :dirty="dirty"
+            @credential="current.hasCredential = $event"
+            @published="updated"
+            @copy="duplicate"
+            @download="download"
+            @deleted="deleted"
+          ></SpacePublishing>
+        </template>
+      </div>
     </header>
-    <div class="space-workspace">
-      <aside
-        class="space-list"
-        :aria-label="t('mySpaces')"
-        :aria-busy="loading"
-      >
-        <h2>{{ t("mySpaces") }}</h2>
-        <p v-if="loading" role="status" class="empty-state">
-          {{ t("loading") }}
-        </p>
-        <div v-else-if="listError" class="list-error">
-          <p role="alert">{{ listError }}</p>
-          <el-button text @click="loadSpaces(page)">{{ t("retry") }}</el-button>
-        </div>
-        <p v-else-if="!spaces.length" class="empty-state">{{ t("empty") }}</p>
-        <ul v-else class="space-list-items">
-          <li v-for="space in spaces" :key="space.id">
-            <button
-              type="button"
-              class="space-list-button"
-              :aria-current="space.id === id ? 'true' : undefined"
-              :disabled="busy"
-              @click="openSpace(space.id)"
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <section v-if="!draft" :aria-label="t('mySpaces')" :aria-busy="loading">
+      <p v-if="loading" role="status" class="muted">{{ t("loading") }}</p>
+      <div v-else-if="listError">
+        <p role="alert" class="error">{{ listError }}</p>
+        <el-button text @click="loadSpaces(page)">{{ t("retry") }}</el-button>
+      </div>
+      <p v-else-if="!spaces.length" class="muted">{{ t("empty") }}</p>
+      <template v-else>
+        <div class="list">
+          <button
+            v-for="space in spaces"
+            :key="space.id"
+            class="entry"
+            :disabled="busy"
+            @click="openSpace(space.id)"
+          >
+            <strong>{{ space.name }}</strong>
+            <span class="muted"
+              >#{{ space.id }} ·
+              {{ t("count", { count: space.pointCount }) }}</span
             >
-              <strong>{{ space.name }}</strong>
-              <span>{{ t("count", { count: space.pointCount }) }}</span>
-            </button>
-          </li>
-        </ul>
+            <span :class="space.publishedVersion ? 'online' : 'muted'">{{
+              status(space)
+            }}</span>
+            <time :datetime="space.updatedAt" class="muted">{{
+              new Date(space.updatedAt).toLocaleString()
+            }}</time>
+          </button>
+        </div>
         <PagePagination
           v-if="totalPages > 1"
           :current-page="page"
           :total-pages="totalPages"
           @page-change="loadSpaces"
         ></PagePagination>
-      </aside>
-      <section class="space-editor" :aria-busy="busy">
-        <p v-if="error" class="editor-error" role="alert">{{ error }}</p>
-        <template v-if="draft">
-          <header class="editor-header">
-            <h2>{{ draft.name.trim() || t("unnamedSpace") }}</h2>
-            <span v-if="dirty" role="status">{{ t("notSaved") }}</span>
-            <span v-else-if="id !== null" role="status">{{ t("saved") }}</span>
-          </header>
-          <div @submit.prevent="save">
-            <el-form label-position="top" :disabled="busy">
-              <el-form-item :label="t('spaceName')" required>
-                <el-input v-model="draft.name" :maxlength="120"></el-input>
-              </el-form-item>
-              <section class="point-section">
-                <header class="point-header">
-                  <h3>{{ t("points") }}</h3>
-                  <el-button
-                    :disabled="draft.points.length >= 100"
-                    @click="add"
-                  >
-                    {{ t("addPoint") }}
-                  </el-button>
-                </header>
-                <ul v-if="draft.points.length" class="point-list">
-                  <li v-for="(point, index) in draft.points" :key="point.id">
-                    <el-button
-                      :type="
-                        point.id === selectedPointId ? 'primary' : 'default'
-                      "
-                      v-bind="{ 'aria-pressed': point.id === selectedPointId }"
-                      plain
-                      @click="selectedPointId = point.id"
-                    >
-                      {{
-                        point.name.trim() || t("point", { number: index + 1 })
-                      }}
-                    </el-button>
-                  </li>
-                </ul>
-                <p v-else class="empty-state">{{ t("needPoint") }}</p>
-                <div v-if="pointIndex >= 0" class="point-detail">
-                  <SpacePointFields
-                    v-model="draft.points[pointIndex]"
-                  ></SpacePointFields>
-                  <el-button
-                    type="danger"
-                    text
-                    :disabled="draft.points.length <= 1"
-                    @click="removePoint"
-                  >
-                    {{ t("removePoint") }}
-                  </el-button>
-                </div>
-              </section>
-              <footer class="editor-actions">
-                <span v-if="!canDownload">{{ t("downloadNeedsSave") }}</span>
-                <el-button
-                  :disabled="!canDownload"
-                  :loading="downloading"
-                  @click="download"
-                >
-                  {{ t("download") }}
-                </el-button>
-                <el-button
-                  type="primary"
-                  native-type="submit"
-                  :loading="saving"
-                  :disabled="!dirty"
-                >
-                  {{ t("save") }}
-                </el-button>
-              </footer>
-            </el-form>
-          </div>
-        </template>
-        <p v-else class="empty-state">{{ t("openOrCreate") }}</p>
-      </section>
-    </div>
+      </template>
+    </section>
+    <el-form v-else label-position="top" :disabled="busy" class="workspace">
+      <div class="header">
+        <div class="toolbar">
+          <el-input
+            v-model="draft.name"
+            class="space-name"
+            :maxlength="120"
+            :ariaLabel="t('spaceName')"
+            :placeholder="t('spaceName')"
+          ></el-input>
+          <el-button :disabled="draft.points.length >= 100" @click="add"
+            >+ {{ t("addPoint") }}</el-button
+          >
+        </div>
+        <div class="points">
+          <span class="muted">{{ t("priority") }}</span>
+          <el-button
+            v-for="(point, index) in draft.points"
+            :key="point.id"
+            :type="point.id === selectedPointId ? 'primary' : 'default'"
+            plain
+            v-bind="{ 'aria-pressed': point.id === selectedPointId }"
+            @click="select(point.id)"
+          >
+            {{ point.name.trim() || t("point", { number: index + 1 }) }}
+          </el-button>
+        </div>
+      </div>
+      <SpacePointFields
+        v-if="pointIndex >= 0"
+        v-model="draft.points[pointIndex]"
+        v-model:maps="draft.slamMaps"
+        :busy="busy"
+        :points="draft.points"
+        @reading="reading = $event"
+        @select="select"
+      >
+        <div class="point-actions row">
+          <el-button
+            :disabled="pointIndex === 0"
+            text
+            @click="reorderPoint(pointIndex, -1)"
+            >{{ t("earlier") }}</el-button
+          >
+          <el-button
+            :disabled="pointIndex === draft.points.length - 1"
+            text
+            @click="reorderPoint(pointIndex, 1)"
+            >{{ t("later") }}</el-button
+          >
+          <el-button
+            text
+            type="danger"
+            :disabled="draft.points.length <= 1"
+            @click="removePoint"
+            >{{ t("removePoint") }}</el-button
+          >
+        </div>
+      </SpacePointFields>
+    </el-form>
   </main>
 </template>
 
 <script setup lang="ts">
-import { isAxiosError } from "axios";
 import { ElMessageBox } from "element-plus";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -138,10 +156,13 @@ import {
   getExperienceSpace,
   getExperienceSpaces,
   type ExperienceSpaceSummary,
+  type ExperienceSpace,
 } from "@/api/v1/experience-space";
 import SpacePointFields from "./SpacePointFields.vue";
+import SpacePublishing from "./SpacePublishing.vue";
 import { spaceFallback, spaceMessages } from "./messages";
 import { useSpaceEditor } from "./useSpaceEditor";
+import { downloadJson, errorMessage } from "./spaceFiles";
 
 const { t } = useI18n({
   useScope: "local",
@@ -150,11 +171,15 @@ const { t } = useI18n({
 });
 const {
   id,
+  current,
   draft,
   dirty,
   canDownload,
   startNew,
   open,
+  close,
+  copySpace,
+  reorderPoint,
   addPoint,
   save: saveDraft,
   readManifest,
@@ -166,8 +191,17 @@ const totalPages = ref(1);
 const loading = ref(false);
 const opening = ref(false);
 const saving = ref(false);
+const reading = ref(false);
 const downloading = ref(false);
-const busy = computed(() => opening.value || saving.value || downloading.value);
+const processing = ref(false);
+const busy = computed(
+  () =>
+    opening.value ||
+    saving.value ||
+    downloading.value ||
+    processing.value ||
+    reading.value
+);
 const selectedPointId = ref("");
 const pointIndex = computed(
   () =>
@@ -179,13 +213,16 @@ const listError = ref("");
 const error = ref("");
 let listRequest = 0;
 
-function message(cause: unknown, fallback: string) {
-  if (isAxiosError<{ message?: string }>(cause)) {
-    return cause.response?.data?.message || t(fallback);
-  }
-  return t(fallback);
+function status(space: ExperienceSpace | ExperienceSpaceSummary) {
+  if (!space.publishedVersion) return t("saved");
+  return t(
+    space.publishedRevision === space.revision ? "published" : "pending",
+    { version: space.publishedVersion }
+  );
 }
-
+function message(cause: unknown, fallback: string) {
+  return errorMessage(cause, t(fallback));
+}
 async function loadSpaces(target: number) {
   const generation = ++listRequest;
   page.value = target;
@@ -217,6 +254,37 @@ async function allowDiscard() {
   } catch {
     return false;
   }
+}
+
+function select(pointId: string) {
+  if (!busy.value) selectedPointId.value = pointId;
+}
+
+function duplicate() {
+  if (!draft.value || busy.value || dirty.value) return;
+  copySpace();
+  draft.value.name = t("copyName", { name: draft.value.name }).slice(0, 120);
+  selectedPointId.value = draft.value.points[0].id;
+  error.value = "";
+}
+
+function updated(space: ExperienceSpace) {
+  open(space);
+  if (pointIndex.value < 0) selectedPointId.value = space.points[0]?.id ?? "";
+  error.value = "";
+}
+
+async function back() {
+  if (!(await allowDiscard())) return;
+  close();
+  error.value = "";
+  void loadSpaces(page.value);
+}
+
+function deleted() {
+  close();
+  error.value = "";
+  void loadSpaces(1);
 }
 
 async function createSpace() {
@@ -270,7 +338,7 @@ async function save() {
   saving.value = true;
   try {
     const saved = await saveDraft();
-    if (saved) void loadSpaces(1);
+    if (saved) page.value = 1;
   } catch (cause) {
     error.value = message(cause, "saveError");
   } finally {
@@ -285,20 +353,7 @@ async function download() {
   try {
     const manifest = await readManifest();
     if (!manifest) return;
-    const blob = new Blob([JSON.stringify(manifest, null, 2) + "\n"], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `space-${manifest.spaceId}.json`;
-    document.body.append(link);
-    try {
-      link.click();
-    } finally {
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
+    downloadJson(`space-${manifest.spaceId}.json`, manifest);
   } catch (cause) {
     error.value = message(cause, "downloadError");
   } finally {
@@ -313,204 +368,148 @@ onBeforeUnmount(() => listRequest++);
 
 <style scoped>
 .space-page {
-  max-width: 1200px;
+  max-width: 1540px;
+  padding: 18px;
   margin: 0 auto;
-  padding: 24px;
   color: var(--el-text-color-primary);
+  container-type: inline-size;
 }
 
-.space-page-header,
-.editor-header,
-.point-header,
-.editor-actions {
+.toolbar,
+.row,
+.points {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
+  align-items: center;
 }
 
-.space-page-header {
-  margin-bottom: 16px;
+.toolbar {
+  justify-content: space-between;
+  margin-bottom: 14px;
 }
 
-.space-page h1,
-.space-page h2,
-.space-page h3 {
+h1 {
   margin: 0;
-  line-height: 1.4;
+  font-size: 22px;
 }
 
-.space-page h1 {
-  font-size: 24px;
-  font-weight: 650;
-}
-
-.space-page h2 {
-  font-size: 17px;
+.space-id {
   font-weight: 600;
-  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
-.space-page h3 {
-  font-size: 15px;
-  font-weight: 600;
+.space-name {
+  width: min(380px, 100%);
 }
 
-.space-workspace {
-  display: grid;
-  grid-template-columns: minmax(212px, 260px) minmax(0, 1fr);
+.workspace,
+.list {
   background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color);
-  border-radius: var(--el-border-radius-base);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 10px;
 }
 
-.space-list {
-  padding: 20px 14px;
-  border-inline-end: 1px solid var(--el-border-color);
+.header {
+  padding: 16px;
 }
 
-.space-list h2 {
-  margin-inline: 8px;
-}
-
-.space-list-items,
-.point-list {
-  padding: 0;
-  list-style: none;
-}
-
-.space-list-items {
-  margin: 12px 0 0;
-}
-
-.space-list-button {
+.entry {
   display: grid;
-  gap: 4px;
+  grid-template-columns: minmax(140px, 2fr) 1fr 1fr minmax(150px, 1fr);
+  gap: 10px;
+  align-items: center;
   width: 100%;
-  padding: 10px 8px;
-  text-align: start;
+  padding: 18px;
   color: inherit;
-  border: 0;
-  border-radius: var(--el-border-radius-base);
-  background: transparent;
-  cursor: pointer;
-}
-
-.space-list-button strong {
+  text-align: start;
   overflow-wrap: anywhere;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
 }
 
-.space-list-button:hover,
-.space-list-button[aria-current="true"] {
+.entry + .entry {
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+
+.entry:hover {
   background: var(--el-fill-color-light);
 }
 
-.space-list-button[aria-current="true"] strong {
+.entry strong {
+  font-size: 15px;
   color: var(--el-color-primary);
 }
 
-.space-list-button span,
-.empty-state,
-.editor-header span,
-.editor-actions span {
-  color: var(--el-text-color-secondary);
+.muted,
+.online {
   font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 
-.space-list :deep(.page-pagination) {
-  gap: 6px;
+.online {
+  color: var(--el-color-success-dark-2);
 }
 
-.space-list :deep(.page-pagination .el-button) {
-  padding-inline: 8px;
+.points :deep(.el-button + .el-button),
+.row :deep(.el-button + .el-button) {
+  margin-inline-start: 0;
 }
 
-.space-list :deep(.page-pagination .btn-icon) {
-  display: none;
-}
-
-.space-editor {
-  min-width: 0;
-  padding: 20px;
-}
-
-.editor-header {
-  margin-bottom: 16px;
-}
-
-.point-section {
-  padding-top: 16px;
-  border-top: 1px solid var(--el-border-color-light);
-}
-
-.point-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0 16px;
-}
-
-.point-list li {
+.points :deep(.el-button) {
   max-width: 100%;
 }
 
-.point-list :deep(button) {
-  max-width: 100%;
-}
-
-.point-list :deep(button span) {
+.points :deep(.el-button span) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.editor-actions {
-  justify-content: flex-end;
-  padding-top: 16px;
-  margin-top: 16px;
-  border-top: 1px solid var(--el-border-color-light);
+.point-actions {
+  gap: 3px;
+  margin-top: 10px;
 }
 
-.editor-actions span {
-  margin-inline-end: auto;
+.point-actions :deep(.el-button) {
+  padding-inline: 7px;
 }
 
-.editor-actions :deep(.el-button + .el-button) {
-  margin-inline-start: 0;
-}
-
-.editor-error,
-.list-error p {
+.error {
   margin: 0 0 12px;
-  color: var(--el-color-danger);
   font-size: 14px;
+  color: var(--el-color-danger);
 }
 
-@media (max-width: 720px) {
+@container (max-width:710px) {
+  .entry {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .entry strong {
+    grid-column: 1/-1;
+  }
+
+  .entry time {
+    grid-column: 1/-1;
+  }
+}
+
+@media (width <= 540px) {
   .space-page {
+    padding: 8px;
+  }
+
+  .header {
     padding: 12px;
   }
 
-  .space-workspace {
-    grid-template-columns: minmax(0, 1fr);
+  .row {
+    gap: 6px;
   }
 
-  .space-list {
-    border-inline-end: 0;
-    border-bottom: 1px solid var(--el-border-color);
-  }
-
-  .space-list-items {
-    display: flex;
-    flex-wrap: wrap;
-  }
-
-  .space-list-items li {
-    max-width: 100%;
-  }
-
-  .space-editor {
-    padding: 14px;
+  .actions :deep(.el-button) {
+    padding-inline: 9px;
   }
 }
 </style>

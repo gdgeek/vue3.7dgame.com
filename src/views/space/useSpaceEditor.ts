@@ -8,6 +8,7 @@ import {
   type SpaceExit,
   type SpacePoint,
   type SpaceTrigger,
+  type SlamMap,
 } from "@/api/v1/experience-space";
 
 export type SpacePointDraft = Omit<SpacePoint, "verseId"> & {
@@ -17,6 +18,7 @@ export type SpacePointDraft = Omit<SpacePoint, "verseId"> & {
 interface SpaceDraft {
   name: string;
   points: SpacePointDraft[];
+  slamMaps: SlamMap[];
 }
 
 export function newTrigger(type: SpaceTrigger["type"]): SpaceTrigger {
@@ -49,7 +51,8 @@ function newPoint(): SpacePointDraft {
 }
 
 export function useSpaceEditor() {
-  const id = ref<number | null>(null);
+  const current = ref<ExperienceSpace | null>(null);
+  const id = computed(() => current.value?.id ?? null);
   const draft = ref<SpaceDraft | null>(null);
   const savedDraft = ref("");
   const dirty = computed(
@@ -59,15 +62,40 @@ export function useSpaceEditor() {
   const canDownload = computed(() => id.value !== null && !dirty.value);
 
   function startNew() {
-    id.value = null;
-    draft.value = { name: "", points: [newPoint()] };
+    current.value = null;
+    draft.value = { name: "", points: [newPoint()], slamMaps: [] };
     savedDraft.value = JSON.stringify(draft.value);
   }
 
   function open(space: ExperienceSpace) {
-    id.value = space.id;
-    draft.value = { name: space.name, points: space.points };
+    current.value = space;
+    draft.value = {
+      name: space.name,
+      points: space.points,
+      slamMaps: space.slamMaps ?? [],
+    };
     savedDraft.value = JSON.stringify(draft.value);
+  }
+
+  function copySpace() {
+    if (!draft.value) return;
+    current.value = null;
+    savedDraft.value = "";
+    for (const point of draft.value.points) point.id = uuid();
+  }
+
+  function close() {
+    current.value = null;
+    draft.value = null;
+    savedDraft.value = "";
+  }
+
+  function reorderPoint(index: number, offset: -1 | 1) {
+    const points = draft.value?.points;
+    const next = index + offset;
+    if (!points?.[index] || !points[next]) return;
+    const [point] = points.splice(index, 1);
+    points.splice(next, 0, point);
   }
 
   function addPoint() {
@@ -80,6 +108,10 @@ export function useSpaceEditor() {
     if (!draft.value) return null;
     const configuration: SpaceConfiguration = {
       name: draft.value.name,
+      ...(current.value?.revision ? { revision: current.value.revision } : {}),
+      ...(draft.value.slamMaps.length || current.value?.slamMaps
+        ? { slamMaps: draft.value.slamMaps }
+        : {}),
       points: draft.value.points.map((point) => {
         if (point.verseId === null) {
           throw new Error("Each point must reference a published scene.");
@@ -99,6 +131,10 @@ export function useSpaceEditor() {
 
   return {
     id,
+    current,
+    close,
+    copySpace,
+    reorderPoint,
     draft,
     dirty,
     canDownload,

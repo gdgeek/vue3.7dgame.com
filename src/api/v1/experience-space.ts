@@ -25,17 +25,66 @@ export interface SpacePoint {
   exit: SpaceExit;
 }
 
+export interface SlamAnchor {
+  pointId: string;
+  position: SpaceVector;
+  rotation: [number, number, number, number];
+}
+
+export interface SlamRegion {
+  regionId: string;
+  mapSha256: string;
+  anchors: SlamAnchor[];
+}
+
+export interface SlamMap extends SlamRegion {
+  slamSpaceId: number;
+}
+
+export interface SlamScan {
+  id: number;
+  name: string;
+  data?: { provider?: string; source?: string; zipMd5?: string };
+  mesh?: { url?: string };
+  file?: { url?: string };
+  image?: { url?: string };
+}
+
+export interface SlamBinding {
+  verseId: number;
+  spaceId: number;
+  spaceName: string;
+}
+
 export interface SpaceConfiguration {
+  slamMaps?: SlamMap[];
+  revision?: number;
   name: string;
   points: SpacePoint[];
 }
 
-export interface ExperienceSpace extends SpaceConfiguration {
+interface SpacePublication {
+  revision: number;
+  publishedVersion: number | null;
+  publishedRevision: number | null;
+  hasCredential: boolean;
+}
+
+export interface ExperienceSpace extends SpaceConfiguration, SpacePublication {
   id: number;
+  revision: number;
   updatedAt: string;
 }
 
-export interface ExperienceSpaceSummary {
+export interface SpaceVersion {
+  version: number;
+  revision: number;
+  name: string;
+  pointCount: number;
+  publishedAt: string;
+}
+
+export interface ExperienceSpaceSummary extends SpacePublication {
   id: number;
   name: string;
   pointCount: number;
@@ -115,4 +164,85 @@ export async function getExperienceSpaceManifest(id: number) {
     skipErrorMessage: true,
   });
   return data;
+}
+
+export async function getSlamScans(page: number) {
+  const { data, headers } = await request<SlamScan[]>({
+    url: "/v1/spaces",
+    method: "get",
+    params: { page, "per-page": 50, expand: "image,mesh,file" },
+    skipErrorMessage: true,
+  });
+  return {
+    items: data,
+    pages: Number(headers["x-pagination-page-count"]) || 1,
+  };
+}
+
+export async function getSlamBinding(verseId: number) {
+  const { data } = await request<SlamBinding[]>({
+    url: "/v1/plugin-ar-slam-localization/bindings",
+    method: "get",
+    params: { verseIds: String(verseId) },
+    skipErrorMessage: true,
+  });
+  return data.find((binding) => binding.verseId === verseId);
+}
+
+export async function getSpaceVersions(
+  id: number,
+  page: number,
+  perPage: number
+) {
+  const { data } = await request<Page<SpaceVersion>>({
+    url: `${endpoint}/${id}/versions`,
+    method: "get",
+    params: { page, "per-page": perPage },
+    skipErrorMessage: true,
+  });
+  return data;
+}
+
+export type PublicationUpdate =
+  | { action: "publish"; revision: number }
+  | { action: "rollback"; version: number }
+  | { action: "unpublish" };
+
+export async function changeSpacePublication(
+  id: number,
+  update: PublicationUpdate
+) {
+  const { action, ...payload } = update;
+  const { data } = await request<ExperienceSpace>({
+    url: `${endpoint}/${id}/${action}`,
+    method: "post",
+    data: payload,
+    skipErrorMessage: true,
+  });
+  return data;
+}
+
+export async function issueSpaceCredential(id: number) {
+  const { data } = await request<{ token: string }>({
+    url: `${endpoint}/${id}/credential`,
+    method: "post",
+    skipErrorMessage: true,
+  });
+  return data.token;
+}
+
+export async function revokeSpaceCredential(id: number) {
+  await request<void>({
+    url: `${endpoint}/${id}/credential`,
+    method: "delete",
+    skipErrorMessage: true,
+  });
+}
+
+export async function deleteExperienceSpace(id: number) {
+  await request<void>({
+    url: `${endpoint}/${id}`,
+    method: "delete",
+    skipErrorMessage: true,
+  });
 }
