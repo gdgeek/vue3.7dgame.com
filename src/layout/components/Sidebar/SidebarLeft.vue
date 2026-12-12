@@ -411,7 +411,7 @@
             <font-awesome-icon
               :icon="['fas', 'map-location-dot']"
               class="sidebar-icon"
-            />
+            ></font-awesome-icon>
             <span class="item-text">{{ t("route.space.title") }}</span>
           </a>
         </router-link>
