@@ -120,6 +120,7 @@ export default {
       list: "列表",
       generation: "AI生成",
     },
+    space: { title: "空間" },
     project: {
       title: "場景",
       selfGenerated: "自己創造",

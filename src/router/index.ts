@@ -143,6 +143,17 @@ const routes: RouteRecordRaw[] = [
       ...metaRoutes,
       // Verse/项目相关
       verseRoutes,
+      {
+        path: "/space",
+        name: "Space",
+        component: () => import("@/views/space/index.vue"),
+        meta: {
+          title: "space.title",
+          icon: "map-location-dot",
+          private: true,
+          roles: ["user", "manager", "admin", "root"],
+        },
+      },
       // 管理后台
       managerRoutes,
       // 游戏（数据契约恢复前不进入 Production route graph）

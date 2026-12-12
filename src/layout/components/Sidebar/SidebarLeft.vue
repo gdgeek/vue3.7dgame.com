@@ -394,6 +394,28 @@
           </Transition>
         </div>
 
+        <router-link
+          v-if="ability.can('open', new AbilityRouter('/space'))"
+          to="/space"
+          custom
+          v-slot="{ href, isActive, navigate }"
+        >
+          <a
+            :href="href"
+            class="sidebar-item space-link"
+            :class="{ 'sidebar-item-active': isActive }"
+            :aria-label="t('route.space.title')"
+            :aria-current="isActive ? 'page' : undefined"
+            @click="navigate"
+          >
+            <font-awesome-icon
+              :icon="['fas', 'map-location-dot']"
+              class="sidebar-icon"
+            />
+            <span class="item-text">{{ t("route.space.title") }}</span>
+          </a>
+        </router-link>
+
         <!-- 管理中心 (Conditional) -->
         <div
           v-if="ability.can('open', new AbilityRouter('/manager'))"
@@ -1063,6 +1085,10 @@ const confirmLogout = async () => {
   .sidebar-icon {
     color: var(--ar-text-danger);
   }
+}
+
+.space-link {
+  text-decoration: none;
 }
 
 .sidebar-item {

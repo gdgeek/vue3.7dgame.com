@@ -120,6 +120,7 @@ export default {
       list: "รายการ",
       generation: "สร้างด้วย AI",
     },
+    space: { title: "พื้นที่" },
     project: {
       title: "ฉาก",
       selfGenerated: "สร้างเอง",
