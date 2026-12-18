@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, defineComponent, nextTick, reactive, ref } from "vue";
+import parityScene from "../../../fixtures/webxr/parity.json";
 
 const mockRoute = reactive({
   query: {
@@ -29,6 +30,7 @@ vi.mock("@/utils/confirmEditorSave", () => ({
   confirmEditorSave: mockConfirmEditorSave,
 }));
 const mockAppStore = reactive({ language: "zh-CN" });
+const mockActor = reactive({ id: 7 });
 const mockGetVerses = vi.fn();
 const mockRegisterToolbar = vi.fn();
 const mockUpdateToolbarStatus = vi.fn();
@@ -126,7 +128,7 @@ vi.mock("@/store/modules/app", () => ({
 
 vi.mock("@/store/modules/user", () => ({
   useUserStore: () => ({
-    userInfo: { id: 7 },
+    userInfo: mockActor,
     getRole: () => "editor",
   }),
 }));
@@ -352,7 +354,25 @@ vi.mock("@/components/MrPP/KnightDataDialog.vue", () => ({
 vi.mock("@/components/UnityPreviewDialog.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
-vi.mock("@/composables/useUnityPreviewBridge", () => ({
+const mockUnityOpen = vi.fn();
+const mockUnityClose = vi.fn();
+const mockWebXRPayload = vi.fn();
+vi.mock("@/components/WebXRPreviewDialog.vue", () => ({
+  __esModule: true,
+  default: defineComponent({
+    props: { payload: Object },
+    emits: ["close"],
+    setup(props) {
+      mockWebXRPayload(props.payload);
+    },
+    template:
+      "<button class='webxr-dialog' @click=\"$emit('close')\">Close</button>",
+  }),
+}));
+vi.mock("@/composables/useUnityPreviewBridge", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/composables/useUnityPreviewBridge")
+  >()),
   useUnityPreviewBridge: () => ({
     dialogRef: ref(null),
     visible: ref(false),
@@ -362,8 +382,9 @@ vi.mock("@/composables/useUnityPreviewBridge", () => ({
     ready: ref(false),
     status: ref("closed"),
     failure: ref(null),
-    close: vi.fn(),
-    open: vi.fn(),
+    runtimeState: ref({ stage: "closed" }),
+    close: mockUnityClose,
+    open: mockUnityOpen,
     handleLoad: vi.fn(),
     handleClosed: vi.fn(),
   }),
@@ -557,6 +578,7 @@ describe("views/meta/scene.vue", () => {
     mockUnconfirmedPersistence.value = false;
     mockUseActualSaveGuard = false;
     mockAppStore.language = "zh-CN";
+    mockActor.id = 7;
     mockDirty.value = false;
     mockGetVerse.mockImplementation(async (id: number) => makeMetaResponse(id));
     mockSendRequest.mockReset();
@@ -602,6 +624,444 @@ describe("views/meta/scene.vue", () => {
     vi.useRealTimers();
     delete (document as Document & { modelContext?: unknown }).modelContext;
     vi.resetModules();
+  });
+
+  describe("verse preview entry points", () => {
+    const error = vi.fn();
+    const stored = {
+      ...makeMetaResponse(1).data,
+      ...parityScene.scene,
+      viewable: true,
+      metas: parityScene.metas,
+      code: parityScene.script.lua,
+    };
+    const mountPreview = async (viewable = true, scene: object = stored) => {
+      error.mockReset();
+      mockUnityOpen.mockReset();
+      mockUnityClose.mockReset();
+      mockWebXRPayload.mockReset();
+      vi.stubGlobal("ElMessage", { error, info: vi.fn() });
+      cleanups.push(() => vi.unstubAllGlobals());
+      mockGetVerse.mockResolvedValue({ data: { ...scene, viewable } });
+      const view = await mountSceneView("verse");
+      sendReady("preview-document");
+      await flushAsync();
+      await finishEditorLoading();
+      const toolbar = mockRegisterToolbar.mock.calls.at(-1)![1];
+      const respond = async (changed = false, live: unknown = stored.data) => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: view.el.querySelector("iframe")?.contentWindow,
+            origin: "https://editor.example.test",
+            data: {
+              type: "RESPONSE",
+              requestId: "webmcp-request",
+              payload: {
+                action: "webmcp-get-scene-state",
+                hostSessionId: mockHostSession,
+                ok: true,
+                loading: false,
+                changed,
+                sceneVersion: "v1",
+                verse: live,
+              },
+            },
+          })
+        );
+        await flushAsync();
+        await vi.advanceTimersByTimeAsync(0);
+        await flushAsync();
+      };
+      return { el: view.el, toolbar, respond };
+    };
+
+    const legacyInstance = (id: number, suffix = 1) => {
+      const { meta_id: _previous, ...parameters } =
+        parityScene.scene.data.children.modules[0].parameters;
+      return {
+        type: "Meta",
+        parameters: { ...parameters, id, uuid: "legacy-" + suffix },
+      };
+    };
+    const legacySave = (ids = [7]) => ({
+      ...stored,
+      data: {
+        children: { metas: ids.map((id, i) => legacyInstance(id, i + 1)) },
+      },
+      metas: [],
+      resources: [],
+    });
+    const emptyEditor = { children: { modules: [] } };
+    const hash = "a".repeat(32);
+    const oldAsset = {
+      id: 45,
+      type: "polygen",
+      image: { url: "https://untrusted.invalid/unused-cover.jpg" },
+      file: {
+        md5: hash,
+        url:
+          "http://mrpp-1257979353.cos.ap-chengdu.myqcloud.com/" + hash + ".glb",
+      },
+    };
+    const originalEntity = (id: number) => ({
+      ...parityScene.metas[0],
+      id,
+      viewable: true,
+      resources: [oldAsset],
+    });
+
+    it("resolves each missing historical definition once and previews an empty iframe projection without modifying the save", async () => {
+      const saved = legacySave([7, 7, 8]);
+      const original = structuredClone(saved);
+      const { toolbar, respond } = await mountPreview(true, saved);
+      mockGetMeta.mockImplementation(async (id: number) => ({
+        data: originalEntity(id),
+      }));
+      toolbar.onRunWebXR();
+      await respond(false, emptyEditor);
+      expect(error).not.toHaveBeenCalled();
+      expect(mockGetMeta.mock.calls.map(([id]) => id)).toEqual([7, 8]);
+      expect(mockGetMeta).toHaveBeenCalledWith(
+        7,
+        { expand: "resources,metaCode" },
+        expect.any(AbortSignal),
+        { skipErrorMessage: true }
+      );
+      const payload = mockWebXRPayload.mock.calls[0][0];
+      expect(payload.scene.data.children.modules).toMatchObject(
+        [7, 7, 8].map((meta_id) => ({
+          type: "Module",
+          parameters: { meta_id },
+        }))
+      );
+      expect(payload.metas).toMatchObject([{ id: 7 }, { id: 8 }]);
+      expect(payload.metas[0].resources[0]).not.toHaveProperty("image");
+      expect(payload.resources[0]).not.toHaveProperty("image");
+      expect(oldAsset.image.url).toContain("unused-cover");
+      expect(payload.resources).toHaveLength(1);
+      expect(payload.resources[0].file.url).toBe(
+        oldAsset.file.url.replace("http:", "https:")
+      );
+      expect(oldAsset.file.url.startsWith("http:")).toBe(true);
+      expect(saved).toEqual(original);
+      expect(mockPutMeta).not.toHaveBeenCalled();
+      expect(mockPutVerse).not.toHaveBeenCalled();
+    });
+
+    it("keeps the legacy reference in modules and resolves the runtime save, never the live iframe ID", async () => {
+      const saved = {
+        ...legacySave(),
+        data: { children: { modules: [legacyInstance(7)] } },
+      };
+      const { toolbar, respond } = await mountPreview(true, saved);
+      mockGetMeta.mockResolvedValue({ data: originalEntity(7) });
+      toolbar.onRunWebXR();
+      await respond(false, legacySave([99]).data);
+      expect(mockGetMeta.mock.calls.map(([id]) => id)).toEqual([7]);
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining("场景校验失败")
+      );
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+    });
+
+    it("handles eligible historic file URLs in both linked copies without an extra lookup", async () => {
+      const saved = {
+        ...stored,
+        metas: stored.metas.map((m) => ({ ...m, resources: [oldAsset] })),
+        resources: [oldAsset],
+      };
+      const { toolbar, respond } = await mountPreview(true, saved);
+      toolbar.onRunWebXR();
+      await respond();
+      expect(error).not.toHaveBeenCalled();
+      const payload = mockWebXRPayload.mock.calls[0][0];
+      expect(payload.metas[0].resources[0].file.url).toBe(
+        oldAsset.file.url.replace("http:", "https:")
+      );
+      expect(payload.resources[0].file.url).toBe(
+        payload.metas[0].resources[0].file.url
+      );
+      expect(mockGetMeta).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["denied", { viewable: false }],
+      ["missing access flag", { viewable: undefined }],
+      ["wrong id", { id: 8 }],
+      ["no entity tree", { data: { children: {} } }],
+      ["no resource list", { resources: null }],
+      ["no file URL", { resources: [{ id: 45, file: {} }] }],
+      ["invalid entity node", { data: { children: { entities: [{}] } } }],
+    ])(
+      "rejects incomplete or inaccessible legacy definitions (%s)",
+      async (_, override) => {
+        const { toolbar, respond } = await mountPreview(true, legacySave());
+        mockGetMeta.mockResolvedValue({
+          data: { ...originalEntity(7), ...override },
+        });
+        toolbar.onRunWebXR();
+        await respond(false, emptyEditor);
+        expect(error).toHaveBeenCalledWith("verse.toolbar.webxrLoadFailed");
+        expect(mockWebXRPayload).not.toHaveBeenCalled();
+      }
+    );
+
+    it("cancels the remaining legacy requests after a rejected detail response", async () => {
+      const { toolbar, respond } = await mountPreview(true, legacySave([7, 8]));
+      const pending = Promise.withResolvers<{
+        data: ReturnType<typeof originalEntity>;
+      }>();
+      mockGetMeta
+        .mockRejectedValueOnce(Error("private error"))
+        .mockReturnValueOnce(pending.promise);
+      toolbar.onRunWebXR();
+      await respond(false, emptyEditor);
+      expect(mockGetMeta.mock.calls[1][2].aborted).toBe(true);
+      pending.resolve({ data: originalEntity(8) });
+      await flushAsync();
+      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrLoadFailed");
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+    });
+
+    it("rejects untrusted file URLs in nested legacy duplicates even when the top-level resource is trusted", async () => {
+      const { toolbar, respond } = await mountPreview(true, {
+        ...legacySave(),
+        resources: [oldAsset],
+      });
+      const invalid = {
+        ...oldAsset,
+        file: { ...oldAsset.file, url: "https://untrusted.invalid/model.glb" },
+      };
+      mockGetMeta.mockResolvedValue({
+        data: { ...originalEntity(7), resources: [invalid] },
+      });
+      toolbar.onRunWebXR();
+      await respond(false, emptyEditor);
+      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrAssetDenied");
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+    });
+
+    it("checks the runtime save permission again before recovering any legacy definitions", async () => {
+      const saved = legacySave();
+      const { toolbar, respond } = await mountPreview(true, saved);
+      mockGetVerse.mockResolvedValue({ data: { ...saved, viewable: false } });
+      toolbar.onRunWebXR();
+      await respond(false, emptyEditor);
+      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrLoadFailed");
+      expect(mockGetMeta).not.toHaveBeenCalled();
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+    });
+
+    it("never falls back from an explicit empty modules array to stale metas", async () => {
+      const saved = legacySave();
+      const data = { children: { ...saved.data.children, modules: [] } };
+      const { toolbar, respond } = await mountPreview(true, { ...saved, data });
+      toolbar.onRunWebXR();
+      await respond(false, data);
+      expect(error).toHaveBeenCalledWith("空场景不能启动运行预览");
+      expect(mockGetMeta).not.toHaveBeenCalled();
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+    });
+
+    it("does not interpret the id of a modern Module as an entity definition", async () => {
+      const data = {
+        children: { modules: [{ ...legacyInstance(7), type: "Module" }] },
+      };
+      const { toolbar, respond } = await mountPreview(true, {
+        ...legacySave(),
+        data,
+      });
+      toolbar.onRunWebXR();
+      await respond(false, data);
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("meta_id"));
+      expect(mockGetMeta).not.toHaveBeenCalled();
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+    });
+
+    it("keeps Unity validation unchanged for a legacy save and never fills a dirty WebXR projection", async () => {
+      const { toolbar, respond } = await mountPreview(true, legacySave());
+      toolbar.onRunPreview();
+      await respond(false, emptyEditor);
+      expect(mockUnityOpen).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledWith("空场景不能启动运行预览");
+      toolbar.onRunWebXR();
+      await respond(true, emptyEditor);
+      expect(error).toHaveBeenCalledWith(
+        "运行预览读取已保存版本，请先保存当前场景修改"
+      );
+      expect(mockGetMeta).not.toHaveBeenCalled();
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+    });
+
+    it.each(["user", "scene", "unity", "dirty"] as const)(
+      "does not mount a delayed legacy response after %s changes",
+      async (change) => {
+        const { toolbar, respond } = await mountPreview(
+          true,
+          legacySave([7, 8, 9, 10, 11])
+        );
+        const pending = Promise.withResolvers<void>();
+        mockGetMeta.mockImplementation(async (id: number) => {
+          await pending.promise;
+          return { data: originalEntity(id) };
+        });
+        toolbar.onRunWebXR();
+        await respond(false, emptyEditor);
+        expect(mockGetMeta).toHaveBeenCalledTimes(4);
+        const signal = mockGetMeta.mock.calls[0][2] as AbortSignal;
+        if (change === "user") mockActor.id = 8;
+        if (change === "scene") mockRoute.query.id = "2";
+        if (change === "unity") toolbar.onRunPreview();
+        if (change === "dirty") mockDirty.value = true;
+        expect(signal.aborted).toBe(change !== "dirty");
+        pending.resolve();
+        await flushAsync();
+        await vi.advanceTimersByTimeAsync(0);
+        await flushAsync();
+        expect(mockGetMeta).toHaveBeenCalledTimes(4);
+        expect(mockWebXRPayload).not.toHaveBeenCalled();
+        expect(toolbar.isPreparingWebXR()).toBe(false);
+        if (change === "dirty")
+          expect(error).toHaveBeenCalledWith(
+            "运行预览读取已保存版本，请先保存当前场景修改"
+          );
+        if (change === "unity") await respond(false, emptyEditor);
+      }
+    );
+
+    it("loads the saved Unity payload in WebXR and can switch back to Unity", async () => {
+      const { toolbar, respond, el } = await mountPreview();
+      toolbar.onRunWebXR();
+      expect(toolbar.isPreparingWebXR()).toBe(true);
+      toolbar.onRunWebXR();
+      await respond();
+      expect(error).not.toHaveBeenCalled();
+      expect(toolbar.isPreparingWebXR()).toBe(false);
+      expect(mockUnityClose).toHaveBeenCalledOnce();
+      expect(mockUnityOpen).not.toHaveBeenCalled();
+      expect(mockGetVerse.mock.calls.slice(1).map((call) => call[2])).toEqual([
+        "lua",
+        "js",
+      ]);
+      expect(mockWebXRPayload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          scene: parityScene.scene,
+          metas: parityScene.metas,
+          script: expect.objectContaining({ lua: parityScene.script.lua }),
+        })
+      );
+      expect(el.querySelector(".webxr-dialog")).not.toBeNull();
+      toolbar.onRunPreview();
+      await respond();
+      expect(mockUnityOpen).toHaveBeenCalledOnce();
+      expect(el.querySelector(".webxr-dialog")).toBeNull();
+    });
+
+    it("passes both saved Blockly workspaces to WebXR when Lua is missing", async () => {
+      const { toolbar, respond } = await mountPreview();
+      const blockly = JSON.stringify({
+        blocks: {
+          blocks: [{ type: "input_signal", fields: { Event: "test" } }],
+        },
+      });
+      const metaBlocks = JSON.stringify({
+        blocks: { blocks: [{ type: "init_trigger" }] },
+      });
+      mockGetVerse.mockResolvedValue({
+        data: {
+          ...stored,
+          code: "",
+          verseCode: { lua: "", blockly },
+          metas: stored.metas.map((meta) => ({
+            ...meta,
+            code: "",
+            metaCode: { lua: "", blockly: metaBlocks },
+          })),
+        },
+      });
+      toolbar.onRunWebXR();
+      await respond();
+      expect(error).not.toHaveBeenCalled();
+      expect(mockWebXRPayload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          script: expect.objectContaining({ blockly }),
+          metas: expect.arrayContaining([
+            expect.objectContaining({
+              metaCode: expect.objectContaining({ blockly: metaBlocks }),
+            }),
+          ]),
+        })
+      );
+    });
+
+    it.each(["onRunPreview", "onRunWebXR"])(
+      "requires viewable permission for %s",
+      async (entry) => {
+        const { toolbar } = await mountPreview(false);
+        toolbar[entry]();
+        await flushAsync();
+        expect(error).toHaveBeenCalledWith("当前账号没有预览此场景的权限");
+        expect(mockGetVerse).toHaveBeenCalledOnce();
+        expect(mockUnityOpen).not.toHaveBeenCalled();
+        expect(mockWebXRPayload).not.toHaveBeenCalled();
+      }
+    );
+
+    it("disposes the current WebXR preview on account changes", async () => {
+      const { toolbar, respond, el } = await mountPreview();
+      toolbar.onRunWebXR();
+      await respond();
+      expect(el.querySelector(".webxr-dialog")).not.toBeNull();
+      mockActor.id = 8;
+      await nextTick();
+      expect(el.querySelector(".webxr-dialog")).toBeNull();
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it("rejects unsaved WebXR changes before downloading scripts", async () => {
+      const { toolbar, respond } = await mountPreview();
+      toolbar.onRunWebXR();
+      await respond(true);
+      expect(error).toHaveBeenCalledWith(
+        "运行预览读取已保存版本，请先保存当前场景修改"
+      );
+      expect(mockGetVerse).toHaveBeenCalledOnce();
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+    });
+
+    it("enforces the Unity origin allowlist before mounting WebXR", async () => {
+      const { toolbar, respond } = await mountPreview();
+      mockGetVerse.mockResolvedValue({
+        data: {
+          ...stored,
+          resources: [{ url: "https://untrusted.invalid/model.glb?secret=1" }],
+        },
+      });
+      toolbar.onRunWebXR();
+      await respond();
+      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrAssetDenied");
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+      expect(toolbar.isPreparingWebXR()).toBe(false);
+    });
+
+    it("cancels stale WebXR downloads when Unity is requested", async () => {
+      const { toolbar, respond } = await mountPreview();
+      const pending = Promise.withResolvers<{ data: typeof stored }>();
+      mockGetVerse.mockReturnValue(pending.promise);
+      toolbar.onRunWebXR();
+      await respond();
+      const signal = mockGetVerse.mock.calls.at(-1)![3] as AbortSignal;
+      expect(signal.aborted).toBe(false);
+      toolbar.onRunPreview();
+      expect(signal.aborted).toBe(true);
+      await respond();
+      pending.resolve({ data: stored });
+      await flushAsync();
+      expect(error).not.toHaveBeenCalled();
+      expect(mockUnityOpen).toHaveBeenCalledOnce();
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+      expect(toolbar.isPreparingWebXR()).toBe(false);
+    });
   });
 
   describe.each(["meta", "verse"] as const)(
@@ -691,6 +1151,11 @@ describe("views/meta/scene.vue", () => {
           const confirmation = vi.fn();
           vi.stubGlobal("ElMessage", { error: failure, info: vi.fn() });
           vi.stubGlobal("ElMessageBox", { confirm: confirmation });
+          mockRegisterToolbar.mock.calls.at(-1)![1].onRunWebXR();
+          await flushAsync();
+          expect(failure).toHaveBeenCalledWith(
+            expect.stringContaining("请先保存当前 Blockly 工作区")
+          );
           await page.releaseScene({
             verse: {
               children: { modules: [{ parameters: { title: "live" } }] },

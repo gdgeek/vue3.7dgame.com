@@ -23,6 +23,7 @@ import {
   faCube,
   faLayerGroup,
   faPlay,
+  faVrCardboard,
   faClockRotateLeft,
   faBoxArchive,
 } from "@fortawesome/free-solid-svg-icons";
@@ -56,6 +57,7 @@ const {
   editorVersionToolbarState,
   openDialog,
   runPreview,
+  runWebXR,
   openScript,
   openPublications,
 } = useEditorVersionToolbar();
@@ -65,6 +67,9 @@ const loadingState = computed(
       loading: false,
       blocked: false,
     }
+);
+const preparingWebXR = computed(
+  () => editorVersionToolbarState.isPreparingWebXR?.() ?? false
 );
 const sceneInfoButtonClass = computed(() =>
   isSceneEditor.value && editorVersionToolbarState.status === "dirty"
@@ -117,18 +122,35 @@ const actions = computed<EditorAction[]>(() => [
     ? [
         {
           id: "run",
-          label: t(
-            isSceneEditor.value
-              ? "verse.toolbar.run"
-              : "common.unityPreview.entry"
-          ),
-          tooltip: t("common.unityPreview.entry"),
+          label: editorVersionToolbarState.onRunWebXR
+            ? "Unity WebGL"
+            : t(
+                isSceneEditor.value
+                  ? "verse.toolbar.run"
+                  : "common.unityPreview.entry"
+              ),
+          tooltip: editorVersionToolbarState.onRunWebXR
+            ? "Unity WebGL"
+            : t("common.unityPreview.entry"),
           icon: faPlay,
           primary: true,
           class: "toolbar-entry-btn toolbar-entry-btn--run",
           onClick: runPreview,
           loading: loadingState.value.loading,
           disabled: loadingState.value.blocked,
+        },
+      ]
+    : []),
+  ...(editorVersionToolbarState.onRunWebXR
+    ? [
+        {
+          id: "webxr",
+          label: t("verse.toolbar.webxr"),
+          icon: faVrCardboard,
+          class: "toolbar-entry-btn toolbar-entry-btn--webxr",
+          onClick: runWebXR,
+          loading: loadingState.value.loading || preparingWebXR.value,
+          disabled: loadingState.value.blocked || preparingWebXR.value,
         },
       ]
     : []),

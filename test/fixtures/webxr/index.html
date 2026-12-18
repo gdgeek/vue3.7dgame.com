@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WebXR 场景测试</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import { createApp, h } from "vue";
+      import WebXRPreviewDialog from "@/components/WebXRPreviewDialog.vue";
+      import signals from "./signals.json";
+      import motion from "./motion.json";
+      const payload = new URLSearchParams(location.search).has("motion")
+        ? motion
+        : signals;
+      const app = createApp({
+        render: () =>
+          h(WebXRPreviewDialog, { payload, onClose: () => app.unmount() }),
+      });
+      app.mount("#app");
+    </script>
+  </body>
+</html>

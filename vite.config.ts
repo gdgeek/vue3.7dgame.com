@@ -213,7 +213,10 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
     ],
     // 预加载项目必需的组件
     optimizeDeps: {
+      // Fengari reads this Node environment setting even in browser workers.
+      esbuildOptions: { define: { "process.env.FENGARICONF": "undefined" } },
       include: [
+        "fengari",
         "vue",
         "vue-router",
         "pinia",

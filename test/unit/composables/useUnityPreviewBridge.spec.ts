@@ -178,6 +178,14 @@ describe("built-in Unity controller", () => {
     expect(bridge.stage.value).toBe("loading_scene");
   });
 
+  it("rejects an uncloneable scene before opening the Unity frame", async () => {
+    buildPayload.mockReturnValueOnce(reactive({ invalid: 1n }));
+    await bridge.open();
+    expect(bridge.frameVisible.value).toBe(false);
+    expect(bridge.failure.value?.code).toBe("SCENE_PAYLOAD_FAILED");
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
   it("keeps prepared nested scene JSON cloneable when the source is Vue-reactive", async () => {
     const scene = reactive({
       scene: { id: 42, data: { modules: [{ id: 7, position: [1, 0, 0] }] } },

@@ -59,6 +59,7 @@ export type VerseMetasWithJsCode = {
   uuid: string;
   data: string;
   code: string;
+  verseCode?: { lua?: string; js?: string; blockly?: unknown };
   resources: ResourceInfo[];
 };
 

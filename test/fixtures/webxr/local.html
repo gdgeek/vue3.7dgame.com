@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="connect-src 'self' blob: data: ws://127.0.0.1:43182; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self' blob:;"
+    />
+    <title>WebXR 本地场景测试</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import { createApp } from "vue";
+      import LocalScenes from "./LocalScenes.vue";
+      createApp(LocalScenes).mount("#app");
+    </script>
+  </body>
+</html>

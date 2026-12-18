@@ -1,0 +1,121 @@
+{
+  "protocolVersion": 1,
+  "source": "xrugc-web-scene-editor",
+  "sceneType": "verse",
+  "scene": {
+    "id": 1,
+    "uuid": "00000000-0000-0000-0000-000000000001",
+    "name": "WebXR parity probe",
+    "description": "",
+    "data": {
+      "children": {
+        "modules": [
+          {
+            "parameters": {
+              "uuid": "00000000-0000-0000-0000-000000000003",
+              "title": "Inst",
+              "meta_id": 2,
+              "transform": {
+                "position": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "rotate": {
+                  "x": 0,
+                  "y": 0,
+                  "z": 0
+                },
+                "scale": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                }
+              },
+              "active": true
+            }
+          }
+        ]
+      }
+    }
+  },
+  "resources": [],
+  "metas": [
+    {
+      "id": 2,
+      "title": "Meta",
+      "uuid": "00000000-0000-0000-0000-000000000002",
+      "events": {
+        "inputs": [],
+        "outputs": []
+      },
+      "prefab": 0,
+      "data": {
+        "children": {
+          "entities": [
+            {
+              "type": "Text",
+              "parameters": {
+                "name": "Tap",
+                "uuid": "00000000-0000-0000-0000-000000000004",
+                "active": true,
+                "transform": {
+                  "position": {
+                    "x": 0,
+                    "y": 0.6,
+                    "z": 0
+                  },
+                  "rotate": {
+                    "x": 0,
+                    "y": 0,
+                    "z": 0
+                  },
+                  "scale": {
+                    "x": 1,
+                    "y": 1,
+                    "z": 1
+                  }
+                },
+                "text": "Tap",
+                "size": 0.12,
+                "rect": {
+                  "x": 1,
+                  "y": 0.5
+                },
+                "color": "#ffffff",
+                "follow": true,
+                "background": {
+                  "enable": true,
+                  "color": "#375abb",
+                  "opacity": 1
+                }
+              },
+              "children": {
+                "entities": [],
+                "components": [
+                  {
+                    "type": "Action",
+                    "parameters": {
+                      "uuid": "00000000-0000-0000-0000-000000000005",
+                      "action": "Tap",
+                      "parameter": "",
+                      "mode": ["Pinch"]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "code": "_G.meta = _G.meta or {}\nlocal meta = _G.meta\nmeta['@init']=function(parameter)\n  print(\"META_INIT\")\nend\nmeta['@00000000-0000-0000-0000-000000000005']=function(parameter)\n  print('META_CLICK')\nend",
+      "script": "_G.meta = _G.meta or {}\nlocal meta = _G.meta\nmeta['@init']=function(parameter)\n  print(\"META_INIT\")\nend\nmeta['@00000000-0000-0000-0000-000000000005']=function(parameter)\n  print('META_CLICK')\nend"
+    }
+  ],
+  "script": {
+    "blockly": null,
+    "lua": "_G.verse = _G.verse or {}\nlocal verse = _G.verse\nverse['#init']=function(parameter)\n  print(\"XR_BEGIN\")\n  _G.task.execute(_G.task.sleep(0.15))\n  print(\"XR_END\")\nend",
+    "javascript": "",
+    "metasJavaScript": ""
+  }
+}
