@@ -302,6 +302,17 @@ export default {
         },
       },
       sceneEditor: {
+        resourceInfoWarning: {
+          title: "素材資訊不完整",
+          notice:
+            "下列素材的資訊無法自動補齊，發布後可能無法正常播放或顯示。是否繼續發布？",
+          reference: "素材 #{resourceId} · 實體 #{entityId}",
+          duration: "缺少有效的時長",
+          size: "缺少有效的像素寬高",
+          bounds: "缺少有效的模型尺寸或中心點",
+          info: "素材資訊遺失或無效",
+          publish: "繼續發布",
+        },
         error1: "沒有場景編輯器",
         info3: "沒有保存權限",
         saveAndPublishConfirm: "保存成功，是否發布？",

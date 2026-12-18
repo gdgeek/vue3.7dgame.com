@@ -210,6 +210,7 @@ import {
   useScriptEditorBase,
   type EditorPostPayload,
 } from "@/composables/useScriptEditorBase";
+import { saveWithResourceInfo } from "@/services/repairResourceInfo";
 import { useUserStore } from "@/store/modules/user";
 import pako from "pako";
 import { useI18n } from "vue-i18n";
@@ -365,12 +366,29 @@ const postScript = async (message: EditorPostPayload) => {
     blocklyData = `compressed:${base64Str}`;
   }
 
-  await putMetaCode(meta.value.id, {
-    blockly: blocklyData,
-    lua: message.lua,
-    js: message.js,
-  });
+  const owner = meta.value;
+  const actor = userStore.userInfo?.id;
+  const session = getEditorInitState()?.hostSessionId;
+  const isCurrent = () =>
+    visible.value &&
+    meta.value === owner &&
+    props.metaId === owner.id &&
+    owner.editable &&
+    userStore.userInfo?.id === actor &&
+    getEditorInitState()?.hostSessionId === session;
+  await saveWithResourceInfo(
+    { kind: "entity", data: owner.data, resources: owner.resources },
+    actor,
+    isCurrent,
+    () =>
+      putMetaCode(owner.id, {
+        blockly: blocklyData,
+        lua: message.lua,
+        js: message.js,
+      })
+  );
 
+  if (!isCurrent()) return;
   Message.success(t("meta.script.success"));
   emit("saved");
 };

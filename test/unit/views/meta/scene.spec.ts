@@ -14,6 +14,8 @@ const mockPostStandardMessage = vi.fn();
 const mockSendRequest = vi.fn();
 let mockHostSession = "test-session";
 const mockGetMeta = vi.fn();
+const mockResourceRequest = vi.fn();
+vi.mock("@/utils/request", () => ({ default: mockResourceRequest }));
 const mockGetPolygen = vi.fn();
 const mockPutMeta = vi.fn();
 const mockGetVerse = vi.fn();
@@ -559,6 +561,7 @@ describe("views/meta/scene.vue", () => {
     mockGetVerse.mockImplementation(async (id: number) => makeMetaResponse(id));
     mockSendRequest.mockReset();
     mockSendRequest.mockReturnValue("webmcp-request");
+    mockResourceRequest.mockReset();
     mockGetMeta.mockReset();
     mockGetPolygen.mockReset();
     mockPutMeta.mockReset();
@@ -1270,6 +1273,31 @@ describe("views/meta/scene.vue", () => {
       })
     );
   });
+  it("checks a newly referenced resource before saving the editor payload", async () => {
+    const view = await mountSceneView();
+    sendReady("resource-info");
+    await flushAsync();
+    mockResourceRequest.mockRejectedValueOnce(new Error("unavailable"));
+    const meta = {
+      children: {
+        entities: [
+          { type: "Sound", parameters: { name: "Sound", resource: 803 } },
+        ],
+      },
+    };
+    expect(await view.saveMeta({ meta, events: null })).toBe(true);
+    expect(mockResourceRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "get",
+        url: "/v1/resources/803?expand=file,author",
+        skipErrorMessage: true,
+      })
+    );
+    expect(mockResourceRequest.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPutMeta.mock.invocationCallOrder[0]
+    );
+  });
+
   it("guards an editor save with its loaded revision and adopts only the acknowledged revision", async () => {
     vi.stubGlobal("ElMessage", { error: vi.fn(), info: vi.fn() });
     const view = await mountSceneView();

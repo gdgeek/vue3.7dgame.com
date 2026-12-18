@@ -278,6 +278,7 @@ import { useFileStore } from "@/store/modules/config";
 import { postFile } from "@/api/v1/files";
 import { AbilityEdit } from "@/utils/ability";
 import { useAbility } from "@casl/vue";
+import { saveWithResourceInfo } from "@/services/repairResourceInfo";
 import { useUserStore } from "@/store/modules/user";
 import { useSettingsStore } from "@/store/modules/settings";
 import { ThemeEnum } from "@/enums/ThemeEnum";
@@ -1764,15 +1765,27 @@ const saveMeta = async (
 
   markPersistenceUnverified();
   try {
-    const savedResponse = await putMeta(
-      savedOwnerId,
-      {
-        data: meta,
-        events: events as import("@/api/v1/types/meta").Events | null,
-      },
-      write ??
-        createWriteOptions(
-          (metaDetail.value as metaInfo | null)?.serverRevision
+    const owner = savedOwner as metaInfo;
+    const options = write ?? createWriteOptions(owner.serverRevision);
+    const actor = userStore.userInfo?.id;
+    const canSave = () =>
+      savedOwnerId === id.value &&
+      savedOwner === metaDetail.value &&
+      getHostSessionId() === savedSession &&
+      userStore.userInfo?.id === actor &&
+      saveable(owner);
+    const savedResponse = await saveWithResourceInfo(
+      { kind: "entity", data: meta, resources: owner.resources },
+      actor,
+      canSave,
+      () =>
+        putMeta(
+          savedOwnerId,
+          {
+            data: meta,
+            events: events as import("@/api/v1/types/meta").Events | null,
+          },
+          options
         )
     );
     onServerSaved?.();
