@@ -128,6 +128,7 @@ import { getMeta, getMetas } from "@/api/v1/meta";
 import type { JsonValue } from "@/api/v1/types/common";
 import { getPrefab } from "@/api/v1/prefab";
 import { useAppStore } from "@/store/modules/app";
+import { saveWithResourceInfo } from "@/services/repairResourceInfo";
 import { useUserStore } from "@/store/modules/user";
 import { useSettingsStore } from "@/store/modules/settings";
 import { ThemeEnum } from "@/enums/ThemeEnum";
@@ -1200,9 +1201,15 @@ const saveVerse = async (
       .then(async () => {
         if (!isCurrentSave()) return;
         assertScriptPersisted();
+        const current = capturePublicationScope();
         await takePhoto(
           id.value,
-          createWriteOptions(getSceneServerModel()?.serverRevision)
+          createWriteOptions(getSceneServerModel()?.serverRevision),
+          () => {
+            if (!current() || !saveable.value) return false;
+            assertScriptPersisted();
+            return true;
+          }
         );
         ElMessage({
           type: "success",
@@ -1395,15 +1402,26 @@ const countEntityRootNodes = (data: unknown) => {
 };
 
 const getSceneServerModel = () => verse.value;
+
+const persistSceneData = (data: JsonValue, write: WriteOptions) => {
+  const owner = verse.value;
+  const current = capturePublicationScope();
+  const canSave = () => current() && owner === verse.value && saveable.value;
+  return saveWithResourceInfo(
+    { kind: "scene", data, metas: owner?.metas },
+    userStore.userInfo?.id,
+    canSave,
+    () => putVerse(id.value, { data }, write)
+  );
+};
 const saveScenePayload = async (sceneData: JsonValue, write?: WriteOptions) => {
   if (!saveable.value) throw new Error("当前场景仅供查看");
   const scene = verse.value;
   const ownerId = id.value;
   const ownerSession = getHostSessionId();
   markPersistenceUnverified();
-  const result = await putVerse(
-    ownerId,
-    { data: sceneData },
+  const result = await persistSceneData(
+    sceneData,
     write ?? createWriteOptions(scene?.serverRevision)
   );
   if (
@@ -1449,9 +1467,8 @@ const persistWebMcpSceneMutation = async (
   let serverSaved = false;
   let editorAcknowledged = false;
   try {
-    const savedResponse = await putVerse(
-      ownerId,
-      { data: sceneData as unknown as JsonValue },
+    const savedResponse = await persistSceneData(
+      sceneData as unknown as JsonValue,
       writeOptionsForPreview(preview, verse.value?.serverRevision)
     );
     serverSaved = true;
@@ -1559,7 +1576,12 @@ const releaseVerse = async (data: unknown) => {
         const ownerId = id.value;
         const response = await takePhoto(
           ownerId,
-          createWriteOptions(getSceneServerModel()?.serverRevision)
+          createWriteOptions(getSceneServerModel()?.serverRevision),
+          () => {
+            if (!isCurrentPublication() || !saveable.value) return false;
+            assertScriptPersisted();
+            return true;
+          }
         );
         const result = await readBackScenePublication({
           sceneId: ownerId,
@@ -2626,7 +2648,21 @@ const registerPageWebMcpTools = () => {
       assertScriptPersisted();
       const snapshotResponse = await takePhoto(
         scene.id,
-        writeOptionsForPreview(preview, scene.serverRevision)
+        writeOptionsForPreview(preview, scene.serverRevision),
+        async () => {
+          if (!isCurrentPublication() || !saveable.value) return false;
+          const live = await getLiveSceneState();
+          assertActive();
+          assertScriptPersisted();
+          return (
+            isCurrentPublication() &&
+            !live.loading &&
+            !live.changed &&
+            !hasUnsavedChangesBeforeUnload.value &&
+            !pendingRestorePayload.value &&
+            live.sceneVersion === preview.sceneVersion
+          );
+        }
       );
       const snapshot = isRecord(snapshotResponse.data)
         ? snapshotResponse.data

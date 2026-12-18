@@ -226,6 +226,7 @@ import {
   useScriptEditorBase,
   type EditorPostPayload,
 } from "@/composables/useScriptEditorBase";
+import { saveWithResourceInfo } from "@/services/repairResourceInfo";
 import { useUserStore } from "@/store/modules/user";
 import { CopyDocument, FullScreen, Aim } from "@element-plus/icons-vue";
 import UnityPreviewDialog from "@/components/UnityPreviewDialog.vue";
@@ -372,12 +373,12 @@ const initEditor = () => {
 };
 
 const postScript = async (message: EditorPostPayload) => {
-  if (verse.value === null) {
+  if (!verse.value) {
     const errorMessage = t("verse.view.script.error1");
     Message.error(errorMessage);
     throw new Error(errorMessage);
   }
-  if (!verse.value!.editable) {
+  if (!verse.value.editable) {
     const errorMessage = t("verse.view.script.error2");
     Message.error(errorMessage);
     throw new Error(errorMessage);
@@ -390,12 +391,29 @@ const postScript = async (message: EditorPostPayload) => {
     blocklyData = `compressed:${base64Str}`;
   }
 
-  await putVerseCode(verse.value!.id, {
-    blockly: blocklyData,
-    js: message.js,
-    lua: message.lua,
-  });
+  const owner = verse.value;
+  const actor = userStore.userInfo?.id;
+  const session = getEditorInitState()?.hostSessionId;
+  const isCurrent = () =>
+    visible.value &&
+    verse.value === owner &&
+    props.verseId === owner.id &&
+    owner.editable &&
+    userStore.userInfo?.id === actor &&
+    getEditorInitState()?.hostSessionId === session;
+  await saveWithResourceInfo(
+    { kind: "scene", data: owner.data, metas: owner.metas },
+    actor,
+    isCurrent,
+    () =>
+      putVerseCode(owner.id, {
+        blockly: blocklyData,
+        js: message.js,
+        lua: message.lua,
+      })
+  );
 
+  if (!isCurrent()) return;
   Message.success(t("verse.view.script.success"));
   emit("saved");
 
@@ -414,7 +432,8 @@ const postScript = async (message: EditorPostPayload) => {
     }
   )
     .then(async () => {
-      await takePhoto(props.verseId);
+      if (!isCurrent()) return;
+      await takePhoto(owner.id, undefined, isCurrent);
       Message({
         type: "success",
         message: t("verse.view.sceneEditor.publishSuccess"),
