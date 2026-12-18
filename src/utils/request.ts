@@ -1,4 +1,5 @@
 import axios, { InternalAxiosRequestConfig, AxiosResponse } from "axios";
+import { publicationWarning } from "@/api/v1/publication-warning";
 import { useRouter } from "@/router";
 import i18n from "@/lang";
 import { ElMessage } from "element-plus";
@@ -175,7 +176,7 @@ service.interceptors.response.use(
     } else {
       const data = response.data as Record<string, unknown> | undefined;
       const message = (data?.message as string) || axiosError.message;
-      if (!skipErrorMessage) {
+      if (!skipErrorMessage && !publicationWarning(error)) {
         showErrorMessage(message);
       }
     }

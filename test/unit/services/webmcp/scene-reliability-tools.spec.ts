@@ -47,6 +47,9 @@ describe("scene reliability", () => {
     const options = setup();
     const result = await checkSceneReadiness(options);
     expect(result.metadataReady).toBe(true);
+    expect(result.resourceInfoWarnings).toEqual([
+      { entityId: 1, resourceId: 4, type: "polygen" },
+    ]);
     expect(result.runtimeReady).toBe("unknown");
     expect(options.readEntityForReadiness).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result)).not.toContain("private");

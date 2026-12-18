@@ -304,6 +304,7 @@ import {
   useEditorVersionToolbar,
   type EditorToolbarStatus,
 } from "@/composables/useEditorVersionToolbar";
+import { saveWithResourceInfo } from "@/services/repairResourceInfo";
 import { useUserStore } from "@/store/modules/user";
 import { translateRouteTitle } from "@/utils/i18n";
 import { registerWebMcpTools } from "@/services/webmcp/model-context";
@@ -625,20 +626,29 @@ const postScript = async (
   const savedOwnerId = savedOwner.id;
   const savedSession = getEditorInitState()?.hostSessionId;
   const savedLoadSequence = verseLoadSequence;
+  const actor = userStore.userInfo?.id;
   const isCurrentSave = () =>
+    userStore.userInfo?.id === actor &&
     isScriptViewActive &&
     id.value === savedOwnerId &&
     verse.value === savedOwner &&
     verseLoadSequence === savedLoadSequence &&
     getEditorInitState()?.hostSessionId === savedSession;
-  const savedResponse = await putVerseCode(
-    savedOwnerId,
-    {
-      blockly: blocklyData,
-      js: message.js,
-      lua: message.lua,
-    },
-    context.write ?? createWriteOptions(savedOwner?.serverRevision)
+  const options = context.write ?? createWriteOptions(previousRevision);
+  const savedResponse = await saveWithResourceInfo(
+    { kind: "scene", data: savedOwner.data, metas: savedOwner.metas },
+    actor,
+    () => isCurrentSave() && savedOwner.editable,
+    () =>
+      putVerseCode(
+        savedOwnerId,
+        {
+          blockly: blocklyData,
+          js: message.js,
+          lua: message.lua,
+        },
+        options
+      )
   );
   // A late receipt belongs to the original editor session, including when the
   // same scene has been reopened. It must not start UI work in its replacement.
@@ -686,7 +696,16 @@ const postScript = async (
         // Adopt its acknowledged revision only in the still-current script session.
         if (typeof preparedRevision === "string")
           savedOwner.serverRevision = publicationWrite.expectedRevision;
-        const publication = await takePhoto(savedOwnerId, publicationWrite);
+        const publication = await takePhoto(
+          savedOwnerId,
+          publicationWrite,
+          () =>
+            isCurrentSave() &&
+            savedOwner.editable &&
+            !needsPersistence.value &&
+            !hasUnsavedChanges.value &&
+            !isSaving.value
+        );
         const verification = await readBackScenePublication({
           sceneId: savedOwnerId,
           snapshot: publication.data,
