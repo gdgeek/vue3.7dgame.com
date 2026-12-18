@@ -300,6 +300,17 @@ export default {
         },
       },
       sceneEditor: {
+        resourceInfoWarning: {
+          title: "素材信息不完整",
+          notice:
+            "以下素材的信息未能自动补齐，发布后可能无法正常播放或显示。是否继续发布？",
+          reference: "素材 #{resourceId} · 实体 #{entityId}",
+          duration: "缺少有效时长",
+          size: "缺少有效的像素宽高",
+          bounds: "缺少有效的模型尺寸或中心点",
+          info: "素材信息缺失或无效",
+          publish: "继续发布",
+        },
         error1: "没有场景编辑器",
         info3: "没有保存权限",
         saveAndPublishConfirm: "保存成功，是否发布？",

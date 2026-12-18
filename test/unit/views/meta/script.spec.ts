@@ -30,6 +30,7 @@ vi.mock("vue-router", () => ({
 vi.mock("vue-i18n", () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }));
+vi.mock("@/utils/request", () => ({ default: vi.fn() }));
 vi.mock("@/api/v1/meta", () => ({
   getMeta: mocks.getMeta,
   putMetaCode: mocks.putMetaCode,

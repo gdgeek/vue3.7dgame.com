@@ -38,6 +38,7 @@ vi.mock("@/api/v1/verse", () => ({
   putVerseCode: mocks.putVerseCode,
   takePhoto: mocks.takePhoto,
 }));
+vi.mock("@/utils/request", () => ({ default: vi.fn() }));
 vi.mock("@/api/v1/meta", () => ({ getMeta: vi.fn() }));
 vi.mock("@/store/modules/user", () => ({
   useUserStore: () => ({ userInfo: { id: 7 }, getRole: () => "editor" }),
@@ -270,7 +271,8 @@ describe("scene script save and publication ownership", () => {
     expect(beforePublish).toHaveBeenCalledOnce();
     expect(mocks.takePhoto).toHaveBeenCalledWith(
       7,
-      expect.objectContaining({ expectedRevision: nextRevision })
+      expect.objectContaining({ expectedRevision: nextRevision }),
+      expect.any(Function)
     );
     expect(mocks.success).toHaveBeenCalledWith(
       "verse.view.sceneEditor.publishSuccess"
@@ -293,7 +295,8 @@ describe("scene script save and publication ownership", () => {
     expect(view.vm.ownerRevision).toBe(parentRevision);
     expect(mocks.takePhoto).toHaveBeenCalledWith(
       7,
-      expect.objectContaining({ expectedRevision: parentRevision })
+      expect.objectContaining({ expectedRevision: parentRevision }),
+      expect.any(Function)
     );
     // Advancing the write revision must not reload over the parent's unsaved 3D data.
     expect(mocks.getVerse).toHaveBeenCalledTimes(2); // initial load + publication read-back

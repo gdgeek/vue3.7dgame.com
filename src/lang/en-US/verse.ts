@@ -386,6 +386,17 @@ export default {
         },
       },
       sceneEditor: {
+        resourceInfoWarning: {
+          title: "Incomplete asset details",
+          notice:
+            "We couldn’t fill in these details automatically. Some assets may not play or display correctly. Publish anyway?",
+          reference: "Asset #{resourceId} · Entity #{entityId}",
+          duration: "Missing or invalid duration",
+          size: "Missing or invalid pixel dimensions",
+          bounds: "Missing or invalid model dimensions or center",
+          info: "Missing or invalid asset details",
+          publish: "Publish anyway",
+        },
         error1: "No editor available",
         info3: "No save permissions",
         saveAndPublishConfirm: "Saved successfully. Publish now?",

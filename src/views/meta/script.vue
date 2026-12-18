@@ -274,6 +274,7 @@ import {
   useEditorVersionToolbar,
   type EditorToolbarStatus,
 } from "@/composables/useEditorVersionToolbar";
+import { saveWithResourceInfo } from "@/services/repairResourceInfo";
 import { useUserStore } from "@/store/modules/user";
 
 import {
@@ -446,10 +447,21 @@ const postScript = async (
     lua: message.lua,
     js: message.js,
   };
-  const savedResponse = await putMetaCode(
-    meta.value.id,
-    metaCode,
-    context.write ?? createWriteOptions(savedOwner?.serverRevision)
+  const options = context.write ?? createWriteOptions(previousRevision);
+  const actor = userStore.userInfo?.id;
+  const session = getEditorInitState()?.hostSessionId;
+  const canSave = () =>
+    isScriptViewActive &&
+    meta.value === savedOwner &&
+    savedOwner.id === id.value &&
+    savedOwner.editable &&
+    userStore.userInfo?.id === actor &&
+    getEditorInitState()?.hostSessionId === session;
+  const savedResponse = await saveWithResourceInfo(
+    { kind: "entity", data: savedOwner.data, resources: savedOwner.resources },
+    actor,
+    canSave,
+    () => putMetaCode(savedOwner.id, metaCode, options)
   );
   if (meta.value === savedOwner) applyWriteRevision(savedOwner, savedResponse);
 
