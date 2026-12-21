@@ -3,7 +3,8 @@ export default {
   verse: {
     toolbar: {
       run: "実行",
-      webxr: "WebXR テスト",
+      webxr: "WebXR を実行",
+      webxrBlocked: "WebXR を実行するにはポップアップを許可してください。",
       webxrLoadFailed: "WebXR シーンを読み込めません。再試行してください。",
       webxrAssetDenied:
         "許可されていないリソース URL があるため、WebXR テストを開始できません。",

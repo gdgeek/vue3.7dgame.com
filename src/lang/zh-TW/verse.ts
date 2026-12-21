@@ -3,7 +3,8 @@ export default {
   verse: {
     toolbar: {
       run: "運行",
-      webxr: "WebXR 測試",
+      webxr: "執行 WebXR",
+      webxrBlocked: "請允許本站開啟彈出式視窗，再執行 WebXR",
       webxrLoadFailed: "WebXR 場景載入失敗，請重試",
       webxrAssetDenied: "場景含有未經允許的資源網址，無法執行 WebXR 測試",
       versions: "版本",

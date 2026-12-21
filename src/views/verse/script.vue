@@ -237,6 +237,7 @@
           @restore="restoreDraftVersion"
         ></ScriptDraftDialog>
         <UnityPreviewDialog
+          v-if="!webxrEnabled"
           ref="unityPreviewDialog"
           v-model="unityPreviewVisible"
           :frame-visible="unityPreviewFrameVisible"
@@ -309,6 +310,7 @@ import { useUserStore } from "@/store/modules/user";
 import { translateRouteTitle } from "@/utils/i18n";
 import { registerWebMcpTools } from "@/services/webmcp/model-context";
 import { createSceneRuntimePreviewTools } from "@/services/webmcp/scene-runtime-preview-tools";
+import { webxrEnabled, usePreviewWindow } from "@/webxr/previewWindow";
 import UnityPreviewDialog from "@/components/UnityPreviewDialog.vue";
 import { useUnityPreviewBridge } from "@/composables/useUnityPreviewBridge";
 import { normalizeUnityPreviewVerseLua } from "@/utils/unityPreviewLua";
@@ -1227,6 +1229,8 @@ const activateToolbar = () => {
       loading: editorContentLoading.value,
       blocked: editorContentLoading.value,
     }),
+    onRunPreview: webxrEnabled ? runSceneRuntimePreview : null,
+    isPreparingWebXR: webxrEnabled ? () => xr.preparing.value : null,
     onOpen: openVersionDialog,
   });
 };
@@ -1360,6 +1364,8 @@ const buildUnityPreviewPayload = () => {
   };
 };
 
+const xr = usePreviewWindow(t);
+watch([id, () => userStore.userInfo?.id], xr.close, { flush: "sync" });
 const unityPreview = useUnityPreviewBridge({
   ensureRuntimeData: ensureUnityPreviewRuntimeData,
   buildPayload: buildUnityPreviewPayload,
@@ -1471,6 +1477,7 @@ if (!props.embedded) {
     next(canLeave ? undefined : false);
   });
   onBeforeRouteLeave(async () => {
+    xr.close();
     await unityPreview.close();
   });
 }
@@ -1490,10 +1497,10 @@ let runtimeWebMcpLifecycle: AbortController | null = null;
 const getSceneRuntimePreviewStatus = () => ({
   sceneId: verse.value?.id ?? null,
   sceneName: verse.value?.name ?? null,
-  ...unityPreview.runtimeState.value,
+  ...(webxrEnabled ? xr.status() : unityPreview.runtimeState.value),
 });
 
-const startSceneRuntimePreview = async () => {
+const validateRuntimePreview = async () => {
   if (props.embedded)
     throw new Error("请先关闭脚本编辑抽屉，再从场景编辑器运行场景");
   const session = getEditorInitState()?.hostSessionId;
@@ -1512,7 +1519,34 @@ const startSceneRuntimePreview = async () => {
     throw new Error("编辑器会话已经切换");
   if (needsPersistence.value || hasUnsavedChanges.value || isSaving.value)
     throw new Error("请先保存当前 Blockly 工作区，再启动场景运行预览");
-  await unityPreview.open();
+  return session;
+};
+const startSceneRuntimePreview = async () => {
+  if (webxrEnabled) {
+    await xr.open(async (signal) => {
+      const session = await validateRuntimePreview();
+      signal.throwIfAborted();
+      await ensureUnityPreviewRuntimeData(signal);
+      signal.throwIfAborted();
+      if (
+        !isScriptViewActive ||
+        session !== getEditorInitState()?.hostSessionId
+      )
+        throw new Error("编辑器会话已经切换");
+      if (needsPersistence.value || hasUnsavedChanges.value || isSaving.value)
+        throw new Error("请先保存当前 Blockly 工作区，再启动场景运行预览");
+      const payload = buildUnityPreviewPayload();
+      return {
+        ...payload,
+        protocolVersion: 1,
+        sceneType: "verse",
+        resources: payload.resources ?? [],
+      };
+    });
+  } else {
+    await validateRuntimePreview();
+    await unityPreview.open();
+  }
   return getSceneRuntimePreviewStatus();
 };
 const runSceneRuntimePreview = () => {
@@ -1537,6 +1571,7 @@ const registerRuntimeTools = () => {
       getPreviewStatus: getSceneRuntimePreviewStatus,
       startPreview: startSceneRuntimePreview,
       stopPreview: async () => {
+        xr.close();
         await unityPreview.close();
         return getSceneRuntimePreviewStatus();
       },
@@ -1544,6 +1579,7 @@ const registerRuntimeTools = () => {
   ]);
 };
 const stopWebMcpTools = () => {
+  xr.close();
   runtimeWebMcpLifecycle?.abort();
   unityPreview.close();
   webMcpLifecycle?.abort();

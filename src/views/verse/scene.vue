@@ -58,12 +58,8 @@
       @clear-history="clearDraftHistory"
       @restore="restoreDraftVersion"
     ></ScriptDraftDialog>
-    <WebXRPreviewDialog
-      v-if="webxrPayload"
-      :payload="webxrPayload"
-      @close="closeWebXRPreview"
-    ></WebXRPreviewDialog>
     <UnityPreviewDialog
+      v-if="!webxrEnabled"
       ref="unityPreviewDialog"
       v-model="unityPreviewVisible"
       :frame-visible="unityPreviewFrameVisible"
@@ -116,15 +112,7 @@ import {
   useRoute,
   useRouter,
 } from "vue-router";
-import {
-  computed,
-  defineAsyncComponent,
-  onMounted,
-  onBeforeUnmount,
-  ref,
-  shallowRef,
-  watch,
-} from "vue";
+import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
 //import PrefabDialog from "@/components/MrPP/PrefabDialog.vue";
 import MetaDialog from "@/components/MrPP/MetaDialog.vue";
 import KnightDataDialog from "@/components/MrPP/KnightDataDialog.vue";
@@ -163,15 +151,13 @@ import { useSceneSaveGuard } from "@/composables/useSceneSaveGuard";
 import { confirmEditorSave } from "@/utils/confirmEditorSave";
 import { VERSE_SCENE_EXPAND, buildVerseEditorInitConfig } from "./sceneSpace";
 import UnityPreviewDialog from "@/components/UnityPreviewDialog.vue";
-import {
-  prepareScenePreviewPayload,
-  useUnityPreviewBridge,
-} from "@/composables/useUnityPreviewBridge";
+import { useUnityPreviewBridge } from "@/composables/useUnityPreviewBridge";
 import {
   normalizeUnityPreviewVerseLua,
   readUnityPreviewMetaJavaScriptCode,
 } from "@/utils/unityPreviewLua";
-import { normalizeLegacyScene, normalizeLegacyResources } from "@/webxr/legacy";
+import { webxrEnabled, usePreviewWindow } from "@/webxr/previewWindow";
+import { normalizeLegacyScene } from "@/webxr/legacy";
 import {
   cloneForUnityPreview,
   normalizeUnityPreviewData,
@@ -252,10 +238,7 @@ const activateToolbar = () => {
     onRunPreview: () => {
       if (editorLoading.ready.value) runSceneRuntimePreview();
     },
-    onRunWebXR: () => {
-      if (editorLoading.ready.value) void runWebXRPreview();
-    },
-    isPreparingWebXR: () => webxrPreparation.value !== null,
+    isPreparingWebXR: webxrEnabled ? () => xr.preparing.value : null,
     onSave: () => {
       if (editorLoading.ready.value && saveable.value)
         void requestManualSceneSave();
@@ -571,17 +554,11 @@ const unityPreviewState = unityPreview.runtimeState;
 const handleUnityPreviewLoad = unityPreview.handleLoad;
 const handleUnityPreviewClosed = unityPreview.handleClosed;
 
-const WebXRPreviewDialog = defineAsyncComponent(
-  () => import("@/components/WebXRPreviewDialog.vue")
-);
-const webxrPayload = shallowRef<UnityPreviewPayload | null>(null);
-const webxrPreparation = shallowRef<AbortController | null>(null);
+const xr = usePreviewWindow(t);
 let previewRequest = 0;
 const closeWebXRPreview = () => {
   previewRequest++;
-  webxrPreparation.value?.abort();
-  webxrPreparation.value = null;
-  webxrPayload.value = null;
+  xr.close();
 };
 
 const checkPublicationResources = async () => {
@@ -606,7 +583,7 @@ const checkPublicationResources = async () => {
 const getSceneRuntimePreviewStatus = () => ({
   sceneId: Number.isFinite(id.value) ? id.value : null,
   sceneName: verse.value?.name ?? null,
-  ...unityPreview.runtimeState.value,
+  ...(webxrEnabled ? xr.status() : unityPreview.runtimeState.value),
 });
 
 const verse = ref<VerseData | null>(null);
@@ -2151,36 +2128,20 @@ const restoreLegacyPreview = async (
   }
 };
 
-const prepareWebXRResources = (resources: unknown[]) => {
-  // API thumbnails belong to the editor. Keep the runtime file and metadata
-  // subject to the normal preview URL checks, including duplicate records.
-  for (const resource of resources)
-    if (isRecord(resource)) delete resource.image;
-  normalizeLegacyResources(resources);
-};
-
-const runWebXRPreview = async () => {
-  if (webxrPreparation.value || webxrPayload.value) return;
-  const request = ++previewRequest;
-  const controller = new AbortController();
-  webxrPreparation.value = controller;
-  const current = () =>
-    request === previewRequest && !controller.signal.aborted;
+const buildWebXRScene = async (signal: AbortSignal) => {
   let fetching = false;
   try {
     const { assertSceneActive: assertActive, legacyState } =
       await checkScenePreview(true);
-    if (!current()) return;
-    await unityPreview.close();
-    if (!current()) return;
+    signal.throwIfAborted();
     assertActive();
     invalidateScriptPreview();
     fetching = true;
-    await ensureUnityPreviewRuntimeData(controller.signal);
-    if (!current()) return;
+    await ensureUnityPreviewRuntimeData(signal);
+    signal.throwIfAborted();
     fetching = false;
     const assertReady = () => {
-      controller.signal.throwIfAborted();
+      signal.throwIfAborted();
       const scene = assertActive();
       if (!editorLoading.ready.value)
         throw new Error("场景实体仍在加载，暂时不能启动运行预览");
@@ -2195,37 +2156,22 @@ const runWebXRPreview = async () => {
     if (!readUnityPreviewVerseCode(saved, "lua").trim())
       payload.script.blockly = saved?.verseCode?.blockly ?? null;
     if (legacyState) {
-      await restoreLegacyPreview(
-        payload,
-        legacyState,
-        controller.signal,
-        assertReady
-      );
+      await restoreLegacyPreview(payload, legacyState, signal, assertReady);
       assertReady();
     }
-    prepareWebXRResources(payload.resources);
-    for (const entity of payload.metas)
-      if (Array.isArray(entity.resources))
-        prepareWebXRResources(entity.resources);
-    webxrPayload.value = prepareScenePreviewPayload(payload);
+    return payload;
   } catch (error) {
-    if (!current() || !sceneViewActive) return;
-    controller.abort();
-    if (error instanceof Error && error.message === "SCENE_ASSET_ORIGIN_DENIED")
-      ElMessage.error(t("verse.toolbar.webxrAssetDenied"));
-    else if (
-      fetching ||
-      !(error instanceof Error) ||
-      error.message === "SCENE_PAYLOAD_FAILED"
-    )
-      ElMessage.error(t("verse.toolbar.webxrLoadFailed"));
-    else ElMessage.error(error.message);
-  } finally {
-    if (webxrPreparation.value === controller) webxrPreparation.value = null;
+    if (fetching || !(error instanceof Error))
+      throw new Error(t("verse.toolbar.webxrLoadFailed"));
+    throw error;
   }
 };
 
 const startSceneRuntimePreview = async () => {
+  if (webxrEnabled) {
+    await xr.open(buildWebXRScene);
+    return getSceneRuntimePreviewStatus();
+  }
   closeWebXRPreview();
   const request = previewRequest;
   await checkScenePreview();
@@ -2934,6 +2880,7 @@ const registerPageWebMcpTools = () => {
     getPreviewStatus: getSceneRuntimePreviewStatus,
     startPreview: startSceneRuntimePreview,
     stopPreview: async () => {
+      closeWebXRPreview();
       await unityPreview.close();
       return getSceneRuntimePreviewStatus();
     },

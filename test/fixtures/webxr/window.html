@@ -1,0 +1,23 @@
+<!doctype html>
+
+<iframe srcdoc="<input aria-label='draft'>"></iframe>
+<button disabled>Run</button><output></output>
+<script type="module">
+  import { createApp, h } from "vue";
+  import { usePreviewWindow } from "/src/webxr/previewWindow.ts";
+  import payload from "/test/fixtures/webxr/signals.json";
+  createApp({
+    setup() {
+      const xr = usePreviewWindow((k) => k);
+      const button = document.querySelector("button");
+      button.onclick = () => xr.open(async () => payload);
+      button.disabled = false;
+      setInterval(
+        () =>
+          (document.querySelector("output").textContent = xr.status().phase),
+        100
+      );
+      return () => h("div");
+    },
+  }).mount(document.body.appendChild(document.createElement("div")));
+</script>

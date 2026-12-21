@@ -9,7 +9,6 @@ type EditorVersionToolbarState = {
   getLoadingState: (() => { loading: boolean; blocked: boolean }) | null;
   getUnsavedChanges: (() => boolean) | null;
   onRunPreview: (() => void) | null;
-  onRunWebXR: (() => void) | null;
   isPreparingWebXR: (() => boolean) | null;
   onSave: (() => void) | null;
   onOpen: (() => void) | null;
@@ -24,7 +23,6 @@ const state = reactive<EditorVersionToolbarState>({
   getLoadingState: null,
   getUnsavedChanges: null,
   onRunPreview: null,
-  onRunWebXR: null,
   isPreparingWebXR: null,
   onSave: null,
   onOpen: null,
@@ -39,7 +37,6 @@ const resetState = () => {
   state.getLoadingState = null;
   state.getUnsavedChanges = null;
   state.onRunPreview = null;
-  state.onRunWebXR = null;
   state.isPreparingWebXR = null;
   state.onSave = null;
   state.onOpen = null;
@@ -58,7 +55,6 @@ export const useEditorVersionToolbar = () => {
     state.getLoadingState = payload.getLoadingState || null;
     state.getUnsavedChanges = payload.getUnsavedChanges || null;
     state.onRunPreview = payload.onRunPreview || null;
-    state.onRunWebXR = payload.onRunWebXR || null;
     state.isPreparingWebXR = payload.isPreparingWebXR || null;
     state.onSave = payload.onSave || null;
     state.onOpen = payload.onOpen || null;
@@ -83,12 +79,7 @@ export const useEditorVersionToolbar = () => {
 
   const runPreview = () => {
     if (state.getLoadingState?.().blocked) return;
-    state.onRunPreview?.();
-  };
-
-  const runWebXR = () => {
-    if (state.getLoadingState?.().blocked || state.isPreparingWebXR?.()) return;
-    state.onRunWebXR?.();
+    if (!state.isPreparingWebXR?.()) state.onRunPreview?.();
   };
 
   const openScript = () => {
@@ -103,7 +94,6 @@ export const useEditorVersionToolbar = () => {
     unregisterToolbar,
     openDialog,
     runPreview,
-    runWebXR,
     openScript,
     openPublications: () => state.onOpenPublications?.(),
   };

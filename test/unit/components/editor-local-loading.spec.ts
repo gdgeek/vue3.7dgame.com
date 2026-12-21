@@ -103,7 +103,6 @@ describe("local editor loading", () => {
   it("loads dependent toolbar buttons independently while server history stays usable", async () => {
     const state = reactive({ loading: true, blocked: true });
     const onRun = vi.fn();
-    const onWebXR = vi.fn();
     const webxr = reactive({ preparing: false });
     const onVersions = vi.fn();
     const onScript = vi.fn();
@@ -112,7 +111,6 @@ describe("local editor loading", () => {
     toolbar.registerToolbar("local-loading-test", {
       getLoadingState: () => state,
       onRunPreview: onRun,
-      onRunWebXR: onWebXR,
       isPreparingWebXR: () => webxr.preparing,
       onOpen: onVersions,
       onOpenScript: onScript,
@@ -151,11 +149,9 @@ describe("local editor loading", () => {
     });
     const button = (label: string) =>
       root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
-    expect(button("Unity WebGL").nextElementSibling).toBe(
-      button("verse.toolbar.webxr")
-    );
+    expect(button("Unity WebGL")).toBeNull();
+    expect(button("common.unityPreview.entry")).toBeNull();
     const dependentLabels = [
-      "Unity WebGL",
       "verse.toolbar.webxr",
       "common.scriptDraft.entry",
       "route.project.scriptEditor",
@@ -166,11 +162,9 @@ describe("local editor loading", () => {
       button(label).click();
     }
     toolbar.runPreview();
-    toolbar.runWebXR();
     toolbar.openDialog();
     toolbar.openScript();
     expect(onRun).not.toHaveBeenCalled();
-    expect(onWebXR).not.toHaveBeenCalled();
     expect(onVersions).not.toHaveBeenCalled();
     expect(onScript).not.toHaveBeenCalled();
     button("common.publicationHistory.title").click();
@@ -187,7 +181,6 @@ describe("local editor loading", () => {
     expect(onRun).toHaveBeenCalledOnce();
     expect(onVersions).toHaveBeenCalledOnce();
     expect(onScript).toHaveBeenCalledOnce();
-    expect(onWebXR).toHaveBeenCalledOnce();
 
     webxr.preparing = true;
     await nextTick();
@@ -195,10 +188,8 @@ describe("local editor loading", () => {
     expect(button("verse.toolbar.webxr").getAttribute("aria-busy")).toBe(
       "true"
     );
-    toolbar.runWebXR();
-    expect(onWebXR).toHaveBeenCalledOnce();
-    button("Unity WebGL").click();
-    expect(onRun).toHaveBeenCalledTimes(2);
+    toolbar.runPreview();
+    expect(onRun).toHaveBeenCalledOnce();
 
     toolbar.registerToolbar("local-loading-test", {
       getLoadingState: () => state,
@@ -211,8 +202,6 @@ describe("local editor loading", () => {
     expect(button("common.unityPreview.entry")).not.toBeNull();
     expect(button("verse.toolbar.webxr")).toBeNull();
     expect(toolbar.editorVersionToolbarState.isPreparingWebXR).toBeNull();
-    toolbar.runWebXR();
-    expect(onWebXR).toHaveBeenCalledOnce();
     for (const label of [
       "common.scriptDraft.entry",
       "route.project.scriptEditor",

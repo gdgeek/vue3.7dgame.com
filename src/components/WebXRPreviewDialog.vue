@@ -129,7 +129,7 @@
   </dialog>
 </template>
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from "vue";
+import { onMounted, onBeforeUnmount, ref, watch } from "vue";
 import type { UnityPreviewPayload } from "@/utils/unityPreviewPayload";
 import { localVoice, type Listen } from "@/webxr/voice";
 import { startPreview, type Mode } from "@/webxr/player";
@@ -137,11 +137,15 @@ const props = defineProps<{
   payload: UnityPreviewPayload;
   schools?: ReadonlyMap<string, Blob>;
 }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{
+  close: [];
+  status: [running: boolean, error: string];
+}>();
 const dialog = ref<HTMLDialogElement>();
 const viewport = ref<HTMLElement>();
 const failure = ref("");
 const ready = ref(false);
+watch([ready, failure], ([running, error]) => emit("status", running, error));
 const showLog = ref(false);
 const issues = ref(0);
 const logs = ref<{ text: string; issue: boolean; id: number }[]>([]);

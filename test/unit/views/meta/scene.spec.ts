@@ -357,18 +357,25 @@ vi.mock("@/components/UnityPreviewDialog.vue", () => ({
 const mockUnityOpen = vi.fn();
 const mockUnityClose = vi.fn();
 const mockWebXRPayload = vi.fn();
-vi.mock("@/components/WebXRPreviewDialog.vue", () => ({
-  __esModule: true,
-  default: defineComponent({
-    props: { payload: Object },
-    emits: ["close"],
-    setup(props) {
-      mockWebXRPayload(props.payload);
-    },
-    template:
-      "<button class='webxr-dialog' @click=\"$emit('close')\">Close</button>",
-  }),
-}));
+const popupClose = vi.fn();
+const popup = {
+  closed: false,
+  close: popupClose,
+  focus: vi.fn(),
+  postMessage: ({ payload }: { payload: unknown }) => mockWebXRPayload(payload),
+};
+const openPopup = vi.fn(() => {
+  queueMicrotask(() =>
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: popup as unknown as Window,
+        origin: location.origin,
+        data: { type: "WEBXR_READY" },
+      })
+    )
+  );
+  return popup;
+});
 vi.mock("@/composables/useUnityPreviewBridge", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/composables/useUnityPreviewBridge")
@@ -623,6 +630,7 @@ describe("views/meta/scene.vue", () => {
     vi.runOnlyPendingTimers();
     vi.useRealTimers();
     delete (document as Document & { modelContext?: unknown }).modelContext;
+    vi.unstubAllEnvs();
     vi.resetModules();
   });
 
@@ -635,7 +643,15 @@ describe("views/meta/scene.vue", () => {
       metas: parityScene.metas,
       code: parityScene.script.lua,
     };
-    const mountPreview = async (viewable = true, scene: object = stored) => {
+    const mountPreview = async (
+      viewable = true,
+      scene: object = stored,
+      develop = true
+    ) => {
+      vi.stubEnv("VITE_WEBXR_PREVIEW", String(develop));
+      vi.stubGlobal("open", openPopup);
+      openPopup.mockClear();
+      popupClose.mockClear();
       error.mockReset();
       mockUnityOpen.mockReset();
       mockUnityClose.mockReset();
@@ -717,7 +733,7 @@ describe("views/meta/scene.vue", () => {
       mockGetMeta.mockImplementation(async (id: number) => ({
         data: originalEntity(id),
       }));
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond(false, emptyEditor);
       expect(error).not.toHaveBeenCalled();
       expect(mockGetMeta.mock.calls.map(([id]) => id)).toEqual([7, 8]);
@@ -755,7 +771,7 @@ describe("views/meta/scene.vue", () => {
       };
       const { toolbar, respond } = await mountPreview(true, saved);
       mockGetMeta.mockResolvedValue({ data: originalEntity(7) });
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond(false, legacySave([99]).data);
       expect(mockGetMeta.mock.calls.map(([id]) => id)).toEqual([7]);
       expect(error).toHaveBeenCalledWith(
@@ -771,7 +787,7 @@ describe("views/meta/scene.vue", () => {
         resources: [oldAsset],
       };
       const { toolbar, respond } = await mountPreview(true, saved);
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond();
       expect(error).not.toHaveBeenCalled();
       const payload = mockWebXRPayload.mock.calls[0][0];
@@ -799,7 +815,7 @@ describe("views/meta/scene.vue", () => {
         mockGetMeta.mockResolvedValue({
           data: { ...originalEntity(7), ...override },
         });
-        toolbar.onRunWebXR();
+        toolbar.onRunPreview();
         await respond(false, emptyEditor);
         expect(error).toHaveBeenCalledWith("verse.toolbar.webxrLoadFailed");
         expect(mockWebXRPayload).not.toHaveBeenCalled();
@@ -814,7 +830,7 @@ describe("views/meta/scene.vue", () => {
       mockGetMeta
         .mockRejectedValueOnce(Error("private error"))
         .mockReturnValueOnce(pending.promise);
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond(false, emptyEditor);
       expect(mockGetMeta.mock.calls[1][2].aborted).toBe(true);
       pending.resolve({ data: originalEntity(8) });
@@ -835,7 +851,7 @@ describe("views/meta/scene.vue", () => {
       mockGetMeta.mockResolvedValue({
         data: { ...originalEntity(7), resources: [invalid] },
       });
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond(false, emptyEditor);
       expect(error).toHaveBeenCalledWith("verse.toolbar.webxrAssetDenied");
       expect(mockWebXRPayload).not.toHaveBeenCalled();
@@ -845,7 +861,7 @@ describe("views/meta/scene.vue", () => {
       const saved = legacySave();
       const { toolbar, respond } = await mountPreview(true, saved);
       mockGetVerse.mockResolvedValue({ data: { ...saved, viewable: false } });
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond(false, emptyEditor);
       expect(error).toHaveBeenCalledWith("verse.toolbar.webxrLoadFailed");
       expect(mockGetMeta).not.toHaveBeenCalled();
@@ -856,7 +872,7 @@ describe("views/meta/scene.vue", () => {
       const saved = legacySave();
       const data = { children: { ...saved.data.children, modules: [] } };
       const { toolbar, respond } = await mountPreview(true, { ...saved, data });
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond(false, data);
       expect(error).toHaveBeenCalledWith("空场景不能启动运行预览");
       expect(mockGetMeta).not.toHaveBeenCalled();
@@ -871,20 +887,35 @@ describe("views/meta/scene.vue", () => {
         ...legacySave(),
         data,
       });
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond(false, data);
       expect(error).toHaveBeenCalledWith(expect.stringContaining("meta_id"));
       expect(mockGetMeta).not.toHaveBeenCalled();
       expect(mockWebXRPayload).not.toHaveBeenCalled();
     });
 
-    it("keeps Unity validation unchanged for a legacy save and never fills a dirty WebXR projection", async () => {
-      const { toolbar, respond } = await mountPreview(true, legacySave());
+    it("keeps production on Unity with no WebXR window", async () => {
+      const { toolbar, respond } = await mountPreview(true, stored, false);
+      expect(toolbar.isPreparingWebXR).toBeNull();
+      toolbar.onRunPreview();
+      await respond();
+      expect(mockUnityOpen).toHaveBeenCalledOnce();
+      expect(openPopup).not.toHaveBeenCalled();
+    });
+    it("keeps Unity validation unchanged for a legacy save", async () => {
+      const { toolbar, respond } = await mountPreview(
+        true,
+        legacySave(),
+        false
+      );
       toolbar.onRunPreview();
       await respond(false, emptyEditor);
       expect(mockUnityOpen).not.toHaveBeenCalled();
       expect(error).toHaveBeenCalledWith("空场景不能启动运行预览");
-      toolbar.onRunWebXR();
+    });
+    it("never fills a dirty WebXR projection", async () => {
+      const { toolbar, respond } = await mountPreview(true, legacySave());
+      toolbar.onRunPreview();
       await respond(true, emptyEditor);
       expect(error).toHaveBeenCalledWith(
         "运行预览读取已保存版本，请先保存当前场景修改"
@@ -893,7 +924,7 @@ describe("views/meta/scene.vue", () => {
       expect(mockWebXRPayload).not.toHaveBeenCalled();
     });
 
-    it.each(["user", "scene", "unity", "dirty"] as const)(
+    it.each(["user", "scene", "close", "dirty"] as const)(
       "does not mount a delayed legacy response after %s changes",
       async (change) => {
         const { toolbar, respond } = await mountPreview(
@@ -905,13 +936,13 @@ describe("views/meta/scene.vue", () => {
           await pending.promise;
           return { data: originalEntity(id) };
         });
-        toolbar.onRunWebXR();
+        toolbar.onRunPreview();
         await respond(false, emptyEditor);
         expect(mockGetMeta).toHaveBeenCalledTimes(4);
         const signal = mockGetMeta.mock.calls[0][2] as AbortSignal;
         if (change === "user") mockActor.id = 8;
         if (change === "scene") mockRoute.query.id = "2";
-        if (change === "unity") toolbar.onRunPreview();
+        if (change === "close") window.dispatchEvent(new Event("pagehide"));
         if (change === "dirty") mockDirty.value = true;
         expect(signal.aborted).toBe(change !== "dirty");
         pending.resolve();
@@ -925,19 +956,19 @@ describe("views/meta/scene.vue", () => {
           expect(error).toHaveBeenCalledWith(
             "运行预览读取已保存版本，请先保存当前场景修改"
           );
-        if (change === "unity") await respond(false, emptyEditor);
       }
     );
 
-    it("loads the saved Unity payload in WebXR and can switch back to Unity", async () => {
+    it("runs only WebXR in a separate window and preserves the editor iframe", async () => {
       const { toolbar, respond, el } = await mountPreview();
-      toolbar.onRunWebXR();
+      const frame = el.querySelector("#editor");
+      toolbar.onRunPreview();
       expect(toolbar.isPreparingWebXR()).toBe(true);
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond();
       expect(error).not.toHaveBeenCalled();
       expect(toolbar.isPreparingWebXR()).toBe(false);
-      expect(mockUnityClose).toHaveBeenCalledOnce();
+      expect(openPopup).toHaveBeenCalledOnce();
       expect(mockUnityOpen).not.toHaveBeenCalled();
       expect(mockGetVerse.mock.calls.slice(1).map((call) => call[2])).toEqual([
         "lua",
@@ -950,11 +981,22 @@ describe("views/meta/scene.vue", () => {
           script: expect.objectContaining({ lua: parityScene.script.lua }),
         })
       );
-      expect(el.querySelector(".webxr-dialog")).not.toBeNull();
+      expect(frame).toBeTruthy();
+      expect(el.querySelector("#editor")).toBe(frame);
+      expect(el.querySelector("dialog")).toBeNull();
+      expect(openPopup).toHaveBeenCalledWith(
+        "/webxr.html",
+        "_blank",
+        expect.stringContaining("popup")
+      );
+    });
+    it("reports blocked popups without opening Unity", async () => {
+      const { toolbar } = await mountPreview();
+      openPopup.mockReturnValueOnce(null as unknown as typeof popup);
       toolbar.onRunPreview();
-      await respond();
-      expect(mockUnityOpen).toHaveBeenCalledOnce();
-      expect(el.querySelector(".webxr-dialog")).toBeNull();
+      await flushAsync();
+      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrBlocked");
+      expect(mockUnityOpen).not.toHaveBeenCalled();
     });
 
     it("passes both saved Blockly workspaces to WebXR when Lua is missing", async () => {
@@ -979,7 +1021,7 @@ describe("views/meta/scene.vue", () => {
           })),
         },
       });
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond();
       expect(error).not.toHaveBeenCalled();
       expect(mockWebXRPayload).toHaveBeenCalledWith(
@@ -994,11 +1036,11 @@ describe("views/meta/scene.vue", () => {
       );
     });
 
-    it.each(["onRunPreview", "onRunWebXR"])(
+    it.each([true, false])(
       "requires viewable permission for %s",
-      async (entry) => {
-        const { toolbar } = await mountPreview(false);
-        toolbar[entry]();
+      async (develop) => {
+        const { toolbar } = await mountPreview(false, stored, develop);
+        toolbar.onRunPreview();
         await flushAsync();
         expect(error).toHaveBeenCalledWith("当前账号没有预览此场景的权限");
         expect(mockGetVerse).toHaveBeenCalledOnce();
@@ -1009,18 +1051,18 @@ describe("views/meta/scene.vue", () => {
 
     it("disposes the current WebXR preview on account changes", async () => {
       const { toolbar, respond, el } = await mountPreview();
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond();
-      expect(el.querySelector(".webxr-dialog")).not.toBeNull();
+      expect(popupClose).not.toHaveBeenCalled();
       mockActor.id = 8;
       await nextTick();
-      expect(el.querySelector(".webxr-dialog")).toBeNull();
+      expect(popupClose).toHaveBeenCalledOnce();
       expect(error).not.toHaveBeenCalled();
     });
 
     it("rejects unsaved WebXR changes before downloading scripts", async () => {
       const { toolbar, respond } = await mountPreview();
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond(true);
       expect(error).toHaveBeenCalledWith(
         "运行预览读取已保存版本，请先保存当前场景修改"
@@ -1037,28 +1079,28 @@ describe("views/meta/scene.vue", () => {
           resources: [{ url: "https://untrusted.invalid/model.glb?secret=1" }],
         },
       });
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond();
       expect(error).toHaveBeenCalledWith("verse.toolbar.webxrAssetDenied");
       expect(mockWebXRPayload).not.toHaveBeenCalled();
       expect(toolbar.isPreparingWebXR()).toBe(false);
     });
 
-    it("cancels stale WebXR downloads when Unity is requested", async () => {
+    it("cancels stale WebXR downloads on page exit", async () => {
       const { toolbar, respond } = await mountPreview();
       const pending = Promise.withResolvers<{ data: typeof stored }>();
       mockGetVerse.mockReturnValue(pending.promise);
-      toolbar.onRunWebXR();
+      toolbar.onRunPreview();
       await respond();
       const signal = mockGetVerse.mock.calls.at(-1)![3] as AbortSignal;
       expect(signal.aborted).toBe(false);
-      toolbar.onRunPreview();
+      window.dispatchEvent(new Event("pagehide"));
       expect(signal.aborted).toBe(true);
       await respond();
       pending.resolve({ data: stored });
       await flushAsync();
       expect(error).not.toHaveBeenCalled();
-      expect(mockUnityOpen).toHaveBeenCalledOnce();
+      expect(mockUnityOpen).not.toHaveBeenCalled();
       expect(mockWebXRPayload).not.toHaveBeenCalled();
       expect(toolbar.isPreparingWebXR()).toBe(false);
     });
@@ -1151,7 +1193,7 @@ describe("views/meta/scene.vue", () => {
           const confirmation = vi.fn();
           vi.stubGlobal("ElMessage", { error: failure, info: vi.fn() });
           vi.stubGlobal("ElMessageBox", { confirm: confirmation });
-          mockRegisterToolbar.mock.calls.at(-1)![1].onRunWebXR();
+          mockRegisterToolbar.mock.calls.at(-1)![1].onRunPreview();
           await flushAsync();
           expect(failure).toHaveBeenCalledWith(
             expect.stringContaining("请先保存当前 Blockly 工作区")

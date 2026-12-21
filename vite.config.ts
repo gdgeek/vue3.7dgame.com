@@ -241,6 +241,10 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
         transformMixedEsModules: true,
       },
       rollupOptions: {
+        input:
+          env.VITE_WEBXR_PREVIEW === "true" || mode === "development"
+            ? ["index.html", "webxr.html"]
+            : "index.html",
         output: {
           // 手动分割第三方库到独立 chunk
           manualChunks: {

@@ -3,7 +3,8 @@ export default {
   verse: {
     toolbar: {
       run: "เรียกใช้",
-      webxr: "ทดสอบ WebXR",
+      webxr: "เรียกใช้ WebXR",
+      webxrBlocked: "อนุญาตป๊อปอัปสำหรับเว็บไซต์นี้เพื่อเรียกใช้ WebXR",
       webxrLoadFailed: "ไม่สามารถโหลดฉาก WebXR ได้ โปรดลองอีกครั้ง",
       webxrAssetDenied:
         "ไม่สามารถทดสอบ WebXR ได้เนื่องจากฉากมี URL ทรัพยากรที่ไม่ได้รับอนุญาต",
