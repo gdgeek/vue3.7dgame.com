@@ -2,6 +2,13 @@
 
 # __LB_HTTP_BLOCK__
 
+# A gateway error may arrive after a committed write. Never replay that
+# operation on the other node. $uri is evaluated before stripping the prefix.
+map "$request_method:$uri" $allow_identity_failover {
+    default 1;
+    ~^(POST|PUT|PATCH|DELETE):/api(-auth)?/v1/(auth|user|people|plugin-user|organization|password|email|wechat|plugin-campus/users/password)(/|$) 0;
+}
+
 # Generated from public/config/domains/*.json at build time. Nginx `hostnames`
 # maps select the longest matching domain suffix, so any subdomain resolves to
 # the nearest checked-in white-label config and unknown hosts use default.json.

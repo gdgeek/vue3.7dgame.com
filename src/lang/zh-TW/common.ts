@@ -295,6 +295,7 @@ export default {
     unbindSuccess: "郵箱解綁成功",
   },
   request: {
+    profileWriteUnknown: "儲存結果待確認，請重新整理後查看資料，勿重複提交。",
     loginExpired: "登錄過期，請重新登錄",
     networkError: "網絡錯誤，請檢查您的網絡連接",
     serverError: "服務器內部錯誤，請稍後再試",

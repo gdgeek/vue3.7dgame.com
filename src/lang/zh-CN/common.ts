@@ -183,6 +183,7 @@ export default {
     justLookTitle: "随便逛逛",
   },
   request: {
+    profileWriteUnknown: "保存结果待确认，请刷新查看资料，勿重复提交。",
     loginExpired: "登录过期，请重新登录",
     networkError: "网络错误，请检查您的网络连接",
     serverError: "服务器内部错误，请稍后再试",

@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from "uuid";
 import type { AxiosError } from "axios";
 import env from "@/environment";
 import request from "@/utils/request";
@@ -29,82 +30,39 @@ export const getUserCreation = () => {
   });
 };
 
-const legacyPutUserData = (data: unknown) => {
-  return request<UserInfoReturnType>({
-    url: `/v1/user/update`,
-    method: "put",
-    data,
-  });
-};
-
-const identityPutUserData = (data: unknown) => {
-  return request<UserInfoReturnType>({
-    baseURL: env.authApi,
-    url: `/v1/user/update`,
-    method: "put",
-    data,
-    skipErrorMessage: true,
-  });
-};
-
 export const putUserData = async (data: unknown) => {
-  if (!env.authApi) {
-    return legacyPutUserData(data);
-  }
-
-  try {
-    return await identityPutUserData(data);
-  } catch (error) {
-    if (shouldFallbackToLegacyProfileWrite(error)) {
-      return legacyPutUserData(data);
+  const config = {
+    url: "/v1/user/update",
+    method: "put",
+    data,
+    headers: { "Idempotency-Key": uuidv4() },
+  };
+  if (env.authApi) {
+    try {
+      return await request<UserInfoReturnType>({
+        ...config,
+        baseURL: env.authApi,
+        skipErrorMessage: true,
+      });
+    } catch (error) {
+      // Switch routes only when Identity explicitly did not execute this write.
+      if (!shouldFallbackToLegacyProfileWrite(error)) throw error;
     }
-
-    throw error;
   }
+  return request<UserInfoReturnType>(config);
 };
 
 function shouldFallbackToLegacyProfileWrite(error: unknown): boolean {
   const axiosError = error as AxiosError;
   const response = axiosError.response;
 
-  if (!response) {
-    return true;
-  }
-
-  if ([502, 503, 504].includes(response.status)) {
-    return true;
-  }
-
-  if (response.status !== 404) {
-    return false;
-  }
-
-  const data = response.data;
-  const body: ProfileWriteErrorBody = isProfileWriteErrorBody(data) ? data : {};
-  const code = body.code;
-  if (
-    code === "PROFILE_WRITE_DISABLED" ||
-    code === "PROFILE_WRITE_UNSUPPORTED_MODE"
-  ) {
-    return true;
-  }
-
-  if (code) {
-    return false;
-  }
-
-  const message = body.message ?? "";
-  if (message.startsWith("Cannot PUT /v1/user/update")) {
-    return true;
-  }
-
-  return typeof data === "string" || data == null;
-}
-
-function isProfileWriteErrorBody(
-  value: unknown
-): value is ProfileWriteErrorBody {
-  return typeof value === "object" && value !== null;
+  if (response?.status !== 404) return false;
+  const body = response.data as ProfileWriteErrorBody | null;
+  return (
+    body?.code === "PROFILE_WRITE_DISABLED" ||
+    body?.code === "PROFILE_WRITE_UNSUPPORTED_MODE" ||
+    (!body?.code && body?.message === "Cannot PUT /v1/user/update")
+  );
 }
 
 export const info = () => {

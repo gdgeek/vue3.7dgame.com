@@ -90,7 +90,7 @@ beforeEach(() => {
   capturedAfterEach = null;
   mockUserInfo = null;
   mockGetAccessToken.mockReturnValue(null);
-  mockGetUserInfo.mockReset();
+  mockGetUserInfo.mockReset().mockImplementation(async () => mockUserInfo);
   mockDomainStore.defaultInfo = null;
   mockDomainStore.voxelEnabled = false;
   mockDomainStore.subtitleEnabled = false;
@@ -424,6 +424,29 @@ describe("beforeEach 守卫 — 有 token 时", () => {
     if (allowed) expect(next).toHaveBeenCalledWith();
     else expect(next).toHaveBeenCalledWith("/401");
   });
+
+  it.each(["revoked", "unavailable", "missing"])(
+    "does not reuse a stale privileged role when authorization is %s",
+    async (state) => {
+      mockUserInfo = { roles: ["root"], perms: [] };
+      if (state === "unavailable")
+        mockGetUserInfo.mockRejectedValueOnce(new Error("unavailable"));
+      else
+        mockGetUserInfo.mockResolvedValueOnce(
+          state === "missing" ? undefined : { roles: ["user"] }
+        );
+      const next = vi.fn();
+      await capturedBeforeEach!(
+        makeTo({
+          path: "/manager/user",
+          meta: { requiredCapabilities: ["platform.users.manage"] },
+        }),
+        makeFrom(),
+        next
+      );
+      expect(next).toHaveBeenCalledWith("/401");
+    }
+  );
 
   it("root 可直接访问受保护路由", async () => {
     mockUserInfo = { roles: ["root"], perms: [] };

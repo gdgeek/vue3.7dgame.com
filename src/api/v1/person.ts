@@ -35,7 +35,11 @@ export const deletePerson = (id: number) => {
   });
 };
 
-export const putPerson = (data: { id: number; auth: string }) => {
+export const putPerson = (data: {
+  id: number;
+  auth: string;
+  expected_roles?: string[];
+}) => {
   return request({
     url: `/v1/people/auth`,
     method: "put",

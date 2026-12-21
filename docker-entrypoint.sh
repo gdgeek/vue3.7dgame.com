@@ -141,6 +141,7 @@ generate_lb_config() {
         set \$${PREFIX_NAME}_single_backend \"${url}\";
         rewrite ^${LOC_PATH}(.*)\$ /\$1 break;
         proxy_pass \$${PREFIX_NAME}_single_backend;
+        proxy_next_upstream off;
 
         # HTTPS 上游：启用 SNI
         proxy_ssl_server_name on;
@@ -291,6 +292,12 @@ map \$${PREFIX_NAME}_pool \$${PREFIX_NAME}_fb_host {"
 
     # ============ 反向代理 - ${LOC_PATH} (负载均衡 + Failover) ============
     location ${LOC_PATH} {
+        proxy_next_upstream off;
+        proxy_intercept_errors on;
+        if (\$allow_identity_failover) {
+            error_page ${FAILOVER_STATUS_CODES} = @${PREFIX_NAME}_failover;
+        }
+
         rewrite ^${LOC_PATH}(.*)\$ /\$1 break;
         proxy_pass \$${PREFIX_NAME}_backend_url;
 
@@ -308,9 +315,6 @@ ${GEEK_BLOCK}
         proxy_read_timeout 120s;
         proxy_send_timeout 120s;
 
-        # Failover 到环形下一个后端
-        proxy_intercept_errors on;
-        error_page ${FAILOVER_STATUS_CODES} = @${PREFIX_NAME}_failover;
     }
 
     # ============ 反向代理 - ${LOC_PATH} Failover ============

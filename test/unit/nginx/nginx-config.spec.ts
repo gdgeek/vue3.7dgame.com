@@ -382,6 +382,16 @@ describe("docker-entrypoint.sh — entrypoint script structure", () => {
     expect(probe).toContain("proxy_intercept_errors off");
   });
 
+  it("prevents a proxy replay of identity writes after a gateway error", () => {
+    expect(nginxConfig).toContain(
+      'map "$request_method:$uri" $allow_identity_failover'
+    );
+    expect(nginxConfig).toContain("(POST|PUT|PATCH|DELETE):/api(-auth)?/v1/");
+    expect(entrypointScript).toMatch(
+      /proxy_next_upstream off;\s+proxy_intercept_errors on;\s+if \(\\\$allow_identity_failover\) \{\s+error_page/
+    );
+  });
+
   it("generates /api-auth/ failover chain", () => {
     expect(entrypointScript).toContain('"/api-auth/"');
   });

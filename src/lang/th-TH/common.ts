@@ -250,6 +250,8 @@ export default {
     unbindSuccess: "Email unbound successfully",
   },
   request: {
+    profileWriteUnknown:
+      "ยังยืนยันการบันทึกไม่ได้ โปรดรีเฟรชเพื่อตรวจสอบข้อมูลก่อนส่งอีกครั้ง",
     loginExpired: "Login expired, please log in again",
     networkError: "Network error, please check your internet connection",
     serverError: "Internal server error, please try again later",

@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from "uuid";
 import axios, { InternalAxiosRequestConfig, AxiosResponse } from "axios";
 import { publicationWarning } from "@/api/v1/publication-warning";
 import { useRouter } from "@/router";
@@ -55,6 +56,15 @@ const service = axios.create({
 // 请求拦截器（Token 刷新）
 service.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
+    if (
+      /^(post|put|patch|delete)$/i.test(config.method ?? "") &&
+      /^\/v1\/(user|people|password|email|wechat|plugin-user|organization)(\/|$)/.test(
+        config.url ?? ""
+      ) &&
+      !config.headers.has("Idempotency-Key")
+    ) {
+      config.headers.set("Idempotency-Key", uuidv4());
+    }
     const token = authClient.getTokenInfo();
 
     // 设置token
@@ -168,7 +178,7 @@ service.interceptors.response.use(
         showErrorMessage(i18n.global.t("request.error404"));
       }
     } else if (response.status >= 500) {
-      logger.error(i18n.global.t("request.serverError"), response);
+      logger.error(i18n.global.t("request.serverError"), response.status);
       // 服务器内部错误
       if (!skipErrorMessage) {
         showErrorMessage(messages[2]);

@@ -145,7 +145,7 @@ export const useUserStore = defineStore(
 
         return userInfo.value;
       } catch (error) {
-        logger.error("Error fetching user info:", error);
+        logger.error("Failed to update user information");
         throw error instanceof Error
           ? error
           : new Error("Error fetching user info");

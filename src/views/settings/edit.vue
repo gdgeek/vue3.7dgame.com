@@ -459,6 +459,7 @@
 </template>
 
 <script setup lang="ts">
+import { profileWriteErrorKey } from "@/views/settings/composables/profileWrite";
 import { useUserStore } from "@/store/modules/user";
 import TransitionWrapper from "@/components/TransitionWrapper.vue";
 import { ElMessage } from "element-plus";
@@ -561,10 +562,16 @@ const handleAvatarImageUpdate = async (payload: {
   }
   try {
     isLoading.value = true;
-    await userStore.setUserInfo({ avatar_id: payload.imageId });
+    const updated = await userStore.setUserInfo({ avatar_id: payload.imageId });
+    if (!updated) {
+      ElMessage.error(t("request.profileWriteUnknown"));
+      return;
+    }
     ElMessage.success(t("homepage.edit.avatarCropping.success"));
-  } catch {
-    ElMessage.error(t("homepage.edit.rules.error1"));
+  } catch (error) {
+    ElMessage.error(
+      t(profileWriteErrorKey(error, "homepage.edit.rules.error1"))
+    );
   } finally {
     isLoading.value = false;
   }

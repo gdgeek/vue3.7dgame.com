@@ -310,6 +310,8 @@ export default {
     position: "Position",
   },
   request: {
+    profileWriteUnknown:
+      "Save status unknown. Refresh to check your profile before submitting again.",
     loginExpired: "Login expired, please log in again",
     networkError: "Network error, please check your internet connection",
     serverError: "Internal server error, please try again later",

@@ -139,17 +139,15 @@ export function setupPermission() {
             to.meta.requiresOrganization === true
           ) {
             const userStore = useUserStore();
-            let userInfo = userStore.userInfo;
-
-            if (!userInfo && typeof userStore.getUserInfo === "function") {
-              try {
-                const loadedUserInfo = await userStore.getUserInfo();
-                if (loadedUserInfo) userInfo = loadedUserInfo;
-              } catch {
-                next("/401");
-                NProgress.done();
-                return;
-              }
+            // A role or membership can change while this token remains valid.
+            // Never authorize a protected navigation with the cached role alone.
+            let userInfo;
+            try {
+              userInfo = (await userStore.getUserInfo()) ?? null;
+            } catch {
+              next("/401");
+              NProgress.done();
+              return;
             }
 
             const hasAccess =

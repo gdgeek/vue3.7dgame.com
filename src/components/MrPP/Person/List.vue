@@ -261,6 +261,9 @@ const handleRoleChange = async (item: ViewCard) => {
   const data = {
     id: Number(item.id),
     auth: getAbilitiesFromRole(newRole),
+    expected_roles: item.roles.filter((role) =>
+      Object.prototype.hasOwnProperty.call(rolePriority, role)
+    ),
   };
   logger.log("roleid", Number(item.id));
   try {
@@ -269,6 +272,7 @@ const handleRoleChange = async (item: ViewCard) => {
     refresh();
   } catch (error) {
     ElMessage.error(t("manager.list.error"));
+    refresh();
   }
 };
 
