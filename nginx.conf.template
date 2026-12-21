@@ -130,7 +130,13 @@ server {
     # __API_LOCATIONS__
 
     # ============ 反向代理 - 统一认证 API (由 docker-entrypoint.sh 动态生成) ============
+    location ~* ^/api-auth/internal/session(/|$) { return 404; }
     # __AUTH_LOCATIONS__
+
+    # Keep private downloads out of the SPA and asset caches when AIUI is off.
+    location = /api-aiui { return 404; }
+    location ^~ /api-aiui/ { return 404; }
+    # __AIUI_LOCATIONS__
 
     # ============ 反向代理 - 配置 API (由 docker-entrypoint.sh 动态生成) ============
     # __CONFIG_LOCATIONS__
