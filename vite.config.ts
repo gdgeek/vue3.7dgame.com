@@ -103,6 +103,16 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
               },
             }
           : {}),
+        // Local browser pairing POSTs must preserve the page's Origin.
+        ...(env.VITE_APP_API_URL === "http://localhost:8081"
+          ? {
+              "/api/v1/wechat/mini/": {
+                target: env.VITE_APP_API_URL,
+                changeOrigin: false,
+                rewrite: (path: string) => path.slice("/api".length),
+              },
+            }
+          : {}),
         "/api-config": {
           changeOrigin: true,
           target: configApiProxyTarget,

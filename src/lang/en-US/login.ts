@@ -21,6 +21,17 @@ export default {
     showPassword: "Show password",
     hidePassword: "Hide password",
     login: "Login",
+    miniLogin: "WeChat Mini Program login",
+    miniScanTip: "Scan with WeChat to open the 不加班AR打卡平台 Mini Program.",
+    miniScanned: "Code scanned. Confirm sign-in on your phone.",
+    miniVerify:
+      "Only confirm if the domain and six-digit code on your phone match the ones below.",
+    miniCancelled:
+      "Sign-in cancelled on your phone. Refresh the QR code to try again.",
+    miniFallback:
+      "We couldn’t match your account. Go back and sign in with the WeChat official account or your existing username and password.",
+    miniFallbackAccount:
+      "We couldn’t match your account. Go back and sign in with your existing username and password.",
     loginCode: "Login Code",
     scanTip: "Please scan the QR code with your tablet to log in",
     loginCodeUsed: "This login code has been used. Please refresh the QR code.",

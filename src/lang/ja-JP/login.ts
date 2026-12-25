@@ -21,6 +21,19 @@ export default {
     showPassword: "パスワードを表示",
     hidePassword: "パスワードを非表示",
     login: "ログイン",
+    miniLogin: "WeChatミニプログラムでログイン",
+    miniScanTip:
+      "WeChatでスキャンして「不加班AR打卡平台」ミニプログラムを開いてください。",
+    miniScanned:
+      "スキャンが完了しました。スマートフォンでログインを承認してください。",
+    miniVerify:
+      "スマートフォンのドメインと6桁の確認コードが以下と一致する場合のみ承認してください。",
+    miniCancelled:
+      "スマートフォンでログインをキャンセルしました。QRコードを更新して再度スキャンしてください。",
+    miniFallback:
+      "アカウントを特定できませんでした。前の画面に戻り、WeChat公式アカウントまたは既存のユーザー名とパスワードでログインしてください。",
+    miniFallbackAccount:
+      "アカウントを特定できませんでした。前の画面に戻り、既存のユーザー名とパスワードでログインしてください。",
     loginCode: "ログインコード",
     scanTip: "タブレットでQRコードをスキャンしてログインしてください",
     loginCodeUsed:

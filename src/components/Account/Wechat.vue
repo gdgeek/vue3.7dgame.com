@@ -1,13 +1,14 @@
 <template>
   <div
-    v-if="wechatLoginEnabled"
+    v-if="wechatLoginEnabled || miniEnabled"
     class="wechat-container"
     :class="{ 'dark-theme': isDark }"
   >
     <el-button
+      v-if="wechatLoginEnabled"
       class="wechat-login-button"
       :loading="isFetchingQrcode"
-      :disabled="isFetchingQrcode || isLoginFinalizing"
+      :disabled="isFetchingQrcode || isLoginFinalizing || miniOpen"
       @click="login"
     >
       <el-icon class="wechat-icon">
@@ -16,7 +17,23 @@
       <span>{{ t("login.register") }}</span>
     </el-button>
 
+    <el-button
+      v-if="miniEnabled"
+      class="wechat-login-button mini-login-button"
+      :disabled="
+        isFetchingQrcode || isLoginFinalizing || dialogVisible || miniOpen
+      "
+      @click="miniOpen = true"
+    >
+      {{ t("login.miniLogin") }}
+    </el-button>
+    <WechatMiniDialog
+      v-if="miniEnabled && miniOpen"
+      :official-enabled="wechatLoginEnabled"
+      @close="miniOpen = false"
+    ></WechatMiniDialog>
     <el-dialog
+      v-if="wechatLoginEnabled"
       v-model="dialogVisible"
       :title="t('login.register')"
       width="340px"
@@ -76,7 +93,8 @@
 
 <script setup lang="ts">
 import { ChatRound, Loading } from "@element-plus/icons-vue";
-import { logger } from "@/utils/logger";
+import { miniLoginEnabled } from "@/api/auth/wechatMini";
+import WechatMiniDialog from "./WechatMiniDialog.vue";
 import { useUserStore } from "@/store";
 import Qrcode from "./Qrcode.vue";
 import { getQrcode, refresh } from "@/api/auth/wechat";
@@ -99,11 +117,15 @@ const isDark = computed(() => settingsStore.theme === ThemeEnum.DARK);
 const wechatLoginEnabled = computed(() =>
   env.featureEnabled("wechatLogin", env.deploymentMode() !== "local")
 );
+const miniEnabled = computed(miniLoginEnabled);
+const miniOpen = ref(false);
 const dialogVisible = ref(false);
 const isScanning = ref(false);
 const scanProgress = ref(0);
 const isFetchingQrcode = ref(false);
 const isLoginFinalizing = ref(false);
+let unmounted = false;
+let refreshing = false;
 let intervalId: NodeJS.Timeout | string | number | undefined = undefined;
 let progressInterval: NodeJS.Timeout | undefined = undefined;
 
@@ -155,12 +177,16 @@ const close = () => {
 };
 
 const fetchRefresh = async () => {
-  if (isLoginFinalizing.value) {
+  if (isLoginFinalizing.value || refreshing || !dialogVisible.value) {
     return;
   }
 
+  refreshing = true;
   try {
-    const response = await refresh(token);
+    const requested = token;
+    const response = await refresh(requested);
+    if (requested !== token || !dialogVisible.value || isLoginFinalizing.value)
+      return;
     if (response.data.success) {
       clearPollingTimers();
       isScanning.value = true;
@@ -182,32 +208,35 @@ const fetchRefresh = async () => {
           const { path, queryParams } = parseRedirect();
           await router.push({ path: path, query: queryParams });
         }
-      } catch (error) {
-        logger.error("微信登录处理错误:", error);
+      } catch {
         ElMessage.error(t("login.loginFailed"));
       } finally {
         isLoginFinalizing.value = false;
       }
     }
-  } catch (error) {
-    logger.error("微信登录刷新错误:", error);
+  } catch {
+    // The next poll can recover without logging the scan token.
+  } finally {
+    refreshing = false;
   }
 };
 
 onUnmounted(() => {
-  clearPollingTimers();
+  unmounted = true;
+  close();
   isLoginFinalizing.value = false;
 });
 
 let token: string | null = null;
 
 const login = async function () {
-  if (!wechatLoginEnabled.value) {
+  if (!wechatLoginEnabled.value || miniOpen.value) {
     return;
   }
   try {
     isFetchingQrcode.value = true;
     const ret = await getQrcode();
+    if (unmounted) return;
     url.value = ret.data.qrcode.url;
     token = ret.data.token;
     dialogVisible.value = true;
@@ -225,8 +254,7 @@ const login = async function () {
 
     // 启动轮询检查登录状态
     intervalId = setInterval(fetchRefresh, 3000);
-  } catch (error) {
-    logger.error("获取微信二维码失败:", error);
+  } catch {
     ElMessage.error(t("login.qrcodeFetchFailed"));
   } finally {
     isFetchingQrcode.value = false;
@@ -267,6 +295,13 @@ const login = async function () {
   &:active {
     transform: translateY(0);
   }
+}
+
+.wechat-login-button + .mini-login-button {
+  margin: 10px 0 0;
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color);
 }
 
 .qrcode-dialog {
