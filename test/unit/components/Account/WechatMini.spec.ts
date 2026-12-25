@@ -5,7 +5,11 @@ import LoginDialog from "@/components/Account/LoginDialog.vue";
 import LoginForm from "@/components/LoginForm.vue";
 import LoginPage from "@/views/site/login/index.vue";
 import Wechat from "@/components/Account/Wechat.vue";
-import { miniLoginEnabled, startMiniLogin } from "@/api/auth/wechatMini";
+import {
+  isMiniLoginTrialLink,
+  miniLoginEnabled,
+  startMiniLogin,
+} from "@/api/auth/wechatMini";
 
 const mocks = vi.hoisted(() => ({
   flags: {} as Record<string, boolean>,
@@ -136,6 +140,22 @@ afterEach(() => {
 });
 
 describe("WeChat sign-in channels", () => {
+  it("keeps only the opted-in trial login on the development app", () => {
+    mocks.flags = { wechatMiniLogin: true };
+    const path = "/web/index";
+    expect(isMiniLoginTrialLink(path, "1")).toBe(false);
+    vi.stubGlobal("window", {
+      location: new URL("https://d.dev.xrugc.com/web/index?miniLogin=1"),
+    });
+    expect(isMiniLoginTrialLink(path, "1")).toBe(true);
+    expect(isMiniLoginTrialLink(path, undefined)).toBe(false);
+    expect(isMiniLoginTrialLink(path, ["1", "1"])).toBe(false);
+    expect(isMiniLoginTrialLink("/web/buy", "1")).toBe(false);
+    mocks.flags.wechatMiniLogin = false;
+    expect(isMiniLoginTrialLink(path, "1")).toBe(false);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["https://bujiaban.com", true],
     ["https://www.bujiaban.com", true],

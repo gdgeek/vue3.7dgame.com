@@ -20,10 +20,12 @@ type MiniPoll =
       token: Pick<TokenInfo, "accessToken" | "refreshToken" | "expires">;
     };
 
+const trialOrigin = "https://d.dev.xrugc.com";
+
 // The deployed development site runs a production build. Its dedicated QR
 // prefix keeps its codes separate from both production and local pairing.
 function scenePattern(origin: string) {
-  if (origin === "https://d.dev.xrugc.com") return /^t_[a-f0-9]{30}$/;
+  if (origin === trialOrigin) return /^t_[a-f0-9]{30}$/;
   if (
     origin === "https://bujiaban.com" ||
     origin === "https://www.bujiaban.com" ||
@@ -37,6 +39,17 @@ export function miniLoginEnabled() {
   return (
     env.featureEnabled("wechatMiniLogin", false) &&
     !!scenePattern(window.location.origin)
+  );
+}
+
+// The separate marketing homepage has its own sign-in UI. Only this explicit
+// development link stays in the app, with no change to normal homepage visits.
+export function isMiniLoginTrialLink(path: string, miniLogin: unknown) {
+  return (
+    path === "/web/index" &&
+    miniLogin === "1" &&
+    window.location.origin === trialOrigin &&
+    miniLoginEnabled()
   );
 }
 
