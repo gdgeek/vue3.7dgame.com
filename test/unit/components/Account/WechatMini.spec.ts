@@ -6,9 +6,7 @@ import LoginForm from "@/components/LoginForm.vue";
 import LoginPage from "@/views/site/login/index.vue";
 import Wechat from "@/components/Account/Wechat.vue";
 import {
-  finishLegacyMiniBinding,
   finishMiniBinding,
-  startLegacyMiniBinding,
   isMiniLoginTrialLink,
   miniLoginEnabled,
   startMiniLogin,
@@ -457,7 +455,6 @@ describe("WeChat sign-in channels", () => {
     await click(".mini-login-button");
     await vi.advanceTimersByTimeAsync(2000);
     expect(el.textContent).toContain("login.miniFallback");
-    expect(el.querySelector(".bind-form")).toBeNull();
     expect(button(".bind-entry")).toBeNull();
     expect(button(".register-entry")).toBeNull();
     expect(el.querySelector("img")).toBeNull();
@@ -601,7 +598,7 @@ describe("WeChat sign-in channels", () => {
   });
 });
 
-describe("WeChat account linking on the development site", () => {
+describe("One-scan linking on the development site", () => {
   const trial = "https://d.dev.xrugc.com";
   const loginQr = { ...code, scene: "t_" + "a".repeat(30) };
   const keys = { scene: loginQr.scene, browserKey: loginQr.browserKey };
@@ -672,12 +669,6 @@ describe("WeChat account linking on the development site", () => {
   ] as const)("refuses linking on %s with flag %s", async (origin, enabled) => {
     vi.stubGlobal("window", { location: new URL(origin) });
     mocks.flags = { wechatMiniLogin: enabled };
-    await expect(startLegacyMiniBinding(username, true)).rejects.toThrow(
-      "disabled"
-    );
-    await expect(
-      finishLegacyMiniBinding(keys, username, password, "123456", false)
-    ).rejects.toThrow("disabled");
     await expect(
       finishMiniBinding(keys, username, password, true)
     ).rejects.toThrow("disabled");
@@ -698,317 +689,64 @@ describe("WeChat account linking on the development site", () => {
     expect(el.querySelector(".bind-form")).toBeNull();
   });
 
-  it.each(["binding", "cancelled", "expired"])(
+  it.each(["fallback", "binding", "cancelled", "expired"])(
     "never accepts %s as permission to link",
     async (status) => {
       await scan({ status });
       expect(el.querySelector(".bind-form")).toBeNull();
       expect(button(".register-entry")).toBeNull();
+      if (status === "fallback") {
+        expect(el.querySelector(".mini-login")).toBeNull();
+        expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+          "login.miniUnavailable"
+        );
+        await vi.advanceTimersByTimeAsync(6000);
+        expect(mocks.fetch).toHaveBeenCalledTimes(3);
+      }
       expect(mocks.acceptToken).not.toHaveBeenCalled();
     }
   );
 
-  describe("Compatibility with a sign-in-only scan", () => {
-    const bindingQr = { ...nextCode, scene: "t_" + "b".repeat(30) };
-    const bindingKeys = {
-      scene: bindingQr.scene,
-      browserKey: bindingQr.browserKey,
-    };
-    const bindingCode = "073614";
-    const codeField = () => field('[autocomplete="one-time-code"]');
-    const passField = () => field('[type="password"]');
-    const requests = (action: string) =>
-      mocks.fetch.mock.calls
-        .filter(([url]) => url === "/api/v1/wechat/mini/" + action)
-        .map(([, options]) => JSON.parse(options.body));
-
-    function expectChoice() {
-      expect(el.textContent).toContain("login.miniChooseAccount");
-      expect(el.textContent).toContain("login.miniContinue");
-      expect(el.textContent).not.toContain("login.miniBindFallback");
-      expect(button(".register-entry")).not.toBeNull();
-      expect(button(".bind-entry")).not.toBeNull();
-      expect(field('[autocomplete="username"]').readOnly).toBe(false);
-      expect(passField().value).toBe("");
-      expect(codeField()).toBeNull();
-      expect(el.querySelector("img")).toBeNull();
-      expect(mocks.acceptToken).not.toHaveBeenCalled();
-    }
-
-    async function begin(register = false, expiresIn = 180) {
-      await scan({ status: "fallback" });
-      expectChoice();
-      if (register) await click(".register-entry");
-      const pass = fill();
-      if (register) pass.value = repeatPassword().value = newPassword;
-      mocks.fetch.mockResolvedValueOnce(response({ ...bindingQr, expiresIn }));
-      await submit();
-      expect(requests("bind-start")).toEqual([
-        { username, ...(register && { register: true }) },
-      ]);
-      expect(mocks.fetch).toHaveBeenCalledTimes(4);
-      expect(el.querySelector("img")?.getAttribute("src")).toBe(
-        bindingQr.image
-      );
-      expect(el.querySelector(".check-number")?.textContent).toBe(
-        bindingQr.checkNumber
-      );
-      expect(el.textContent).toContain("login.miniLegacyConfirm");
-      expect(el.innerHTML).not.toContain(bindingQr.browserKey);
-      expect(el.innerHTML).not.toContain(register ? newPassword : password);
-      expect(codeField()).toBeNull();
-    }
-
-    async function pollBinding(result: unknown = { status: "binding" }) {
-      mocks.fetch.mockResolvedValueOnce(response(result));
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(requests("poll").at(-1)).toEqual(bindingKeys);
-    }
-
-    function enterCode(value: string) {
-      const input = codeField();
-      input.value = value;
-      input.dispatchEvent(new Event("input"));
-      return input;
-    }
-
-    it("retires the login ticket and validates both forms before requesting a binding QR", async () => {
-      await scan({ status: "fallback" });
-      expectChoice();
-      expect(el.textContent).toContain("login.miniLegacyNotice");
-      expect(el.querySelectorAll(".bind-form input")).toHaveLength(2);
-      await vi.advanceTimersByTimeAsync(181000);
-      typeUsername(username);
-      await submit();
-      await click(".register-entry");
-      expect(el.querySelectorAll(".bind-form input")).toHaveLength(3);
-      fill().value = repeatPassword().value = "short";
-      await submit();
-      expect(el.textContent).toContain("passwordPolicy.minLength");
-      passField().value = newPassword;
-      await submit();
-      expect(el.textContent).toContain("login.rules.repassword.message2");
-      await click(".bind-entry");
-      expectChoice();
-      await click(".close");
-      expect(mocks.fetch).toHaveBeenCalledTimes(3);
-    });
-
-    it.each([false, true])(
-      "sends only the username and choice before approval, then uses only the binding session (register %s)",
-      async (register) => {
-        await begin(register);
-        await pollBinding({ status: "pending" });
-        await pollBinding({ status: "scanned" });
-        expect(codeField()).toBeNull();
-        expect(requests("bind-finish")).toEqual([]);
-        await pollBinding();
-        expect(el.querySelector("img")).toBeNull();
-        expect(button(".bind-entry")).toBeNull();
-        expect(button(".register-entry")).toBeNull();
-        const account = field('[autocomplete="username"]');
-        expect(account.value).toBe(username);
-        expect(account.readOnly).toBe(true);
-        const pass = passField();
-        const secret = register ? newPassword : password;
-        expect(pass.value).toBe(secret);
-        expect(el.innerHTML).not.toContain(secret);
-        expect(el.textContent).toContain("login.miniBindCode");
-        expect(el.textContent).toContain(
-          register ? "login.miniRegisterConfirm" : "login.miniBindConfirm"
-        );
-        for (const invalid of ["", "12345", "12345x"]) {
-          enterCode(invalid);
-          await submit();
-        }
-        const otp = enterCode(bindingCode);
-        await vi.advanceTimersByTimeAsync(4000);
-        expect(mocks.fetch).toHaveBeenCalledTimes(7);
-        expect(JSON.stringify(mocks.fetch.mock.calls)).not.toContain(secret);
-        const pending = deferred();
-        mocks.fetch.mockReturnValueOnce(pending.promise);
-        const form = el.querySelector("form.bind-form")!;
-        await submit();
-        form.dispatchEvent(new Event("submit"));
-        expect(pass.value).toBe("");
-        expect(otp.value).toBe("");
-        expect(requests("bind-finish")).toEqual([
-          {
-            ...bindingKeys,
-            username,
-            password: secret,
-            bindingCode,
-            approved: true,
-            ...(register && { register: true }),
-          },
-        ]);
-        pending.resolve(response(confirmed));
-        await vi.advanceTimersByTimeAsync(0);
-        expect(mocks.acceptToken).toHaveBeenCalledWith(
-          { ...token, token: token.accessToken },
-          register ? "register" : "wechat"
-        );
-        expect(mocks.replace).toHaveBeenCalledWith("/home/index");
-      }
-    );
-
-    it("returns to account selection when the original one-scan submission falls back", async () => {
+  it.each([false, true])(
+    "uses only the approved scan through login, including after correcting a form (register %s)",
+    async (register) => {
       await scan();
-      const pass = fill();
-      mocks.fetch.mockResolvedValueOnce(response({ status: "fallback" }));
-      await submit();
-      expect(pass.value).toBe("");
-      expectChoice();
-      await vi.advanceTimersByTimeAsync(6000);
-      expect(mocks.fetch).toHaveBeenCalledTimes(4);
-      expect(requests("bind-start")).toEqual([]);
-    });
-
-    it.each([
-      { status: "unbound" },
-      confirmed,
-      { status: "cancelled" },
-      { status: "expired" },
-    ])(
-      "never treats a binding QR poll reporting $status as approval or sign-in",
-      async (result) => {
-        await begin();
-        await pollBinding(result);
-        await vi.advanceTimersByTimeAsync(6000);
-        expect(requests("poll")).toEqual([keys, keys, bindingKeys]);
-        expect(requests("bind-finish")).toEqual([]);
-        expect(codeField()).toBeNull();
-        expect(el.querySelector("img")).toBeNull();
-        expect(mocks.acceptToken).not.toHaveBeenCalled();
-        expect(mocks.replace).not.toHaveBeenCalled();
-        expect(JSON.stringify(mocks.fetch.mock.calls)).not.toContain(password);
-      }
-    );
-
-    it.each(["close", "expiry"])(
-      "clears both inputs and cancels only the binding QR on %s",
-      async (action) => {
-        await begin(false, 4);
-        await pollBinding();
-        const pass = passField();
-        const otp = enterCode(bindingCode);
-        const stale = el.querySelector("form.bind-form")!;
-        if (action === "close") await click(".close");
-        else await vi.advanceTimersByTimeAsync(2000);
-        expect(pass.value).toBe("");
-        expect(otp.value).toBe("");
-        expect(codeField()).toBeNull();
-        stale.dispatchEvent(new Event("submit"));
-        await vi.advanceTimersByTimeAsync(4000);
-        expect(requests("cancel")).toEqual([bindingKeys]);
-        expect(requests("bind-finish")).toEqual([]);
-        expect(JSON.stringify(mocks.fetch.mock.calls)).not.toContain(password);
-        expect(mocks.acceptToken).not.toHaveBeenCalled();
-      }
-    );
-
-    it("returns to selection and clears both new-password inputs if the binding QR is rejected", async () => {
-      await scan({ status: "fallback" });
-      await click(".register-entry");
-      const pass = fill();
-      const repeat = repeatPassword();
-      pass.value = repeat.value = newPassword;
+      if (register) await click(".register-entry");
+      const enter = () => {
+        const pass = fill();
+        if (register) pass.value = repeatPassword().value = newPassword;
+      };
+      enter();
       mocks.fetch.mockResolvedValueOnce({
         ok: false,
-        status: 400,
-        json: vi.fn(async () => ({ error: newPassword })),
+        status: register ? 409 : 401,
       });
       await submit();
-      expectChoice();
-      expect(pass.value).toBe("");
-      expect(repeat.value).toBe("");
-      expect(el.innerHTML).not.toContain(newPassword);
-      expect(requests("bind-start")).toEqual([{ username, register: true }]);
-      expect(mocks.fetch).toHaveBeenCalledTimes(4);
-    });
-
-    it("cancels a pending binding poll on close and ignores late approval", async () => {
-      await begin();
-      const pending = deferred();
-      mocks.fetch.mockReturnValueOnce(pending.promise);
-      await vi.advanceTimersByTimeAsync(2000);
-      await click(".close");
-      pending.resolve(response({ status: "binding" }));
+      expect(el.querySelector("img, [autocomplete=one-time-code]")).toBeNull();
+      expect(mocks.acceptToken).not.toHaveBeenCalled();
+      enter();
+      mocks.fetch.mockResolvedValueOnce(response(confirmed));
+      await submit();
       await vi.advanceTimersByTimeAsync(6000);
-      expect(requests("cancel")).toEqual([bindingKeys]);
-      expect(requests("poll")).toEqual([keys, keys, bindingKeys]);
-      expect(requests("bind-finish")).toEqual([]);
-      expect(codeField()).toBeNull();
-      expect(mocks.acceptToken).not.toHaveBeenCalled();
-    });
-
-    it("cancels a delayed binding QR that arrives after close", async () => {
-      await scan({ status: "fallback" });
-      const pass = fill();
-      const pending = deferred();
-      mocks.fetch.mockReturnValueOnce(pending.promise);
-      await submit();
-      await click(".close");
-      pending.resolve(response(bindingQr));
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(pass.value).toBe("");
-      expect(requests("bind-start")).toEqual([{ username }]);
-      expect(requests("cancel")).toEqual([bindingKeys]);
-      expect(requests("poll")).toEqual([keys, keys]);
-      expect(requests("bind-finish")).toEqual([]);
-      expect(mocks.acceptToken).not.toHaveBeenCalled();
-    });
-
-    it.each([400, 401, 409, 429])(
-      "requires another approval after a rejected binding code (HTTP %i)",
-      async (status) => {
-        await begin();
-        await pollBinding();
-        const pass = passField();
-        const otp = enterCode(bindingCode);
-        mocks.fetch.mockResolvedValueOnce({ ok: false, status });
-        await submit();
-        expectChoice();
-        expect(pass.value).toBe("");
-        expect(otp.value).toBe("");
-        await submit();
-        expect(requests("bind-finish")).toHaveLength(1);
-        expect(requests("bind-start")).toHaveLength(1);
-        fill();
-        const retryQr = {
-          ...bindingQr,
-          scene: "t_" + "c".repeat(30),
-          browserKey: "retry-private",
-        };
-        mocks.fetch.mockResolvedValueOnce(response(retryQr));
-        await submit();
-        expect(requests("bind-start")).toEqual([{ username }, { username }]);
-        expect(requests("bind-finish")).toHaveLength(1);
-        await click(".close");
-        expect(requests("cancel").at(-1)).toEqual({
-          scene: retryQr.scene,
-          browserKey: retryQr.browserKey,
+      expect(
+        mocks.fetch.mock.calls.map(([url]) => url.split("/").at(-1))
+      ).toEqual(["start", "poll", "poll", "bind-finish", "bind-finish"]);
+      for (const [, options] of mocks.fetch.mock.calls.slice(3)) {
+        const body = JSON.parse(options.body);
+        expect(body).toMatchObject({
+          ...keys,
+          approved: true,
+          linkOnMiss: true,
         });
+        expect(body.register).toBe(register || undefined);
+        expect(body).not.toHaveProperty("bindingCode");
       }
-    );
-
-    it("stops after an uncertain binding result without reusing the password or code", async () => {
-      await begin();
-      await pollBinding();
-      const pass = passField();
-      const otp = enterCode(bindingCode);
-      mocks.fetch.mockRejectedValueOnce(new Error("timeout " + bindingCode));
-      await submit();
-      await vi.advanceTimersByTimeAsync(8000);
-      expect(el.textContent).toContain("login.miniBindUncertain");
-      expect(pass.value).toBe("");
-      expect(otp.value).toBe("");
-      expect(el.innerHTML).not.toContain(bindingCode);
-      expect(requests("bind-start")).toHaveLength(1);
-      expect(requests("bind-finish")).toHaveLength(1);
-      expect(mocks.acceptToken).not.toHaveBeenCalled();
-    });
-  });
+      expect(mocks.acceptToken).toHaveBeenCalledTimes(1);
+      expect(mocks.getUserInfo).toHaveBeenCalledTimes(1);
+      expect(mocks.replace).toHaveBeenCalledWith("/home/index");
+      expect(el.querySelector(".mini-login")).toBeNull();
+    }
+  );
 
   it("retains the first scan and offers two fields with no extra code or checkbox", async () => {
     await scan();
@@ -1241,6 +979,7 @@ describe("WeChat account linking on the development site", () => {
   it.each([
     ["expired", "login.loginCodeExpired"],
     ["cancelled", "login.miniCancelled"],
+    ["fallback", "login.miniUnavailable"],
   ])(
     "stops on a terminal %s result from the server",
     async (status, message) => {

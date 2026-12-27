@@ -46,18 +46,11 @@ export default {
     miniNewUsername: "New username",
     miniRegisterConsent:
       "Only continue if you scanned with your own WeChat account. Registration links it and signs you in. You can then sign in with WeChat.",
-    miniRegisterConfirm: "Register and link",
+    miniRegisterConfirm: "Register, link and sign in",
     miniRegisterRejected:
       "Registration failed. Check username availability and password requirements, or link an existing account.",
-    miniChooseAccount: "Create a new account or link an existing one.",
-    miniContinue: "Next",
-    miniLegacyConfirm:
-      "Scan the QR code below with your own WeChat account. Check the account and confirmation code, then approve the link on your phone.",
-    miniLegacyScanned:
-      "Code scanned. Check the account and confirmation code on your phone, then approve the link.",
-    miniBindCode: "Six-digit linking code on your phone",
-    miniLegacyRetry: "Verify WeChat again",
-    miniLegacyNotice: "Next, confirm the link in WeChat.",
+    miniUnavailable:
+      "We could not verify WeChat approval or account ownership. Sign in with your password.",
     miniBindInvalidUser: "Enter a valid username of up to 255 characters.",
     miniBindUncertain:
       "We couldn’t verify the result. Try signing in with the username and password you just entered before trying again.",

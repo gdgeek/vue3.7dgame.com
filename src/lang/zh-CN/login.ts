@@ -40,17 +40,10 @@ export default {
     miniNewUsername: "新用户名",
     miniRegisterConsent:
       "请确认刚才扫码的是你本人的微信。注册后会绑定此微信并自动登录，今后可扫码登录。",
-    miniRegisterConfirm: "注册并绑定",
+    miniRegisterConfirm: "注册、绑定并登录",
     miniRegisterRejected:
       "注册未完成。请检查用户名是否已被使用、密码是否符合要求，或切换到绑定已有账号。",
-    miniChooseAccount: "请选择注册新账号或绑定已有账号。",
-    miniContinue: "下一步",
-    miniLegacyConfirm:
-      "请用本人微信扫描下方二维码，核对账号和确认码后，在手机上同意绑定。",
-    miniLegacyScanned: "已扫码，请在手机上核对账号和确认码，再同意绑定。",
-    miniBindCode: "手机显示的六位绑定码",
-    miniLegacyRetry: "重新验证微信",
-    miniLegacyNotice: "下一步将用微信确认绑定。",
+    miniUnavailable: "未能核实微信授权或账号归属。请使用账号密码登录。",
     miniBindInvalidUser: "请输入有效的用户名，最多 255 个字符。",
     miniBindUncertain:
       "暂时无法确认是否成功。请先用刚才的用户名和密码登录，避免重复操作。",

@@ -48,19 +48,11 @@ export default {
     miniNewUsername: "新しいユーザー名",
     miniRegisterConsent:
       "ご自身のWeChatでスキャンした場合のみ続行してください。登録時に連携して自動的にログインします。今後はこのWeChatでログインできます。",
-    miniRegisterConfirm: "登録して連携",
+    miniRegisterConfirm: "登録・連携してログイン",
     miniRegisterRejected:
       "登録が完了しませんでした。ユーザー名の重複やパスワードの条件を確認するか、既存のアカウントを連携してください。",
-    miniChooseAccount:
-      "新規登録または既存のアカウントとの連携を選んでください。",
-    miniContinue: "次へ",
-    miniLegacyConfirm:
-      "ご自身のWeChatで下のQRコードを読み取り、アカウントと確認コードを照合してから、スマートフォンで連携を承認してください。",
-    miniLegacyScanned:
-      "読み取りが完了しました。スマートフォンでアカウントと確認コードを照合してから、連携を承認してください。",
-    miniBindCode: "スマートフォンに表示された6桁の連携コード",
-    miniLegacyRetry: "WeChatを再認証",
-    miniLegacyNotice: "次の画面でWeChatとの連携を承認します。",
+    miniUnavailable:
+      "WeChat の承認またはアカウントの所有者を確認できませんでした。パスワードでログインしてください。",
     miniBindInvalidUser: "有効なユーザー名を255文字以内で入力してください。",
     miniBindUncertain:
       "結果を確認できませんでした。再試行の前に、入力したユーザー名とパスワードでログインしてみてください。",

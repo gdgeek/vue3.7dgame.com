@@ -23,14 +23,18 @@
       :disabled="
         isFetchingQrcode || isLoginFinalizing || dialogVisible || miniOpen
       "
-      @click="miniOpen = true"
+      @click="openMiniLogin"
     >
       {{ t("login.miniLogin") }}
     </el-button>
+    <p v-if="miniUnavailable" class="mini-unavailable" role="alert">
+      {{ t("login.miniUnavailable") }}
+    </p>
     <WechatMiniDialog
       v-if="miniEnabled && miniOpen"
       :official-enabled="wechatLoginEnabled"
       @close="miniOpen = false"
+      @unavailable="showMiniUnavailable"
     ></WechatMiniDialog>
     <el-dialog
       v-if="wechatLoginEnabled"
@@ -119,6 +123,18 @@ const wechatLoginEnabled = computed(() =>
 );
 const miniEnabled = computed(miniLoginEnabled);
 const miniOpen = ref(false);
+const miniUnavailable = ref(false);
+
+function openMiniLogin() {
+  miniUnavailable.value = false;
+  miniOpen.value = true;
+}
+
+function showMiniUnavailable() {
+  miniOpen.value = false;
+  miniUnavailable.value = true;
+}
+
 const dialogVisible = ref(false);
 const isScanning = ref(false);
 const scanProgress = ref(0);
@@ -265,6 +281,13 @@ const login = async function () {
 <style scoped lang="scss">
 .wechat-container {
   width: 100%;
+}
+
+.mini-unavailable {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--el-color-danger);
 }
 
 .wechat-login-button {
