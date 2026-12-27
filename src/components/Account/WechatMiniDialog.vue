@@ -41,6 +41,21 @@
       <p v-else-if="state === 'signingIn'" role="status">
         {{ t("login.wechatLoginLoading") }}
       </p>
+      <template v-else-if="state === 'limited'">
+        <p role="status">
+          {{
+            seconds
+              ? t(
+                  retrySameScan
+                    ? "login.miniBindWait"
+                    : "login.miniBindWaitRescan",
+                  { seconds }
+                )
+              : t("login.miniBindLimited")
+          }}
+        </p>
+        <el-button @click="close">{{ t("login.back") }}</el-button>
+      </template>
       <template v-else-if="state === 'fallback'">
         <p role="status">{{ t(fallbackMessage) }}</p>
         <el-button @click="close">{{ t("login.back") }}</el-button>
@@ -136,7 +151,10 @@
             >
           </p>
         </template>
-        <p v-if="formError" role="alert">{{ t(formError) }}</p>
+        <p v-if="ownerMismatch" role="alert">
+          {{ t("login.miniBindOwnerMismatch") }}
+        </p>
+        <p v-else-if="formError" role="alert">{{ t(formError) }}</p>
         <p class="notice">
           {{
             t(
@@ -146,9 +164,18 @@
             )
           }}
         </p>
-        <el-button type="primary" native-type="submit">{{
-          t(registering ? "login.miniRegisterConfirm" : "login.miniBindConfirm")
-        }}</el-button>
+        <el-button
+          type="primary"
+          native-type="submit"
+          :disabled="ownerMismatch"
+          >{{
+            t(
+              registering
+                ? "login.miniRegisterConfirm"
+                : "login.miniBindConfirm"
+            )
+          }}</el-button
+        >
         <span class="expiry">{{
           t("login.loginCodeExpiresIn", { seconds })
         }}</span>
@@ -200,7 +227,13 @@ const resultMessages = {
 };
 type Result = keyof typeof resultMessages | "fallback";
 const state = ref<
-  "loading" | "pending" | "scanned" | "signingIn" | "unbound" | Result
+  | "loading"
+  | "pending"
+  | "scanned"
+  | "signingIn"
+  | "unbound"
+  | "limited"
+  | Result
 >("loading");
 const site = window.location.host;
 const image = ref("");
@@ -210,6 +243,14 @@ const registering = ref(false);
 const existingOnly = ref(false);
 const formError = ref("");
 const username = ref("");
+const rejectedUsername = ref("");
+const ownerMismatch = computed(
+  () =>
+    !registering.value &&
+    !!rejectedUsername.value &&
+    username.value.trim() === rejectedUsername.value
+);
+const retrySameScan = ref(false);
 const passwordField = ref<HTMLInputElement>();
 const repeatField = ref<HTMLInputElement>();
 const fallbackMessage = computed(() => {
@@ -272,6 +313,7 @@ async function start() {
   state.value = "loading";
   registering.value = false;
   existingOnly.value = false;
+  rejectedUsername.value = "";
   username.value = "";
   const started = Date.now();
   try {
@@ -338,6 +380,25 @@ function clearBindingFields() {
   if (passwordField.value) passwordField.value.value = "";
 }
 
+// While limited there is no form to submit or switch. Keep the original
+// scan deadline separate from the server's retry time, even after tab sleep.
+function waitForRetry(delay?: number) {
+  state.value = "limited";
+  seconds.value = delay ?? 0;
+  if (!delay) return stop();
+  const retryAt = Date.now() + delay * 1000;
+  retrySameScan.value = retryAt < deadline;
+  if (!retrySameScan.value) stop();
+  countdown = setInterval(() => {
+    seconds.value = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+    if (seconds.value) return;
+    clearInterval(countdown);
+    if (expired()) return;
+    state.value = "unbound";
+    countdown = setInterval(expired, 1000);
+  }, 1000);
+}
+
 function chooseRegistration(register: boolean) {
   if (
     closed ||
@@ -357,6 +418,7 @@ async function submitBinding() {
     !session ||
     closed ||
     state.value !== "unbound" ||
+    ownerMismatch.value ||
     (registering.value && existingOnly.value) ||
     !miniBindingEnabled() ||
     expired()
@@ -411,14 +473,21 @@ async function submitBinding() {
   } catch (err) {
     if (closed) return;
     if (!(err instanceof MiniBindingRejected)) return finish("uncertain");
-    if (active !== session || expired()) return;
+    if (active !== session) return;
+    if (err.status === 429) return waitForRetry(err.retryAfter);
+    if (expired()) return;
 
     // A rejected attempt leaves the original phone approval valid until its
     // original deadline. Never send another request without a new submit.
     state.value = "unbound";
     countdown = setInterval(expired, 1000);
-    if (err.status === 429) formError.value = "login.miniBindLimited";
-    else if (err.status === 401) formError.value = "login.invalidCredentials";
+    if (err.status === 401) formError.value = "login.invalidCredentials";
+    else if (err.ownerMismatch && !registering.value)
+      rejectedUsername.value = username.value;
+    else if (err.status === 409)
+      formError.value = registering.value
+        ? "login.miniRegisterConflict"
+        : "login.miniBindConflict";
     else
       formError.value = registering.value
         ? "login.miniRegisterRejected"

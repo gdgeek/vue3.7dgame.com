@@ -64,9 +64,46 @@ export function isMiniLoginTrialLink(path: string, miniLogin: unknown) {
 }
 
 export class MiniBindingRejected extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly ownerMismatch = false,
+    readonly retryAfter?: number
+  ) {
     super("Binding rejected");
   }
+}
+
+// Only retain the explicitly supported control fields. Never display or
+// store upstream messages, usernames or echoed request details.
+async function rejection(response: Response) {
+  const { status } = response;
+  if (status !== 409 && status !== 429) return new MiniBindingRejected(status);
+  const header = response.headers?.get("Retry-After");
+  const seconds = header && /^\d+$/.test(header) ? Number(header) : 0;
+  const validDelay = (value: unknown): value is number =>
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    Number.isSafeInteger(Date.now() + value * 1000);
+  if (status === 429 && validDelay(seconds)) {
+    return new MiniBindingRejected(status, false, seconds);
+  }
+  try {
+    const { error } = await response.json();
+    if (status === 409 && error?.code === "MINI_OWNER_MISMATCH") {
+      return new MiniBindingRejected(status, true);
+    }
+    if (
+      status === 429 &&
+      error?.code === "RATE_LIMIT_EXCEEDED" &&
+      validDelay(error.retry_after)
+    ) {
+      return new MiniBindingRejected(status, false, error.retry_after);
+    }
+  } catch {
+    // A proxy may return a non-JSON response.
+  }
+  return new MiniBindingRejected(status);
 }
 
 // Keep scan credentials out of URLs, error interceptors, and redirect requests.
@@ -101,7 +138,7 @@ async function post<T>(
         action === "bind-finish" &&
         [400, 401, 409, 429].includes(response.status)
       )
-        throw new MiniBindingRejected(response.status);
+        throw await rejection(response);
       throw new Error("Mini login failed");
     }
     if (action === "cancel") return undefined as T;

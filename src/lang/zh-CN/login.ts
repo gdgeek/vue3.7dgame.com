@@ -37,12 +37,19 @@ export default {
       "请确认刚才扫码的是你本人的微信。绑定后，可用此微信扫码登录这个账号。",
     miniBindConfirm: "绑定并登录",
     miniBindFailed: "未能绑定，请核对用户名和密码，或使用密码登录。",
-    miniBindLimited: "操作过于频繁，请稍后再试。",
+    miniBindOwnerMismatch:
+      "此账号与微信原来关联的开发站账号不符。请改用原账号的用户名和密码。",
+    miniBindConflict: "此微信与当前账号无法绑定。请先登录原账号核实绑定情况。",
+    miniBindWaitRescan: "尝试次数过多。请在 {seconds} 秒后重新扫码。",
+    miniBindWait: "尝试次数过多。请在 {seconds} 秒后重新提交，无需再次扫码。",
+    miniBindLimited: "暂时无法提交，服务未返回可重试时间。请稍后重新扫码。",
     miniRegister: "注册新账号",
     miniNewUsername: "新用户名",
     miniRegisterConsent:
       "请确认刚才扫码的是你本人的微信。注册后会绑定此微信并自动登录，今后可扫码登录。",
     miniRegisterConfirm: "注册、绑定并登录",
+    miniRegisterConflict:
+      "未能注册并绑定。请换一个用户名，或选择绑定已有账号。",
     miniRegisterRejected:
       "注册未完成。请检查用户名是否已被使用、密码是否符合要求，或切换到绑定已有账号。",
     miniUnavailable: "未能核实微信授权或账号归属。请使用账号密码登录。",

@@ -45,12 +45,23 @@ export default {
     miniBindConfirm: "連携してログイン",
     miniBindFailed:
       "連携できませんでした。ユーザー名とパスワードを確認するか、パスワードでログインしてください。",
-    miniBindLimited: "操作が多すぎます。しばらくしてから再度お試しください。",
+    miniBindOwnerMismatch:
+      "このWeChatに以前連携した開発サイトのアカウントと一致しません。元のユーザー名とパスワードを入力してください。",
+    miniBindConflict:
+      "このWeChatを選択したアカウントに連携できません。元のアカウントでログインし、連携状況をご確認ください。",
+    miniBindWaitRescan:
+      "試行回数が多すぎます。{seconds} 秒後に再度スキャンしてください。",
+    miniBindWait:
+      "試行回数が多すぎます。{seconds} 秒後に再送信してください。再スキャンは不要です。",
+    miniBindLimited:
+      "再試行できる時刻が通知されませんでした。しばらくしてから再度スキャンしてください。",
     miniRegister: "新規登録",
     miniNewUsername: "新しいユーザー名",
     miniRegisterConsent:
       "ご自身のWeChatでスキャンした場合のみ続行してください。登録時に連携して自動的にログインします。今後はこのWeChatでログインできます。",
     miniRegisterConfirm: "登録・連携してログイン",
+    miniRegisterConflict:
+      "登録と連携ができませんでした。別のユーザー名を使うか、既存のアカウントを連携してください。",
     miniRegisterRejected:
       "登録が完了しませんでした。ユーザー名の重複やパスワードの条件を確認するか、既存のアカウントを連携してください。",
     miniUnavailable:

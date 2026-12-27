@@ -38,12 +38,20 @@ export default {
       "請確認剛才掃碼的是你本人的微信。綁定後可用此微信掃碼登入這個帳號。",
     miniBindConfirm: "綁定並登入",
     miniBindFailed: "未能綁定，請核對使用者名稱和密碼，或使用密碼登入。",
-    miniBindLimited: "操作過於頻繁，請稍後再試。",
+    miniBindOwnerMismatch:
+      "此帳號與微信原先關聯的開發站帳號不符。請改用原帳號的使用者名稱和密碼。",
+    miniBindConflict:
+      "此微信與目前的帳號無法綁定。請先登入原帳號確認綁定狀態。",
+    miniBindWaitRescan: "嘗試次數過多。請在 {seconds} 秒後重新掃碼。",
+    miniBindWait: "嘗試次數過多。請在 {seconds} 秒後重新送出，無需再次掃碼。",
+    miniBindLimited: "暫時無法送出，服務未提供可重試時間。請稍後重新掃碼。",
     miniRegister: "註冊新帳號",
     miniNewUsername: "新使用者名稱",
     miniRegisterConsent:
       "請確認剛才掃碼的是你本人的微信。註冊後會綁定此微信並自動登入，日後可掃碼登入。",
     miniRegisterConfirm: "註冊、綁定並登入",
+    miniRegisterConflict:
+      "未能註冊並綁定。請更換使用者名稱，或選擇綁定已有帳號。",
     miniRegisterRejected:
       "註冊未完成。請檢查使用者名稱是否已被使用、密碼是否符合要求，或切換到綁定已有帳號。",
     miniUnavailable: "未能核實微信授權或帳號歸屬。請使用帳號密碼登入。",

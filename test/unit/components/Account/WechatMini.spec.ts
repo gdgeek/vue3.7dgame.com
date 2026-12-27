@@ -926,7 +926,11 @@ describe("One-scan linking on the development site", () => {
       fill().value = repeatPassword().value = newPassword;
       mocks.fetch.mockResolvedValueOnce({ ok: false, status, json: vi.fn() });
       await submit();
-      expect(el.textContent).toContain("login.miniRegisterRejected");
+      expect(el.textContent).toContain(
+        status === 409
+          ? "login.miniRegisterConflict"
+          : "login.miniRegisterRejected"
+      );
       expect(mocks.acceptToken).not.toHaveBeenCalled();
       await click(".bind-entry");
       expect(field('[type="password"]').value).toBe("");
@@ -978,8 +982,7 @@ describe("One-scan linking on the development site", () => {
   it.each([
     [400, "miniBindFailed"],
     [401, "invalidCredentials"],
-    [409, "miniBindFailed"],
-    [429, "miniBindLimited"],
+    [409, "miniBindConflict"],
   ] as const)(
     "allows deliberate retry after HTTP %i without sending secrets to any other endpoint",
     async (status, message) => {
@@ -989,7 +992,7 @@ describe("One-scan linking on the development site", () => {
       mocks.fetch.mockResolvedValueOnce({ ok: false, status, json });
       await submit();
       await vi.advanceTimersByTimeAsync(10000);
-      expect(json).not.toHaveBeenCalled();
+      expect(json).toHaveBeenCalledTimes(status === 409 ? 1 : 0);
       expect(el.textContent).toContain("login." + message);
       expect(pass.value).toBe("");
       expect(field('[type="password"]').value).toBe("");
@@ -1016,6 +1019,155 @@ describe("One-scan linking on the development site", () => {
       expect(mocks.acceptToken).toHaveBeenCalledTimes(1);
     }
   );
+
+  it("requires a different username after an official-account owner mismatch", async () => {
+    await scan({ status: "unbound", existingOnly: true });
+    fill();
+    mocks.fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        error: { code: "MINI_OWNER_MISMATCH", message: keys.browserKey },
+      }),
+    });
+    await submit();
+    expect(el.textContent).toContain("login.miniBindOwnerMismatch");
+    expect(el.textContent).not.toContain("login.invalidCredentials");
+    expect(el.innerHTML).not.toContain(keys.browserKey);
+    expect(button(".bind-form button[native-type=submit]").disabled).toBe(true);
+    fill();
+    await submit();
+    expect(mocks.fetch).toHaveBeenCalledTimes(4);
+    typeUsername("original-account");
+    await nextTick();
+    expect(el.textContent).not.toContain("login.miniBindOwnerMismatch");
+    expect(button(".bind-form button[native-type=submit]").disabled).toBe(
+      false
+    );
+    mocks.fetch.mockResolvedValueOnce(response(confirmed));
+    await submit();
+    expect(mocks.fetch).toHaveBeenCalledTimes(5);
+    expect(JSON.parse(mocks.fetch.mock.calls[4][1].body)).toMatchObject({
+      ...keys,
+      username: "original-account",
+    });
+    expect(mocks.acceptToken).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])(
+    "allows only a manual retry after a short cooldown (register %s)",
+    async (register) => {
+      await scan(undefined, 10);
+      if (register) await click(".register-entry");
+      const enterPassword = () => {
+        const pass = fill();
+        if (register) pass.value = repeatPassword().value = newPassword;
+      };
+      enterPassword();
+      const form = el.querySelector("form.bind-form")!;
+      mocks.fetch.mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        json: async () => ({
+          error: {
+            code: "RATE_LIMIT_EXCEEDED",
+            retry_after: 3,
+            message: password,
+          },
+        }),
+      });
+      await submit();
+      expect(el.textContent).toContain("login.miniBindWait 3");
+      expect(el.textContent).not.toContain("login.loginCodeExpiresIn");
+      expect(el.innerHTML).not.toContain(password);
+      expect(
+        el.querySelector(".bind-form, .register-entry, .bind-entry")
+      ).toBeNull();
+      form.dispatchEvent(new Event("submit"));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(el.textContent).toContain("login.miniBindWait 1");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(mocks.fetch).toHaveBeenCalledTimes(4);
+      expect(el.textContent).toContain("login.loginCodeExpiresIn 3");
+      expect(field('[type="password"]').value).toBe("");
+      expect(button(".register-entry").getAttribute("aria-pressed")).toBe(
+        String(register)
+      );
+      enterPassword();
+      mocks.fetch.mockResolvedValueOnce(response(confirmed));
+      await submit();
+      expect(mocks.fetch).toHaveBeenCalledTimes(5);
+      expect(mocks.acceptToken).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it("keeps the longer Retry-After countdown visible past QR expiry until a manual refresh", async () => {
+    await scan(undefined, 6);
+    fill();
+    const json = vi.fn();
+    mocks.fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      headers: new Headers({ "Retry-After": "7" }),
+      json,
+    });
+    await submit();
+    expect(json).not.toHaveBeenCalled();
+    expect(el.textContent).toContain("login.miniBindWaitRescan 7");
+    expect(mocks.fetch).toHaveBeenLastCalledWith(
+      "/api/v1/wechat/mini/cancel",
+      expect.objectContaining({ body: JSON.stringify(keys) })
+    );
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(el.textContent).toContain("login.miniBindWaitRescan 3");
+    expect(el.textContent).not.toContain("login.refreshLoginCode");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(el.textContent).toContain("login.refreshLoginCode");
+    expect(mocks.fetch).toHaveBeenCalledTimes(5);
+    mocks.fetch.mockResolvedValueOnce(response(loginQr));
+    await click(".mini-login button");
+    expect(mocks.fetch).toHaveBeenCalledTimes(6);
+    expect(el.textContent).toContain("login.loginCodeExpiresIn 180");
+  });
+
+  it("does not invent a retry time or leak untrusted rate limit details", async () => {
+    await scan();
+    fill();
+    mocks.fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      headers: new Headers({ "Retry-After": "2.5" }),
+      json: async () => ({
+        error: {
+          code: "RATE_LIMIT_EXCEEDED",
+          retry_after: -2,
+          message: password,
+        },
+      }),
+    });
+    await submit();
+    expect(el.textContent).toContain("login.miniBindLimited");
+    expect(el.innerHTML).not.toContain(password);
+    expect(el.querySelector(".bind-form")).toBeNull();
+    await vi.advanceTimersByTimeAsync(190000);
+    expect(mocks.fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it("does not reopen the binding form after closing a cooldown", async () => {
+    await scan();
+    fill();
+    mocks.fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      headers: new Headers({ "Retry-After": "2" }),
+    });
+    await submit();
+    await click(".close");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(el.querySelector(".mini-login")).toBeNull();
+    expect(mocks.fetch).toHaveBeenCalledTimes(5);
+    expect(mocks.acceptToken).not.toHaveBeenCalled();
+  });
 
   it("never retries a confirmed link when the subsequent navigation fails", async () => {
     await scan();

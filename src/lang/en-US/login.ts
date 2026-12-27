@@ -43,12 +43,22 @@ export default {
     miniBindConfirm: "Link and sign in",
     miniBindFailed:
       "Could not link the account. Check your username and password, or sign in with your password.",
-    miniBindLimited: "Too many attempts. Try again later.",
+    miniBindOwnerMismatch:
+      "This account does not match the development site account originally linked to your WeChat. Enter the original username and password.",
+    miniBindConflict:
+      "This WeChat account cannot be linked to the selected account. Sign in to your original account to check its links.",
+    miniBindWaitRescan: "Too many attempts. Scan again in {seconds} seconds.",
+    miniBindWait:
+      "Too many attempts. Submit again in {seconds} seconds using this scan.",
+    miniBindLimited:
+      "The service did not say when you can retry. Please scan again later.",
     miniRegister: "Create account",
     miniNewUsername: "New username",
     miniRegisterConsent:
       "Only continue if you scanned with your own WeChat account. Registration links it and signs you in. You can then sign in with WeChat.",
     miniRegisterConfirm: "Register, link and sign in",
+    miniRegisterConflict:
+      "Could not register and link. Choose another username or link an existing account.",
     miniRegisterRejected:
       "Registration failed. Check username availability and password requirements, or link an existing account.",
     miniUnavailable:
