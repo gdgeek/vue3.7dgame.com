@@ -2,7 +2,7 @@
   <el-dialog
     :model-value="true"
     :title="t('login.miniLogin')"
-    :width="state === 'unbound' ? 'min(400px, 92vw)' : 'min(360px, 92vw)'"
+    :width="showForm ? 'min(400px, 92vw)' : 'min(360px, 92vw)'"
     align-center
     append-to-body
     :show-close="state !== 'signingIn'"
@@ -22,7 +22,15 @@
         />
         <p role="status">
           {{
-            t(state === "scanned" ? "login.miniScanned" : "login.miniScanTip")
+            t(
+              accountScan
+                ? state === "scanned"
+                  ? "login.miniLegacyScanned"
+                  : "login.miniLegacyConfirm"
+                : state === "scanned"
+                  ? "login.miniScanned"
+                  : "login.miniScanTip"
+            )
           }}
         </p>
         <p>{{ t("login.miniVerify") }}</p>
@@ -31,7 +39,10 @@
         <span class="expiry">{{
           t("login.loginCodeExpiresIn", { seconds })
         }}</span>
-        <el-button v-if="state === 'scanned'" @click="refresh">{{
+        <el-button v-if="accountScan" @click="offerChoices()">{{
+          t("login.back")
+        }}</el-button>
+        <el-button v-else-if="state === 'scanned'" @click="refresh">{{
           t("login.refreshLoginCode")
         }}</el-button>
       </template>
@@ -45,14 +56,46 @@
         <p role="status">{{ t(fallbackMessage) }}</p>
         <el-button @click="close">{{ t("login.back") }}</el-button>
       </template>
+      <template
+        v-else-if="
+          state === 'cancelled' ||
+          state === 'expired' ||
+          state === 'failed' ||
+          state === 'uncertain'
+        "
+      >
+        <p role="status">{{ t(resultMessages[state]) }}</p>
+        <el-button v-if="state === 'uncertain'" type="primary" @click="close">{{
+          t("login.miniPasswordLogin")
+        }}</el-button>
+        <el-button
+          v-else-if="accountScan"
+          type="primary"
+          @click="offerChoices()"
+          >{{ t("login.miniLegacyRetry") }}</el-button
+        >
+        <el-button v-else type="primary" @click="refresh">{{
+          t("login.refreshLoginCode")
+        }}</el-button>
+      </template>
       <form
-        v-else-if="state === 'unbound'"
+        v-if="showForm || (accountScan && waiting)"
+        v-show="showForm"
         class="bind-form"
         method="post"
         @submit.prevent="submitBinding"
       >
-        <p role="status">{{ t("login.miniBindFallback") }}</p>
+        <p v-if="state !== 'binding'" role="status">
+          {{
+            t(
+              state === "choose"
+                ? "login.miniChooseAccount"
+                : "login.miniBindFallback"
+            )
+          }}
+        </p>
         <div
+          v-if="state !== 'binding'"
           class="bind-options"
           role="group"
           :aria-label="t('login.miniLogin')"
@@ -78,6 +121,7 @@
           {{ t(registering ? "login.miniNewUsername" : "login.username") }}
           <input
             v-model="username"
+            :readonly="accountScan"
             autocomplete="username"
             required
             @input="formError = ''"
@@ -127,8 +171,22 @@
             >
           </p>
         </template>
+        <label v-if="state === 'binding'">
+          {{ t("login.miniBindCode") }}
+          <input
+            ref="codeField"
+            autocomplete="one-time-code"
+            inputmode="numeric"
+            maxlength="6"
+            pattern="[0-9]{6}"
+            required
+          />
+        </label>
         <p v-if="formError" role="alert">{{ t(formError) }}</p>
-        <p class="notice">
+        <p v-if="state === 'choose'" class="notice">
+          {{ t("login.miniLegacyNotice") }}
+        </p>
+        <p v-else class="notice">
           {{
             t(
               registering
@@ -138,21 +196,24 @@
           }}
         </p>
         <el-button type="primary" native-type="submit">{{
-          t(registering ? "login.miniRegisterConfirm" : "login.miniBindConfirm")
+          t(
+            state === "choose"
+              ? "login.miniContinue"
+              : registering
+                ? "login.miniRegisterConfirm"
+                : "login.miniBindConfirm"
+          )
         }}</el-button>
-        <span class="expiry">{{
+        <el-button
+          v-if="state === 'binding'"
+          native-type="button"
+          @click="offerChoices()"
+          >{{ t("login.back") }}</el-button
+        >
+        <span v-if="state !== 'choose'" class="expiry">{{
           t("login.loginCodeExpiresIn", { seconds })
         }}</span>
       </form>
-      <template v-else>
-        <p role="status">{{ t(resultMessages[state]) }}</p>
-        <el-button v-if="state === 'uncertain'" type="primary" @click="close">{{
-          t("login.miniPasswordLogin")
-        }}</el-button>
-        <el-button v-else type="primary" @click="refresh">{{
-          t("login.refreshLoginCode")
-        }}</el-button>
-      </template>
     </div>
   </el-dialog>
 </template>
@@ -164,6 +225,8 @@ import { useRoute, useRouter } from "vue-router";
 import {
   cancelMiniLogin,
   finishMiniBinding,
+  finishLegacyMiniBinding,
+  startLegacyMiniBinding,
   miniBindingEnabled,
   MiniBindingRejected,
   pollMiniLogin,
@@ -191,8 +254,23 @@ const resultMessages = {
 };
 type Result = keyof typeof resultMessages | "fallback";
 const state = ref<
-  "loading" | "pending" | "scanned" | "signingIn" | "unbound" | Result
+  | "loading"
+  | "pending"
+  | "scanned"
+  | "signingIn"
+  | "unbound"
+  | "choose"
+  | "binding"
+  | Result
 >("loading");
+const accountScan = ref(false);
+const waiting = computed(() =>
+  ["loading", "pending", "scanned"].includes(state.value)
+);
+const showForm = computed(() =>
+  ["choose", "binding", "unbound"].includes(state.value)
+);
+const codeField = ref<HTMLInputElement>();
 const site = window.location.host;
 const image = ref("");
 const checkNumber = ref("");
@@ -203,7 +281,6 @@ const username = ref("");
 const passwordField = ref<HTMLInputElement>();
 const repeatField = ref<HTMLInputElement>();
 const fallbackMessage = computed(() => {
-  if (miniBindingEnabled()) return "login.miniTrialFallback";
   return props.officialEnabled
     ? "login.miniFallback"
     : "login.miniFallbackAccount";
@@ -232,7 +309,17 @@ function close() {
   emit("close");
 }
 
+// The login request was consumed. Offer both actions but never reuse a
+// login-only or disputed identity as proof of consent for either action.
+function offerChoices(cancel = true) {
+  stop(cancel);
+  accountScan.value = false;
+  state.value = "choose";
+}
+
 function finish(result: Result, cancel = true) {
+  if (result === "fallback" && miniBindingEnabled())
+    return offerChoices(cancel);
   stop(cancel);
   state.value = result;
 }
@@ -252,13 +339,18 @@ function refresh() {
   void start();
 }
 
-async function start() {
+async function start(forAccount = false) {
+  accountScan.value = forAccount;
   state.value = "loading";
-  registering.value = false;
-  username.value = "";
+  if (!forAccount) {
+    registering.value = false;
+    username.value = "";
+  }
   const started = Date.now();
   try {
-    const code = await startMiniLogin();
+    const code = forAccount
+      ? await startLegacyMiniBinding(username.value, registering.value)
+      : await startMiniLogin();
     if (closed) {
       void cancelMiniLogin(code);
       return;
@@ -272,7 +364,10 @@ async function start() {
     countdown = setInterval(expired, 1000);
     schedulePoll(active);
   } catch {
-    if (!closed) finish("failed");
+    if (closed) return;
+    if (!forAccount) return finish("failed");
+    offerChoices(false);
+    formError.value = "login.miniBindFailed";
   }
 }
 
@@ -293,11 +388,15 @@ async function poll(session: MiniSession) {
       state.value = "scanned";
       return schedulePoll(session);
     }
-    if (result.status === "unbound") {
-      if (!miniBindingEnabled()) return finish("failed");
+    if (result.status === "unbound" || result.status === "binding") {
+      if (
+        !miniBindingEnabled() ||
+        accountScan.value !== (result.status === "binding")
+      )
+        return finish("failed");
       image.value = "";
       checkNumber.value = "";
-      state.value = "unbound";
+      state.value = result.status;
       return;
     }
     if (
@@ -307,7 +406,8 @@ async function poll(session: MiniSession) {
     ) {
       return finish(result.status, false);
     }
-    if (result.status !== "confirmed") return finish("failed");
+    if (accountScan.value || result.status !== "confirmed")
+      return finish("failed");
     await signIn(result.token);
   } catch {
     if (!closed) finish("failed");
@@ -316,6 +416,7 @@ async function poll(session: MiniSession) {
 
 function clearBindingFields() {
   formError.value = "";
+  if (codeField.value) codeField.value.value = "";
   if (repeatField.value) repeatField.value.value = "";
   if (passwordField.value) passwordField.value.value = "";
 }
@@ -323,9 +424,9 @@ function clearBindingFields() {
 function chooseRegistration(register: boolean) {
   if (
     closed ||
-    state.value !== "unbound" ||
+    (state.value !== "unbound" && state.value !== "choose") ||
     registering.value === register ||
-    expired()
+    (state.value === "unbound" && expired())
   )
     return;
   clearBindingFields();
@@ -334,14 +435,8 @@ function chooseRegistration(register: boolean) {
 
 async function submitBinding() {
   const session = active;
-  if (
-    !session ||
-    closed ||
-    state.value !== "unbound" ||
-    !miniBindingEnabled() ||
-    expired()
-  )
-    return;
+  if (closed || !showForm.value || !miniBindingEnabled()) return;
+  if (state.value !== "choose" && (!session || expired())) return;
   username.value = username.value.trim();
   if (!/^[^\p{Cc}]{1,255}$/u.test(username.value)) {
     formError.value = "login.miniBindInvalidUser";
@@ -366,17 +461,31 @@ async function submitBinding() {
     if (formError.value) return;
   }
 
-  // Only the explicit submit uses the password. Keep it out of reactive state
-  // and clear the input immediately, including on a rejected or delayed request.
+  // A separate approval is needed only when the phone did not hand off
+  // a usable scan. Keep the original inputs mounted without copying secrets.
+  if (state.value === "choose") return start(true);
+  if (!session) return;
+  const code = codeField.value?.value ?? "";
+  if (accountScan.value && (!code || !/^\d{6}$/.test(code))) return;
+
+  // Clear the inputs immediately after submitting, even for a delayed request.
   clearInterval(countdown);
   state.value = "signingIn";
   try {
-    const pending = finishMiniBinding(
-      session,
-      username.value,
-      passwordField.value.value,
-      registering.value
-    );
+    const pending = accountScan.value
+      ? finishLegacyMiniBinding(
+          session,
+          username.value,
+          passwordField.value.value,
+          code,
+          registering.value
+        )
+      : finishMiniBinding(
+          session,
+          username.value,
+          passwordField.value.value,
+          registering.value
+        );
     clearBindingFields();
     const result = await pending;
     if (active !== session || closed) return;
@@ -393,10 +502,13 @@ async function submitBinding() {
     if (!(err instanceof MiniBindingRejected)) return finish("uncertain");
     if (active !== session || expired()) return;
 
-    // A rejected attempt leaves the original phone approval valid until its
-    // original deadline. Never send another request without a new submit.
-    state.value = "unbound";
-    countdown = setInterval(expired, 1000);
+    // Only a one-scan grant can be corrected in place. Account-specific
+    // approvals are consumed on the first submission, including rejections.
+    if (accountScan.value) offerChoices(false);
+    else {
+      state.value = "unbound";
+      countdown = setInterval(expired, 1000);
+    }
     if (err.status === 429) formError.value = "login.miniBindLimited";
     else if (err.status === 401) formError.value = "login.invalidCredentials";
     else

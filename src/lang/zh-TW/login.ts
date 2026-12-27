@@ -44,8 +44,14 @@ export default {
     miniRegisterConfirm: "註冊並綁定",
     miniRegisterRejected:
       "註冊未完成。請檢查使用者名稱是否已被使用、密碼是否符合要求，或切換到綁定已有帳號。",
-    miniTrialFallback:
-      "暫時無法比對帳號。請確認小程式體驗版為最新版本，或返回使用密碼登入。",
+    miniChooseAccount: "請選擇註冊新帳號或綁定已有帳號。",
+    miniContinue: "下一步",
+    miniLegacyConfirm:
+      "請用本人的微信掃描下方二維碼，核對帳號和確認碼後，在手機上同意綁定。",
+    miniLegacyScanned: "已掃碼，請在手機上核對帳號和確認碼，再同意綁定。",
+    miniBindCode: "手機顯示的六位數綁定碼",
+    miniLegacyRetry: "重新驗證微信",
+    miniLegacyNotice: "下一步將使用微信確認綁定。",
     miniBindInvalidUser: "請輸入有效的使用者名稱，最多 255 個字元。",
     miniBindUncertain:
       "暫時無法確認是否成功。請先使用剛才的使用者名稱和密碼登入，避免重複操作。",

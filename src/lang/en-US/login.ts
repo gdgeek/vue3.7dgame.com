@@ -49,8 +49,15 @@ export default {
     miniRegisterConfirm: "Register and link",
     miniRegisterRejected:
       "Registration failed. Check username availability and password requirements, or link an existing account.",
-    miniTrialFallback:
-      "Could not match your account. Check that you have the latest trial version of the Mini Program or sign in with your password.",
+    miniChooseAccount: "Create a new account or link an existing one.",
+    miniContinue: "Next",
+    miniLegacyConfirm:
+      "Scan the QR code below with your own WeChat account. Check the account and confirmation code, then approve the link on your phone.",
+    miniLegacyScanned:
+      "Code scanned. Check the account and confirmation code on your phone, then approve the link.",
+    miniBindCode: "Six-digit linking code on your phone",
+    miniLegacyRetry: "Verify WeChat again",
+    miniLegacyNotice: "Next, confirm the link in WeChat.",
     miniBindInvalidUser: "Enter a valid username of up to 255 characters.",
     miniBindUncertain:
       "We couldn’t verify the result. Try signing in with the username and password you just entered before trying again.",

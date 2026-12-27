@@ -19,7 +19,7 @@ export type MiniToken = Pick<
 >;
 
 type MiniPoll =
-  | { status: "unbound" }
+  | { status: "unbound" | "binding" }
   | { status: "pending" | "scanned" | "cancelled" | "expired" | "fallback" }
   | {
       status: "confirmed";
@@ -71,10 +71,10 @@ export class MiniBindingRejected extends Error {
 
 // Keep scan credentials out of URLs, error interceptors, and redirect requests.
 async function post<T>(
-  action: "start" | "poll" | "cancel" | "bind-finish",
+  action: "start" | "poll" | "cancel" | "bind-start" | "bind-finish",
   body: object = {}
 ): Promise<T> {
-  if (action === "bind-finish" ? !miniBindingEnabled() : !miniLoginEnabled())
+  if (action.startsWith("bind-") ? !miniBindingEnabled() : !miniLoginEnabled())
     throw new Error("Mini login disabled");
   const base =
     import.meta.env.DEV && env.api === "http://localhost:8081"
@@ -139,6 +139,20 @@ export async function startMiniLogin() {
   );
 }
 
+// A login-only approval cannot be used to link. Ask for a fresh, account-specific
+// approval using the separate protocol already supported by trial phones.
+export async function startLegacyMiniBinding(
+  username: string,
+  register: boolean
+) {
+  return validateCode(
+    await post<MiniCode>("bind-start", {
+      username,
+      ...(register && { register: true }),
+    })
+  );
+}
+
 // Project each body explicitly. Cancellation can receive an entire late QR response.
 const keys = ({ scene, browserKey }: MiniSession) => ({ scene, browserKey });
 
@@ -160,6 +174,23 @@ export async function finishMiniBinding(
     password,
     approved: true,
     linkOnMiss: true,
+    ...(register && { register: true }),
+  });
+}
+
+export async function finishLegacyMiniBinding(
+  session: MiniSession,
+  username: string,
+  password: string,
+  bindingCode: string,
+  register: boolean
+) {
+  return post<MiniPoll>("bind-finish", {
+    ...keys(session),
+    username,
+    password,
+    bindingCode,
+    approved: true,
     ...(register && { register: true }),
   });
 }
