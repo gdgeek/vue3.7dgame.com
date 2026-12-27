@@ -29,6 +29,37 @@ export default {
     miniFallback:
       "暫時無法比對原帳號，請返回並使用公眾號掃碼或原帳號密碼登入。",
     miniFallbackAccount: "暫時無法比對原帳號，請返回並使用原帳號密碼登入。",
+    miniBind: "綁定微信並登入",
+    miniBindFallback:
+      "找不到對應的網站帳號。你可以綁定微信、返回密碼登入，或首次使用開發站時註冊新帳號。",
+    miniPasswordLogin: "返回密碼登入",
+    miniBindIntro:
+      "輸入你在開發站的原使用者名稱。下一步請用本人的微信掃描新的綁定 QR 碼。",
+    miniBindInvalidUser: "請輸入有效的使用者名稱，最多 255 個字元。",
+    miniBindStart: "產生綁定 QR 碼",
+    miniBindScan: "請使用本人的微信掃碼，切勿轉傳 QR 碼。",
+    miniBindScanned: "請在手機上核對帳號並確認要綁定。",
+    miniBindTip: "請輸入手機確認後顯示的六位數綁定碼。請勿將綁定碼傳給任何人。",
+    miniBindPassword: "原帳號密碼",
+    miniBindCode: "手機上的六位數綁定碼",
+    miniBindConsent:
+      "這是我本人的微信。我同意綁定，以後可用此微信掃碼登入這個開發站帳號。",
+    miniBindConfirm: "確認綁定並登入",
+    miniBindFailed:
+      "未完成綁定。請核對使用者名稱、原密碼與手機綁定碼，或返回密碼登入。",
+    miniBindRetry: "重新綁定",
+    miniBindUncertain:
+      "暫時無法確認是否成功。請先使用剛才的使用者名稱和密碼登入，避免重複操作。",
+    miniRegister: "註冊新帳號",
+    miniRegisterIntro:
+      "設定開發站的新使用者名稱，再用本人的微信掃描綁定 QR 碼。已有帳號請返回登入。",
+    miniRegisterScanned: "請在手機上核對新使用者名稱，並確認註冊與綁定。",
+    miniRegisterConsent:
+      "我要註冊新帳號並綁定此微信，以後可用本人的微信掃碼登入此開發站帳號。",
+    miniRegisterConfirm: "註冊並登入",
+    miniRegisterRetry: "重新註冊",
+    miniRegisterRejected:
+      "註冊未完成。請檢查使用者名稱是否已被使用、密碼是否符合要求及綁定碼是否正確。已有帳號請返回登入。",
     loginCode: "登錄碼",
     scanTip: "請使用平板掃描二維碼登錄",
     loginCodeUsed: "登錄碼已使用，請刷新二維碼",

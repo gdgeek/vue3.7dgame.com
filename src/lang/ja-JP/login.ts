@@ -34,6 +34,41 @@ export default {
       "アカウントを特定できませんでした。前の画面に戻り、WeChat公式アカウントまたは既存のユーザー名とパスワードでログインしてください。",
     miniFallbackAccount:
       "アカウントを特定できませんでした。前の画面に戻り、既存のユーザー名とパスワードでログインしてください。",
+    miniBind: "WeChatを連携してログイン",
+    miniBindFallback:
+      "アカウントが一致しませんでした。WeChatを連携するか、パスワードでログインしてください。初めての方は新規登録できます。",
+    miniPasswordLogin: "パスワードログインに戻る",
+    miniBindIntro:
+      "開発サイトの既存のユーザー名を入力し、次に表示されるQRコードをご自身のWeChatで読み取ってください。",
+    miniBindInvalidUser: "有効なユーザー名を255文字以内で入力してください。",
+    miniBindStart: "連携用QRコードを表示",
+    miniBindScan:
+      "ご自身のWeChatでスキャンしてください。QRコードを他の人と共有しないでください。",
+    miniBindScanned:
+      "スマートフォンでアカウントを確認し、連携を承認してください。",
+    miniBindTip:
+      "スマートフォンで承認した後に表示される6桁の連携コードを入力してください。コードは誰にも教えないでください。",
+    miniBindPassword: "現在のアカウントのパスワード",
+    miniBindCode: "スマートフォンに表示された6桁の連携コード",
+    miniBindConsent:
+      "これは私のWeChatです。連携し、今後この開発サイトのアカウントにWeChatでログインできるようにすることに同意します。",
+    miniBindConfirm: "連携を確定してログイン",
+    miniBindFailed:
+      "連携できませんでした。ユーザー名、パスワードと連携コードを確認するか、パスワードでログインしてください。",
+    miniBindRetry: "連携をやり直す",
+    miniBindUncertain:
+      "結果を確認できませんでした。再試行の前に、入力したユーザー名とパスワードでログインしてみてください。",
+    miniRegister: "新規アカウント登録",
+    miniRegisterIntro:
+      "開発サイト用の新しいユーザー名を決め、ご自身のWeChatで連携用QRコードを読み取ってください。既存の方はログインに戻ってください。",
+    miniRegisterScanned:
+      "スマートフォンで新しいユーザー名を確認し、登録と連携を承認してください。",
+    miniRegisterConsent:
+      "新規アカウントを登録して自分のWeChatと連携し、今後この開発サイトにWeChatでログインできるようにします。",
+    miniRegisterConfirm: "登録してログイン",
+    miniRegisterRetry: "登録をやり直す",
+    miniRegisterRejected:
+      "登録が完了しませんでした。ユーザー名の重複、パスワードの条件と連携コードを確認してください。既存のアカウントでログインする場合は前の画面に戻ってください。",
     loginCode: "ログインコード",
     scanTip: "タブレットでQRコードをスキャンしてログインしてください",
     loginCodeUsed:

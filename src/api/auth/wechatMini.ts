@@ -13,11 +13,17 @@ interface MiniCode extends MiniSession {
   expiresIn: number;
 }
 
+export type MiniToken = Pick<
+  TokenInfo,
+  "accessToken" | "refreshToken" | "expires"
+>;
+
 type MiniPoll =
+  | { status: "binding" }
   | { status: "pending" | "scanned" | "cancelled" | "expired" | "fallback" }
   | {
       status: "confirmed";
-      token: Pick<TokenInfo, "accessToken" | "refreshToken" | "expires">;
+      token: MiniToken;
     };
 
 const trialOrigin = "https://d.dev.xrugc.com";
@@ -42,6 +48,10 @@ export function miniLoginEnabled() {
   );
 }
 
+export function miniBindingEnabled() {
+  return window.location.origin === trialOrigin && miniLoginEnabled();
+}
+
 // The separate marketing homepage has its own sign-in UI. Only this explicit
 // development link stays in the app, with no change to normal homepage visits.
 export function isMiniLoginTrialLink(path: string, miniLogin: unknown) {
@@ -53,12 +63,15 @@ export function isMiniLoginTrialLink(path: string, miniLogin: unknown) {
   );
 }
 
+export class MiniBindingRejected extends Error {}
+
 // Keep scan credentials out of URLs, error interceptors, and redirect requests.
 async function post<T>(
-  action: "start" | "poll" | "cancel",
-  session?: MiniSession
+  action: "start" | "poll" | "cancel" | "bind-start" | "bind-finish",
+  body: object = {}
 ): Promise<T> {
-  if (!miniLoginEnabled()) throw new Error("Mini login disabled");
+  if (action.startsWith("bind-") ? !miniBindingEnabled() : !miniLoginEnabled())
+    throw new Error("Mini login disabled");
   const base =
     import.meta.env.DEV && env.api === "http://localhost:8081"
       ? "/api"
@@ -77,11 +90,16 @@ async function post<T>(
       signal: controller.signal,
       keepalive: action === "cancel",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        session ? { scene: session.scene, browserKey: session.browserKey } : {}
-      ),
+      body: JSON.stringify(body),
     });
-    if (!response.ok) throw new Error("Mini login failed");
+    if (!response.ok) {
+      if (
+        action.startsWith("bind-") &&
+        [400, 401, 409].includes(response.status)
+      )
+        throw new MiniBindingRejected("Binding rejected");
+      throw new Error("Mini login failed");
+    }
     if (action === "cancel") return undefined as T;
     return await response.json();
   } finally {
@@ -89,8 +107,7 @@ async function post<T>(
   }
 }
 
-export async function startMiniLogin() {
-  const code = await post<MiniCode>("start");
+function validateCode(code: MiniCode) {
   if (
     typeof code?.scene !== "string" ||
     !scenePattern(window.location.origin)?.test(code.scene) ||
@@ -109,8 +126,42 @@ export async function startMiniLogin() {
   return code;
 }
 
+export async function startMiniLogin() {
+  return validateCode(await post<MiniCode>("start"));
+}
+
+export async function startMiniBinding(username: string, register = false) {
+  return validateCode(
+    await post<MiniCode>("bind-start", {
+      username,
+      ...(register && { register: true }),
+    })
+  );
+}
+
+// Project each body explicitly. Cancellation can receive an entire late QR response.
+const keys = ({ scene, browserKey }: MiniSession) => ({ scene, browserKey });
+
 export const pollMiniLogin = (session: MiniSession) =>
-  post<MiniPoll>("poll", session);
+  post<MiniPoll>("poll", keys(session));
 
 export const cancelMiniLogin = (session: MiniSession) =>
-  post<void>("cancel", session).catch(() => undefined);
+  post<void>("cancel", keys(session)).catch(() => undefined);
+
+export async function finishMiniBinding(
+  session: MiniSession,
+  username: string,
+  password: string,
+  bindingCode: string,
+  approved: true,
+  register = false
+) {
+  return post<MiniPoll>("bind-finish", {
+    ...keys(session),
+    username,
+    password,
+    bindingCode,
+    approved,
+    ...(register && { register: true }),
+  });
+}

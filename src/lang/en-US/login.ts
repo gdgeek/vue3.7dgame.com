@@ -32,6 +32,40 @@ export default {
       "We couldn’t match your account. Go back and sign in with the WeChat official account or your existing username and password.",
     miniFallbackAccount:
       "We couldn’t match your account. Go back and sign in with your existing username and password.",
+    miniBind: "Link WeChat and sign in",
+    miniBindFallback:
+      "No matching account found. Link your account, sign in with a password, or register if you’re new to this development site.",
+    miniPasswordLogin: "Back to password sign-in",
+    miniBindIntro:
+      "Enter your existing development site username. You will scan a new QR code with your own WeChat account.",
+    miniBindInvalidUser: "Enter a valid username of up to 255 characters.",
+    miniBindStart: "Get linking QR code",
+    miniBindScan:
+      "Scan with your own WeChat account. Do not share this QR code.",
+    miniBindScanned: "Check the account and approve linking on your phone.",
+    miniBindTip:
+      "Enter the six-digit code shown after you approve on your phone. Never share it with anyone.",
+    miniBindPassword: "Current account password",
+    miniBindCode: "Six-digit linking code on your phone",
+    miniBindConsent:
+      "This is my WeChat account. I agree to link it so I can use WeChat to sign in to this development account in the future.",
+    miniBindConfirm: "Confirm link and sign in",
+    miniBindFailed:
+      "Linking did not complete. Check your username, password and linking code, or go back to password sign-in.",
+    miniBindRetry: "Restart linking",
+    miniBindUncertain:
+      "We couldn’t verify the result. Try signing in with the username and password you just entered before trying again.",
+    miniRegister: "Register a new account",
+    miniRegisterIntro:
+      "Choose a new username for this development site. Then scan the linking QR code with your own WeChat account. If you have an account, go back to sign in.",
+    miniRegisterScanned:
+      "Check your new username on your phone and approve registration and linking.",
+    miniRegisterConsent:
+      "Create a new account and link it to my WeChat so I can use WeChat to sign in to this development site.",
+    miniRegisterConfirm: "Register and sign in",
+    miniRegisterRetry: "Restart registration",
+    miniRegisterRejected:
+      "Registration did not complete. Check username availability, password requirements and the linking code. If you already have an account, go back to sign in.",
     loginCode: "Login Code",
     scanTip: "Please scan the QR code with your tablet to log in",
     loginCodeUsed: "This login code has been used. Please refresh the QR code.",
