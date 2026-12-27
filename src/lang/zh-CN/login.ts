@@ -28,37 +28,27 @@ export default {
     miniFallback:
       "暂时无法匹配原账号，请返回并使用公众号扫码或原账号密码登录。",
     miniFallbackAccount: "暂时无法匹配原账号，请返回并使用原账号密码登录。",
-    miniBind: "绑定微信并登录",
-    miniBindFallback:
-      "未匹配到网站账号。已有账号可以绑定微信，也可以返回密码登录。首次使用开发站可注册新账号。",
-    miniPasswordLogin: "返回密码登录",
-    miniBindIntro:
-      "输入你在开发站的原用户名。下一步请用本人的微信扫描新的绑定二维码。",
-    miniBindInvalidUser: "请输入有效的用户名，最多 255 个字符。",
-    miniBindStart: "生成绑定二维码",
-    miniBindScan: "请用本人微信扫码，切勿转发二维码。",
-    miniBindScanned: "请在手机上核对账号，确认要绑定的是本人的微信。",
-    miniBindTip: "请输入手机确认后显示的六位绑定码。请勿将绑定码发给任何人。",
+    miniBindFallback: "此微信尚未绑定开发站账号。",
+    miniBind: "绑定已有账号",
     miniBindPassword: "原账号密码",
-    miniBindCode: "手机上的六位绑定码",
     miniBindConsent:
-      "这是我本人的微信。我同意绑定，以后可用此微信扫码登录这个开发站账号。",
-    miniBindConfirm: "确认绑定并登录",
-    miniBindFailed:
-      "未完成绑定。请核对用户名、原密码和手机绑定码，或返回密码登录。",
-    miniBindRetry: "重新绑定",
+      "请确认刚才扫码的是你本人的微信。绑定后，可用此微信扫码登录这个账号。",
+    miniBindConfirm: "绑定并登录",
+    miniBindFailed: "未能绑定，请核对用户名和密码，或使用密码登录。",
+    miniBindLimited: "操作过于频繁，请稍后再试。",
+    miniRegister: "注册新账号",
+    miniNewUsername: "新用户名",
+    miniRegisterConsent:
+      "请确认刚才扫码的是你本人的微信。注册后会绑定此微信并自动登录，今后可扫码登录。",
+    miniRegisterConfirm: "注册并绑定",
+    miniRegisterRejected:
+      "注册未完成。请检查用户名是否已被使用、密码是否符合要求，或切换到绑定已有账号。",
+    miniTrialFallback:
+      "暂时无法匹配账号。请检查小程序体验版是否为最新版本，或返回使用密码登录。",
+    miniBindInvalidUser: "请输入有效的用户名，最多 255 个字符。",
     miniBindUncertain:
       "暂时无法确认是否成功。请先用刚才的用户名和密码登录，避免重复操作。",
-    miniRegister: "注册新账号",
-    miniRegisterIntro:
-      "设置开发站的新用户名，再用本人微信扫描绑定二维码。已有账号请返回登录。",
-    miniRegisterScanned: "请在手机上核对新用户名，并确认注册和绑定。",
-    miniRegisterConsent:
-      "我要注册新账号并绑定此微信。以后可用本人的微信扫码登录该开发站账号。",
-    miniRegisterConfirm: "注册并登录",
-    miniRegisterRetry: "重新注册",
-    miniRegisterRejected:
-      "注册未完成。请检查用户名是否已被使用、密码是否符合要求和绑定码是否正确。已有账号请返回登录。",
+    miniPasswordLogin: "返回密码登录",
     loginCode: "登录码",
     scanTip: "请使用平板扫描二维码登录",
     loginCodeUsed: "登录码已使用，请刷新二维码",

@@ -19,7 +19,7 @@ export type MiniToken = Pick<
 >;
 
 type MiniPoll =
-  | { status: "binding" }
+  | { status: "unbound" }
   | { status: "pending" | "scanned" | "cancelled" | "expired" | "fallback" }
   | {
       status: "confirmed";
@@ -63,14 +63,18 @@ export function isMiniLoginTrialLink(path: string, miniLogin: unknown) {
   );
 }
 
-export class MiniBindingRejected extends Error {}
+export class MiniBindingRejected extends Error {
+  constructor(readonly status: number) {
+    super("Binding rejected");
+  }
+}
 
 // Keep scan credentials out of URLs, error interceptors, and redirect requests.
 async function post<T>(
-  action: "start" | "poll" | "cancel" | "bind-start" | "bind-finish",
+  action: "start" | "poll" | "cancel" | "bind-finish",
   body: object = {}
 ): Promise<T> {
-  if (action.startsWith("bind-") ? !miniBindingEnabled() : !miniLoginEnabled())
+  if (action === "bind-finish" ? !miniBindingEnabled() : !miniLoginEnabled())
     throw new Error("Mini login disabled");
   const base =
     import.meta.env.DEV && env.api === "http://localhost:8081"
@@ -94,10 +98,10 @@ async function post<T>(
     });
     if (!response.ok) {
       if (
-        action.startsWith("bind-") &&
-        [400, 401, 409].includes(response.status)
+        action === "bind-finish" &&
+        [400, 401, 409, 429].includes(response.status)
       )
-        throw new MiniBindingRejected("Binding rejected");
+        throw new MiniBindingRejected(response.status);
       throw new Error("Mini login failed");
     }
     if (action === "cancel") return undefined as T;
@@ -127,15 +131,11 @@ function validateCode(code: MiniCode) {
 }
 
 export async function startMiniLogin() {
-  return validateCode(await post<MiniCode>("start"));
-}
-
-export async function startMiniBinding(username: string, register = false) {
   return validateCode(
-    await post<MiniCode>("bind-start", {
-      username,
-      ...(register && { register: true }),
-    })
+    await post<MiniCode>(
+      "start",
+      miniBindingEnabled() ? { linkOnMiss: true } : {}
+    )
   );
 }
 
@@ -152,16 +152,14 @@ export async function finishMiniBinding(
   session: MiniSession,
   username: string,
   password: string,
-  bindingCode: string,
-  approved: true,
   register = false
 ) {
   return post<MiniPoll>("bind-finish", {
     ...keys(session),
     username,
     password,
-    bindingCode,
-    approved,
+    approved: true,
+    linkOnMiss: true,
     ...(register && { register: true }),
   });
 }

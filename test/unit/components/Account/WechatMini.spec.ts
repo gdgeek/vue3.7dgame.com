@@ -7,7 +7,6 @@ import LoginPage from "@/views/site/login/index.vue";
 import Wechat from "@/components/Account/Wechat.vue";
 import {
   finishMiniBinding,
-  startMiniBinding,
   isMiniLoginTrialLink,
   miniLoginEnabled,
   startMiniLogin,
@@ -227,7 +226,7 @@ describe("WeChat sign-in channels", () => {
         .mockResolvedValueOnce(
           response({ ...code, scene: "t_" + "1".repeat(30) })
         )
-        .mockResolvedValueOnce(response({ status: "fallback" }));
+        .mockResolvedValueOnce(response({ status: "unbound" }));
       await click(".mini-login-button");
       expect(el.querySelector(".site")?.textContent).toBe("d.dev.xrugc.com");
       expect(el.querySelector(".check-number")?.textContent).toBe(
@@ -521,6 +520,7 @@ describe("WeChat sign-in channels", () => {
     { status: "confirmed" },
     { status: "unknown" },
     { status: "binding" },
+    { status: "unbound" },
   ])("stops on $status without a valid token", async (result) => {
     mount();
     mocks.fetch
@@ -598,16 +598,19 @@ describe("WeChat sign-in channels", () => {
   });
 });
 
-describe("Voluntary WeChat linking on the development site", () => {
+describe("One-scan linking on the development site", () => {
   const trial = "https://d.dev.xrugc.com";
   const loginQr = { ...code, scene: "t_" + "a".repeat(30) };
-  const linkQr = { ...nextCode, scene: "t_" + "b".repeat(30) };
-  const linkKeys = { scene: linkQr.scene, browserKey: linkQr.browserKey };
+  const keys = { scene: loginQr.scene, browserKey: loginQr.browserKey };
   const username = "dev-user";
   const password = "  fixture-only-password  ";
-  const bindingCode = "035912";
+  const newPassword = "Fiction-4827!";
   const field = (selector: string) =>
     el.querySelector<HTMLInputElement>(".bind-form input" + selector)!;
+  const repeatPassword = () =>
+    el.querySelectorAll<HTMLInputElement>(
+      '.bind-form input[autocomplete="new-password"]'
+    )[1];
 
   async function submit() {
     el.querySelector("form.bind-form")!.dispatchEvent(
@@ -617,7 +620,10 @@ describe("Voluntary WeChat linking on the development site", () => {
     await nextTick();
   }
 
-  async function enterAccount(register = false) {
+  async function scan(
+    result: unknown = { status: "unbound" },
+    expiresIn = 180
+  ) {
     vi.stubGlobal("window", {
       location: new URL(trial),
       addEventListener: vi.fn(),
@@ -625,13 +631,20 @@ describe("Voluntary WeChat linking on the development site", () => {
     });
     mount({ wechatMiniLogin: true, wechatLogin: false });
     mocks.fetch
-      .mockResolvedValueOnce(response(loginQr))
-      .mockResolvedValueOnce(response({ status: "fallback" }));
+      .mockResolvedValueOnce(response({ ...loginQr, expiresIn }))
+      .mockResolvedValueOnce(response({ status: "scanned" }))
+      .mockResolvedValueOnce(response(result));
     await click(".mini-login-button");
+    expect(mocks.fetch).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/wechat/mini/start",
+      expect.objectContaining({ body: JSON.stringify({ linkOnMiss: true }) })
+    );
     expect(button(".bind-entry")).toBeNull();
     await vi.advanceTimersByTimeAsync(2000);
-    expect(button(".register-entry")).not.toBeNull();
-    await click(register ? ".register-entry" : ".bind-entry");
+    expect(el.textContent).toContain("login.miniScanned");
+    expect(el.querySelector(".bind-form")).toBeNull();
+    await vi.advanceTimersByTimeAsync(2000);
   }
 
   function typeUsername(value: string) {
@@ -640,48 +653,11 @@ describe("Voluntary WeChat linking on the development site", () => {
     input.dispatchEvent(new Event("input"));
   }
 
-  async function scan(
-    result: unknown = { status: "binding" },
-    expiresIn = 180,
-    register = false
-  ) {
-    await enterAccount(register);
-    typeUsername("  " + username + "  ");
-    mocks.fetch
-      .mockResolvedValueOnce(response({ ...linkQr, expiresIn }))
-      .mockResolvedValueOnce(response({ status: "scanned" }))
-      .mockResolvedValueOnce(response(result));
-    await submit();
-    expect(el.textContent).toContain("login.miniBindScan");
-    expect(el.querySelector(".check-number")?.textContent).toBe(
-      linkQr.checkNumber
-    );
-    expect(el.textContent).toContain(username);
-    expect(field('[type="password"]')).toBeNull();
-    expect(mocks.fetch).toHaveBeenNthCalledWith(
-      3,
-      "/api/v1/wechat/mini/bind-start",
-      expect.objectContaining({
-        body: JSON.stringify({ username, ...(register && { register: true }) }),
-      })
-    );
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(el.querySelector("img")).toBeNull();
-    expect(el.textContent).toContain(
-      register ? "login.miniRegisterScanned" : "login.miniBindScanned"
-    );
-    expect(field('[type="password"]')).toBeNull();
-    await vi.advanceTimersByTimeAsync(2000);
-  }
-
   function fill() {
+    typeUsername("  " + username + "  ");
     const pass = field('[type="password"]');
-    const digits = field('[inputmode="numeric"]');
-    const consent = field('[type="checkbox"]');
     pass.value = password;
-    digits.value = bindingCode;
-    consent.checked = true;
-    return { pass, digits, consent };
+    return pass;
   }
 
   it.each([
@@ -690,64 +666,65 @@ describe("Voluntary WeChat linking on the development site", () => {
     ["http://localhost:3001", true],
     ["https://d.dev.xrugc.com.attacker.test", true],
     [trial, false],
-  ] as const)(
-    "refuses both binding actions on %s with flag %s",
-    async (origin, enabled) => {
-      vi.stubGlobal("window", { location: new URL(origin) });
-      mocks.flags = { wechatMiniLogin: enabled };
-      await expect(startMiniBinding(username)).rejects.toThrow("disabled");
-      await expect(startMiniBinding(username, true)).rejects.toThrow(
-        "disabled"
-      );
-      await expect(
-        finishMiniBinding(linkKeys, username, password, bindingCode, true, true)
-      ).rejects.toThrow("disabled");
-      await expect(
-        finishMiniBinding(linkKeys, username, password, bindingCode, true)
-      ).rejects.toThrow("disabled");
-      expect(mocks.fetch).not.toHaveBeenCalled();
+  ] as const)("refuses linking on %s with flag %s", async (origin, enabled) => {
+    vi.stubGlobal("window", { location: new URL(origin) });
+    mocks.flags = { wechatMiniLogin: enabled };
+    await expect(
+      finishMiniBinding(keys, username, password, true)
+    ).rejects.toThrow("disabled");
+    await expect(finishMiniBinding(keys, username, password)).rejects.toThrow(
+      "disabled"
+    );
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("signs a matched account into the development site without any extra form", async () => {
+    await scan(confirmed);
+    expect(mocks.fetch).toHaveBeenCalledTimes(3);
+    expect(mocks.acceptToken).toHaveBeenCalledWith(
+      { ...token, token: token.accessToken },
+      "wechat"
+    );
+    expect(mocks.replace).toHaveBeenCalledWith("/home/index");
+    expect(el.querySelector(".bind-form")).toBeNull();
+  });
+
+  it.each(["fallback", "binding", "cancelled", "expired"])(
+    "never accepts %s as permission to link",
+    async (status) => {
+      await scan({ status });
+      expect(el.querySelector(".bind-form")).toBeNull();
+      expect(button(".register-entry")).toBeNull();
+      if (status === "fallback")
+        expect(el.textContent).toContain("login.miniTrialFallback");
+      expect(mocks.acceptToken).not.toHaveBeenCalled();
     }
   );
 
-  it("does not submit blank, oversized or control-character usernames", async () => {
-    await enterAccount();
-    for (const invalid of ["  ", "😀".repeat(256), "A\u0001B"]) {
-      typeUsername(invalid);
-      await submit();
-      expect(el.textContent).toContain("login.miniBindInvalidUser");
-    }
-    expect(mocks.fetch).toHaveBeenCalledTimes(2);
-  });
-
-  it("accepts an account session only after phone approval, password, linking code and deliberate consent", async () => {
+  it("retains the first scan and offers two fields with no extra code or checkbox", async () => {
     await scan();
+    expect(el.textContent).toContain("login.miniBindFallback");
+    expect(button(".bind-entry").getAttribute("aria-pressed")).toBe("true");
+    expect(button(".register-entry").getAttribute("aria-pressed")).toBe(
+      "false"
+    );
+    expect(el.querySelectorAll(".bind-form input")).toHaveLength(2);
     expect(el.querySelector(".check-number")).toBeNull();
-    expect(field('[autocomplete="username"]').readOnly).toBe(true);
-    const { pass, digits, consent } = fill();
+    expect(el.querySelector("img")).toBeNull();
+    expect(el.textContent).toContain("login.miniBindConsent");
+    expect(el.textContent).toContain("login.miniBindConfirm");
+    expect(el.innerHTML).not.toContain(loginQr.browserKey);
+    const pass = fill();
     expect(pass.autocomplete).toBe("current-password");
-    consent.checked = false;
-    await submit();
-    consent.checked = true;
-    digits.value = "12345";
-    await submit();
-    digits.value = bindingCode;
-    pass.value = "";
-    await submit();
-    pass.value = "x".repeat(1025);
-    await submit();
-    pass.value = password;
     await vi.advanceTimersByTimeAsync(6000);
-    expect(mocks.fetch).toHaveBeenCalledTimes(5);
-    expect(mocks.acceptToken).not.toHaveBeenCalled();
+    expect(mocks.fetch).toHaveBeenCalledTimes(3);
     const request = deferred();
     mocks.fetch.mockReturnValueOnce(request.promise);
     const form = el.querySelector("form.bind-form")!;
     await submit();
     form.dispatchEvent(new Event("submit"));
     expect(pass.value).toBe("");
-    expect(digits.value).toBe("");
-    expect(consent.checked).toBe(false);
-    expect(mocks.fetch).toHaveBeenCalledTimes(6);
+    expect(mocks.fetch).toHaveBeenCalledTimes(4);
     expect(mocks.fetch).toHaveBeenLastCalledWith(
       "/api/v1/wechat/mini/bind-finish",
       expect.objectContaining({
@@ -758,11 +735,11 @@ describe("Voluntary WeChat linking on the development site", () => {
         credentials: "omit",
         keepalive: false,
         body: JSON.stringify({
-          ...linkKeys,
+          ...keys,
           username,
           password,
-          bindingCode,
           approved: true,
+          linkOnMiss: true,
         }),
       })
     );
@@ -773,14 +750,27 @@ describe("Voluntary WeChat linking on the development site", () => {
     expect(el.querySelector(".mini-login")).toBeNull();
   });
 
-  const newPassword = "Fiction-4827!";
-  const repeatPassword = () =>
-    el.querySelectorAll<HTMLInputElement>(
-      '.bind-form input[autocomplete="new-password"]'
-    )[1];
+  it("rejects blank, oversized and invalid account fields before transmission", async () => {
+    await scan();
+    for (const invalid of ["  ", "😀".repeat(256), "A\u0001B"]) {
+      typeUsername(invalid);
+      await submit();
+      expect(el.textContent).toContain("login.miniBindInvalidUser");
+    }
+    const pass = fill();
+    pass.value = "";
+    await submit();
+    pass.value = "x".repeat(1025);
+    await submit();
+    expect(mocks.fetch).toHaveBeenCalledTimes(3);
+  });
 
-  it("registers only after a separate choice, policy checks, matching passwords and consent", async () => {
-    await scan(undefined, 180, true);
+  it("creates an account only after an explicit choice, password policy and matching confirmation", async () => {
+    await scan();
+    const old = fill();
+    await click(".register-entry");
+    expect(old.value).toBe("");
+    expect(button(".register-entry").getAttribute("aria-pressed")).toBe("true");
     expect(el.textContent).toContain("login.miniRegisterConsent");
     expect(el.textContent).toContain("login.miniRegisterConfirm");
     expect(
@@ -789,7 +779,9 @@ describe("Voluntary WeChat linking on the development site", () => {
     expect(
       el.querySelector('.agreement a[href="/privacy-policy?tab=privacy"]')
     ).not.toBeNull();
-    const { pass, consent } = fill();
+    expect(el.querySelectorAll(".bind-form input")).toHaveLength(3);
+    const pass = field('[type="password"]');
+    expect(pass.value).toBe("");
     const repeat = repeatPassword();
     pass.value = repeat.value = "short";
     await submit();
@@ -800,22 +792,19 @@ describe("Voluntary WeChat linking on the development site", () => {
     pass.value = newPassword;
     await submit();
     expect(el.textContent).toContain("login.rules.repassword.message2");
+    expect(mocks.fetch).toHaveBeenCalledTimes(3);
     repeat.value = newPassword;
-    consent.checked = false;
-    await submit();
-    expect(mocks.fetch).toHaveBeenCalledTimes(5);
-    consent.checked = true;
     mocks.fetch.mockResolvedValueOnce(response(confirmed));
     await submit();
     expect(mocks.fetch).toHaveBeenLastCalledWith(
       "/api/v1/wechat/mini/bind-finish",
       expect.objectContaining({
         body: JSON.stringify({
-          ...linkKeys,
+          ...keys,
           username,
           password: newPassword,
-          bindingCode,
           approved: true,
+          linkOnMiss: true,
           register: true,
         }),
       })
@@ -830,25 +819,46 @@ describe("Voluntary WeChat linking on the development site", () => {
   });
 
   it.each([400, 409])(
-    "offers a fresh registration attempt on rejection %i without exposing details",
+    "allows rejected registration %i to switch to existing login on the same scan",
     async (status) => {
-      await scan(undefined, 180, true);
-      fill().pass.value = repeatPassword().value = newPassword;
+      await scan();
+      await click(".register-entry");
+      fill().value = repeatPassword().value = newPassword;
       mocks.fetch.mockResolvedValueOnce({ ok: false, status, json: vi.fn() });
       await submit();
       expect(el.textContent).toContain("login.miniRegisterRejected");
       expect(mocks.acceptToken).not.toHaveBeenCalled();
-      await click(".mini-login button");
-      expect(el.textContent).toContain("login.miniRegisterIntro");
-      expect(field('[type="password"]')).toBeNull();
+      await click(".bind-entry");
+      expect(field('[type="password"]').value).toBe("");
+      fill();
+      mocks.fetch.mockResolvedValueOnce(response(confirmed));
+      await submit();
+      expect(mocks.fetch).toHaveBeenCalledTimes(5);
+      expect(mocks.fetch).toHaveBeenLastCalledWith(
+        "/api/v1/wechat/mini/bind-finish",
+        expect.objectContaining({
+          body: JSON.stringify({
+            ...keys,
+            username,
+            password,
+            approved: true,
+            linkOnMiss: true,
+          }),
+        })
+      );
+      expect(mocks.acceptToken).toHaveBeenCalledWith(
+        { ...token, token: token.accessToken },
+        "wechat"
+      );
     }
   );
 
   it.each([true, false])(
-    "recommends password sign-in without resubmitting after an uncertain result (register %s)",
+    "stops after an uncertain result without replay (register %s)",
     async (register) => {
-      await scan(undefined, 180, register);
-      const { pass } = fill();
+      await scan();
+      if (register) await click(".register-entry");
+      const pass = fill();
       if (register) pass.value = repeatPassword().value = newPassword;
       mocks.fetch.mockRejectedValueOnce(new Error("timeout " + newPassword));
       await submit();
@@ -865,47 +875,102 @@ describe("Voluntary WeChat linking on the development site", () => {
     }
   );
 
-  it.each([400, 401, 409])(
-    "never retries or echoes sensitive response details after HTTP %i",
-    async (status) => {
+  it.each([
+    [400, "miniBindFailed"],
+    [401, "invalidCredentials"],
+    [409, "miniBindFailed"],
+    [429, "miniBindLimited"],
+  ] as const)(
+    "allows deliberate retry after HTTP %i without sending secrets to any other endpoint",
+    async (status, message) => {
       await scan();
-      fill();
-      const json = vi.fn(async () => ({ error: password + bindingCode }));
+      const pass = fill();
+      const json = vi.fn(async () => ({ error: password }));
       mocks.fetch.mockResolvedValueOnce({ ok: false, status, json });
       await submit();
       await vi.advanceTimersByTimeAsync(10000);
       expect(json).not.toHaveBeenCalled();
-      expect(el.textContent).toContain("login.miniBindFailed");
+      expect(el.textContent).toContain("login." + message);
+      expect(pass.value).toBe("");
+      expect(field('[type="password"]').value).toBe("");
+      expect(field('[autocomplete="username"]').value).toBe(username);
       expect(el.innerHTML).not.toContain(password);
-      expect(el.innerHTML).not.toContain(bindingCode);
-      expect(
-        mocks.fetch.mock.calls.filter(([url]) => url.endsWith("bind-finish"))
-      ).toHaveLength(1);
-      expect(mocks.fetch).toHaveBeenLastCalledWith(
-        "/api/v1/wechat/mini/cancel",
-        expect.objectContaining({ body: JSON.stringify(linkKeys) })
-      );
-      await click(".mini-login button");
-      expect(field('[autocomplete="username"]')).not.toBeNull();
-      expect(field('[type="password"]')).toBeNull();
+      expect(mocks.fetch).toHaveBeenCalledTimes(4);
       expect(mocks.acceptToken).not.toHaveBeenCalled();
+      field('[type="password"]').value = "second-attempt";
+      mocks.fetch.mockResolvedValueOnce(response(confirmed));
+      await submit();
+      expect(mocks.fetch).toHaveBeenCalledTimes(5);
+      expect(mocks.fetch).toHaveBeenLastCalledWith(
+        "/api/v1/wechat/mini/bind-finish",
+        expect.objectContaining({
+          body: JSON.stringify({
+            ...keys,
+            username,
+            password: "second-attempt",
+            approved: true,
+            linkOnMiss: true,
+          }),
+        })
+      );
+      expect(mocks.acceptToken).toHaveBeenCalledTimes(1);
     }
   );
 
-  it("expires the original QR deadline in the credential form and cancels without the proofs", async () => {
-    await scan({ status: "binding" }, 5);
-    const { pass, digits, consent } = fill();
+  it("never retries a confirmed link when the subsequent navigation fails", async () => {
+    await scan();
+    fill();
+    mocks.fetch.mockResolvedValueOnce(response(confirmed));
+    mocks.replace.mockRejectedValueOnce(new Error("navigation failed"));
+    await submit();
+    expect(mocks.acceptToken).toHaveBeenCalledTimes(1);
+    expect(el.textContent).toContain("login.miniBindUncertain");
+    expect(el.querySelector(".bind-form")).toBeNull();
+    expect(mocks.fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    ["expired", "login.loginCodeExpired"],
+    ["cancelled", "login.miniCancelled"],
+    ["fallback", "login.miniTrialFallback"],
+  ])(
+    "stops on a terminal %s result from the server",
+    async (status, message) => {
+      await scan();
+      fill();
+      mocks.fetch.mockResolvedValueOnce(response({ status }));
+      await submit();
+      expect(el.textContent).toContain(message);
+      expect(el.querySelector(".bind-form")).toBeNull();
+      expect(mocks.acceptToken).not.toHaveBeenCalled();
+      expect(mocks.fetch).toHaveBeenCalledTimes(4);
+    }
+  );
+
+  it("keeps the original deadline even after a rejected submission", async () => {
+    await scan(undefined, 5);
+    fill();
+    mocks.fetch.mockResolvedValueOnce({ ok: false, status: 401 });
+    await submit();
+    expect(el.textContent).toContain("login.invalidCredentials");
     await vi.advanceTimersByTimeAsync(1000);
-    expect(pass.value).toBe("");
-    expect(digits.value).toBe("");
-    expect(consent.checked).toBe(false);
     expect(el.textContent).toContain("login.loginCodeExpired");
     expect(mocks.fetch).toHaveBeenLastCalledWith(
       "/api/v1/wechat/mini/cancel",
-      expect.objectContaining({ body: JSON.stringify(linkKeys) })
+      expect.objectContaining({ body: JSON.stringify(keys) })
+    );
+  });
+
+  it("clears the password and cancels the original scan on close", async () => {
+    await scan();
+    const pass = fill();
+    await click(".close");
+    expect(pass.value).toBe("");
+    expect(mocks.fetch).toHaveBeenLastCalledWith(
+      "/api/v1/wechat/mini/cancel",
+      expect.objectContaining({ body: JSON.stringify(keys) })
     );
     expect(JSON.stringify(mocks.fetch.mock.calls)).not.toContain(password);
-    expect(JSON.stringify(mocks.fetch.mock.calls)).not.toContain(bindingCode);
   });
 
   it("ignores a delayed result after closing the binding dialog", async () => {
@@ -920,17 +985,8 @@ describe("Voluntary WeChat linking on the development site", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(mocks.fetch).toHaveBeenLastCalledWith(
       "/api/v1/wechat/mini/cancel",
-      expect.objectContaining({ body: JSON.stringify(linkKeys) })
+      expect.objectContaining({ body: JSON.stringify(keys) })
     );
     expect(mocks.acceptToken).not.toHaveBeenCalled();
   });
-
-  it.each([confirmed, { status: "cancelled" }, { status: "fallback" }])(
-    "does not accept $status as approval for a binding",
-    async (result) => {
-      await scan(result);
-      expect(field('[type="password"]')).toBeNull();
-      expect(mocks.acceptToken).not.toHaveBeenCalled();
-    }
-  );
 });
