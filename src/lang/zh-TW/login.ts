@@ -30,6 +30,8 @@ export default {
       "暫時無法比對原帳號，請返回並使用公眾號掃碼或原帳號密碼登入。",
     miniFallbackAccount: "暫時無法比對原帳號，請返回並使用原帳號密碼登入。",
     miniBindFallback: "此微信尚未綁定開發站帳號。",
+    miniBindExistingOnly:
+      "此微信已透過公眾號關聯帳號。請輸入原使用者名稱和密碼，綁定並登入。",
     miniBind: "綁定已有帳號",
     miniBindPassword: "原帳號密碼",
     miniBindConsent:

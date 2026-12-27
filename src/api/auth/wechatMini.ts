@@ -19,7 +19,7 @@ export type MiniToken = Pick<
 >;
 
 type MiniPoll =
-  | { status: "unbound" }
+  | { status: "unbound"; existingOnly?: true }
   | { status: "pending" | "scanned" | "cancelled" | "expired" | "fallback" }
   | {
       status: "confirmed";

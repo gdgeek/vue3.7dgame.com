@@ -748,6 +748,59 @@ describe("One-scan linking on the development site", () => {
     }
   );
 
+  it("keeps an official-account match on the original password form through a retry", async () => {
+    await scan({ status: "unbound", existingOnly: true });
+    expect(el.textContent).toContain("login.miniBindExistingOnly");
+    expect(el.textContent).not.toContain("login.miniBindFallback");
+    expect(button(".bind-entry").getAttribute("aria-pressed")).toBe("true");
+    expect(button(".register-entry").disabled).toBe(true);
+    await click(".register-entry");
+    expect(el.querySelectorAll(".bind-form input")).toHaveLength(2);
+    expect(fill().autocomplete).toBe("current-password");
+    mocks.fetch.mockResolvedValueOnce({ ok: false, status: 401 });
+    await submit();
+    expect(el.textContent).toContain("login.invalidCredentials");
+    expect(button(".register-entry").disabled).toBe(true);
+    fill();
+    mocks.fetch.mockResolvedValueOnce(response(confirmed));
+    await submit();
+    expect(
+      mocks.fetch.mock.calls.map(([url]) => url.split("/").at(-1))
+    ).toEqual(["start", "poll", "poll", "bind-finish", "bind-finish"]);
+    for (const [, options] of mocks.fetch.mock.calls.slice(3)) {
+      expect(JSON.parse(options.body)).toEqual({
+        ...keys,
+        username,
+        password,
+        approved: true,
+        linkOnMiss: true,
+      });
+    }
+    expect(mocks.acceptToken).toHaveBeenCalledWith(
+      { ...token, token: token.accessToken },
+      "wechat"
+    );
+    expect(mocks.replace).toHaveBeenCalledWith("/home/index");
+  });
+
+  it("allows registration again when a new scan has no linked account", async () => {
+    await scan({ status: "unbound", existingOnly: true }, 5);
+    expect(button(".register-entry").disabled).toBe(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(el.textContent).toContain("login.loginCodeExpired");
+    mocks.fetch
+      .mockResolvedValueOnce(
+        response({ ...loginQr, scene: "t_" + "b".repeat(30) })
+      )
+      .mockResolvedValueOnce(response({ status: "unbound" }));
+    await click(".mini-login button");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(el.textContent).toContain("login.miniBindFallback");
+    expect(button(".register-entry").disabled).toBe(false);
+    await click(".register-entry");
+    expect(el.querySelectorAll(".bind-form input")).toHaveLength(3);
+  });
+
   it("retains the first scan and offers two fields with no extra code or checkbox", async () => {
     await scan();
     expect(el.textContent).toContain("login.miniBindFallback");

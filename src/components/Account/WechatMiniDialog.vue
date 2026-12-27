@@ -51,7 +51,15 @@
         method="post"
         @submit.prevent="submitBinding"
       >
-        <p role="status">{{ t("login.miniBindFallback") }}</p>
+        <p role="status">
+          {{
+            t(
+              existingOnly
+                ? "login.miniBindExistingOnly"
+                : "login.miniBindFallback"
+            )
+          }}
+        </p>
         <div
           class="bind-options"
           role="group"
@@ -68,6 +76,7 @@
           <button
             type="button"
             class="register-entry"
+            :disabled="existingOnly"
             :aria-pressed="registering"
             @click="chooseRegistration(true)"
           >
@@ -198,6 +207,7 @@ const image = ref("");
 const checkNumber = ref("");
 const seconds = ref(0);
 const registering = ref(false);
+const existingOnly = ref(false);
 const formError = ref("");
 const username = ref("");
 const passwordField = ref<HTMLInputElement>();
@@ -261,6 +271,7 @@ function refresh() {
 async function start() {
   state.value = "loading";
   registering.value = false;
+  existingOnly.value = false;
   username.value = "";
   const started = Date.now();
   try {
@@ -303,6 +314,7 @@ async function poll(session: MiniSession) {
       if (!miniBindingEnabled()) return finish("failed");
       image.value = "";
       checkNumber.value = "";
+      existingOnly.value = result.existingOnly === true;
       state.value = "unbound";
       return;
     }
@@ -330,6 +342,7 @@ function chooseRegistration(register: boolean) {
   if (
     closed ||
     state.value !== "unbound" ||
+    (register && existingOnly.value) ||
     registering.value === register ||
     expired()
   )
@@ -344,6 +357,7 @@ async function submitBinding() {
     !session ||
     closed ||
     state.value !== "unbound" ||
+    (registering.value && existingOnly.value) ||
     !miniBindingEnabled() ||
     expired()
   )
@@ -545,6 +559,11 @@ onBeforeUnmount(() => {
     background: transparent;
     border: 0;
     border-radius: var(--el-border-radius-base);
+
+    &:disabled {
+      color: var(--el-text-color-disabled);
+      cursor: not-allowed;
+    }
 
     &[aria-pressed="true"] {
       font-weight: 600;

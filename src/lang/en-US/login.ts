@@ -34,6 +34,8 @@ export default {
       "We couldn’t match your account. Go back and sign in with your existing username and password.",
     miniBindFallback:
       "This WeChat account is not yet linked to the development site.",
+    miniBindExistingOnly:
+      "You already have an account linked through the WeChat Official Account. Enter your original username and password to link it and sign in.",
     miniBind: "Link existing account",
     miniBindPassword: "Current password",
     miniBindConsent:

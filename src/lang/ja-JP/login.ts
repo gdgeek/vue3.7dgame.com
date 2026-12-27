@@ -36,6 +36,8 @@ export default {
       "アカウントを特定できませんでした。前の画面に戻り、既存のユーザー名とパスワードでログインしてください。",
     miniBindFallback:
       "このWeChatは開発サイトのアカウントに連携されていません。",
+    miniBindExistingOnly:
+      "このWeChatは公式アカウントを通じて既存のアカウントに連携されています。元のユーザー名とパスワードを入力して連携し、ログインしてください。",
     miniBind: "既存のアカウントを連携",
     miniBindPassword: "現在のパスワード",
     miniBindConsent:

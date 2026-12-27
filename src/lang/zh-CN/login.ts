@@ -29,6 +29,8 @@ export default {
       "暂时无法匹配原账号，请返回并使用公众号扫码或原账号密码登录。",
     miniFallbackAccount: "暂时无法匹配原账号，请返回并使用原账号密码登录。",
     miniBindFallback: "此微信尚未绑定开发站账号。",
+    miniBindExistingOnly:
+      "此微信已通过公众号关联账号。请输入原用户名和密码，绑定并登录。",
     miniBind: "绑定已有账号",
     miniBindPassword: "原账号密码",
     miniBindConsent:
