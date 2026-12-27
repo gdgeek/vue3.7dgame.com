@@ -1,6 +1,6 @@
 /**
  * 管理后台路由模块
- * 包含：用户管理、Phototype 管理、Game 等
+ * 包含预制体管理和开发环境的 Game 等
  */
 import type { RouteRecordRaw } from "vue-router";
 
@@ -8,18 +8,6 @@ export const shouldRegisterVueFormDemoRoute = (isProduction: boolean) =>
   !isProduction;
 
 const managerChildren: RouteRecordRaw[] = [
-  {
-    path: "/manager/user",
-    component: () => import("@/views/manager/user.vue"),
-    name: "ManagerUser",
-    meta: {
-      title: "manager.userManagement",
-      icon: "cascader",
-      hidden: true,
-      roles: ["admin", "root"],
-      requiredCapabilities: ["platform.users.manage"],
-    },
-  },
   {
     path: "/phototype/list",
     component: () => import("@/views/phototype/list.vue"),
@@ -62,15 +50,15 @@ export const managerRoutes: RouteRecordRaw = {
   path: "/manager",
   component: null,
   name: "Manager",
-  redirect: "/manager/user",
+  redirect: "/phototype/list",
   meta: {
     title: "manager.title",
     icon: "el-icon-Management",
     hidden: true,
     alwaysShow: false,
     params: null,
-    roles: ["admin", "root"],
-    requiredCapabilities: ["platform.users.manage"],
+    roles: ["root"],
+    requiredCapabilities: ["platform.phototypes.manage"],
   },
   children: managerChildren,
 };

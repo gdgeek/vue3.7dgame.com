@@ -3,6 +3,7 @@
  * 覆盖：setupPermission() 导航守卫逻辑、hasAuth() 权限检查
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { managerRoutes } from "@/router/modules/manager";
 import { resourceRoutes } from "@/router/modules/resource";
 import { verseRoutes } from "@/router/modules/verse";
 
@@ -18,9 +19,12 @@ const mockDomainStore = vi.hoisted(() => ({
 const mockUseDomainStore = vi.hoisted(() => vi.fn(() => mockDomainStore));
 
 // ── 捕获 router 钩子 ────────────────────────────────────────────────────────
-let capturedBeforeEach:
-  | ((to: any, from: any, next: any) => Promise<void>)
-  | null = null;
+type TestGuard = (
+  to: ReturnType<typeof makeTo>,
+  from: ReturnType<typeof makeFrom>,
+  next: ReturnType<typeof vi.fn>
+) => Promise<void>;
+let capturedBeforeEach: TestGuard | null = null;
 let capturedAfterEach: (() => void) | null = null;
 
 const mockRouter = vi.hoisted(() => ({
@@ -67,21 +71,27 @@ import {
 import NProgress from "@/utils/nprogress";
 
 // ── 辅助函数 ────────────────────────────────────────────────────────────────
-const makeTo = (overrides: Record<string, any> = {}): any => ({
+const makeTo = (overrides: Record<string, unknown> = {}) => ({
   path: "/home/index",
   params: {},
   query: {},
-  meta: {},
+  meta: {} as Record<string, unknown>,
   matched: [{}],
   name: "Home",
   ...overrides,
 });
 
-const makeFrom = (overrides: Record<string, any> = {}): any => ({
+const makeFrom = (overrides: Record<string, unknown> = {}) => ({
   name: "Previous",
   path: "/prev",
   ...overrides,
 });
+
+const prefabRoute = managerRoutes.children!.find(
+  (route) => route.path === "/phototype/list"
+)!;
+const makePrefabRoute = () =>
+  makeTo({ path: prefabRoute.path, meta: { ...prefabRoute.meta } });
 
 // ── 全局 beforeEach ──────────────────────────────────────────────────────────
 beforeEach(() => {
@@ -98,10 +108,10 @@ beforeEach(() => {
   mockDomainStore.fetchDefaultInfo.mockResolvedValue(undefined);
 
   // 设置 mock 实现以捕获注册的回调
-  mockRouter.beforeEach.mockImplementation((cb: any) => {
+  mockRouter.beforeEach.mockImplementation((cb: TestGuard) => {
     capturedBeforeEach = cb;
   });
-  mockRouter.afterEach.mockImplementation((cb: any) => {
+  mockRouter.afterEach.mockImplementation((cb: () => void) => {
     capturedAfterEach = cb;
   });
 
@@ -390,14 +400,7 @@ describe("beforeEach 守卫 — 有 token 时", () => {
   it("Ordinary_User 直接访问受保护路由时进入 /401", async () => {
     mockUserInfo = { roles: ["user"], perms: [] };
     const next = vi.fn();
-    await capturedBeforeEach!(
-      makeTo({
-        path: "/manager/user",
-        meta: { requiredCapabilities: ["platform.users.manage"] },
-      }),
-      makeFrom(),
-      next
-    );
+    await capturedBeforeEach!(makePrefabRoute(), makeFrom(), next);
     expect(next).toHaveBeenCalledWith("/401");
   });
 
@@ -436,14 +439,7 @@ describe("beforeEach 守卫 — 有 token 时", () => {
           state === "missing" ? undefined : { roles: ["user"] }
         );
       const next = vi.fn();
-      await capturedBeforeEach!(
-        makeTo({
-          path: "/manager/user",
-          meta: { requiredCapabilities: ["platform.users.manage"] },
-        }),
-        makeFrom(),
-        next
-      );
+      await capturedBeforeEach!(makePrefabRoute(), makeFrom(), next);
       expect(next).toHaveBeenCalledWith("/401");
     }
   );
@@ -451,14 +447,7 @@ describe("beforeEach 守卫 — 有 token 时", () => {
   it("root 可直接访问受保护路由", async () => {
     mockUserInfo = { roles: ["root"], perms: [] };
     const next = vi.fn();
-    await capturedBeforeEach!(
-      makeTo({
-        path: "/manager/user",
-        meta: { requiredCapabilities: ["platform.users.manage"] },
-      }),
-      makeFrom(),
-      next
-    );
+    await capturedBeforeEach!(makePrefabRoute(), makeFrom(), next);
     expect(next).toHaveBeenCalledWith();
   });
 
@@ -514,16 +503,9 @@ describe("beforeEach 守卫 — 有 token 时", () => {
 
   it("用户信息未加载时仅加载身份后再做路由授权", async () => {
     mockUserInfo = null;
-    mockGetUserInfo.mockResolvedValue({ roles: ["admin"], perms: [] });
+    mockGetUserInfo.mockResolvedValue({ roles: ["root"], perms: [] });
     const next = vi.fn();
-    await capturedBeforeEach!(
-      makeTo({
-        path: "/manager/user",
-        meta: { requiredCapabilities: ["platform.users.manage"] },
-      }),
-      makeFrom(),
-      next
-    );
+    await capturedBeforeEach!(makePrefabRoute(), makeFrom(), next);
     expect(mockGetUserInfo).toHaveBeenCalledOnce();
     expect(next).toHaveBeenCalledWith();
   });
@@ -532,14 +514,7 @@ describe("beforeEach 守卫 — 有 token 时", () => {
     mockUserInfo = null;
     mockGetUserInfo.mockRejectedValue(new Error("identity unavailable"));
     const next = vi.fn();
-    await capturedBeforeEach!(
-      makeTo({
-        path: "/manager/user",
-        meta: { requiredCapabilities: ["platform.users.manage"] },
-      }),
-      makeFrom(),
-      next
-    );
+    await capturedBeforeEach!(makePrefabRoute(), makeFrom(), next);
     expect(next).toHaveBeenCalledWith("/401");
   });
 });

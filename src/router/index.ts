@@ -31,7 +31,8 @@ export const TASK51_MEMORY_RUNNER_PATH =
 export const TASK51_MEMORY_RUNNER_ORIGIN = "https://d.xrugc.com";
 
 export const isPermanentlyHiddenRoute = (route: Pick<RouteRecordRaw, "name">) =>
-  route.name === TASK51_MEMORY_RUNNER_ROUTE_NAME;
+  route.name === TASK51_MEMORY_RUNNER_ROUTE_NAME ||
+  route.name === "ManagerUser";
 
 export const shouldRegisterTask51MemoryRunnerRoute = (
   isProduction: boolean,
@@ -124,6 +125,19 @@ const routes: RouteRecordRaw[] = [
 
   // 公共路由（Web 首页、登录、SSO 等）
   ...publicRoutes,
+
+  // Keep old bookmarks out of the menu tree. The normal plugin host verifies
+  // access before activation. Discard stale queries and fragments entirely.
+  {
+    path: "/manager/user",
+    name: "ManagerUser",
+    meta: { hidden: true, private: true },
+    redirect: {
+      path: "/plugins/user-management",
+      query: { pluginUrl: "/users" },
+      hash: "",
+    },
+  },
 
   // 主布局下的路由
   {

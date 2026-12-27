@@ -81,14 +81,14 @@ const ElScrollbarStub = defineComponent({
 });
 const ElPopoverStub = defineComponent({
   name: "ElPopover",
-  props: ["width"],
+  props: { width: [String, Number] },
   emits: ["show"],
   template:
     "<div class='popover-stub' :data-width='width'><button class='popover-show' @click=\"$emit('show')\"></button><slot name='reference' /><slot /></div>",
 });
 const RouterLinkStub = defineComponent({
   name: "RouterLink",
-  props: ["to", "custom"],
+  props: { to: [String, Object], custom: Boolean },
   methods: {
     navigate() {
       return undefined;
@@ -115,10 +115,10 @@ async function mount(collapsed = false) {
   const app = createApp(SidebarLeft as Parameters<typeof createApp>[0], {
     collapsed,
   });
-  app.component("el-scrollbar", ElScrollbarStub);
-  app.component("el-popover", ElPopoverStub);
+  app.component("ElScrollbar", ElScrollbarStub);
+  app.component("ElPopover", ElPopoverStub);
   app.component("RouterLink", RouterLinkStub);
-  app.component("font-awesome-icon", FontAwesomeIconStub);
+  app.component("FontAwesomeIcon", FontAwesomeIconStub);
   app.mount(el);
 
   cleanups.push(() => {
@@ -261,6 +261,30 @@ describe("SidebarLeft plugin auth", () => {
 
       expect(voxelLinks()).toHaveLength(0);
       expect(el.textContent).not.toContain("sidebar.voxel");
+    }
+  );
+
+  it.each([false, true])(
+    "shows only authorized prefab links in the management group, collapsed=%s",
+    async (collapsed) => {
+      const access = reactive({ allowed: true });
+      mockAbilityCan.mockImplementation(
+        (action, subject) =>
+          action !== "open" ||
+          subject.path !== "/phototype/list" ||
+          access.allowed
+      );
+      const { el } = await mount(collapsed);
+      expect(el.querySelectorAll('[data-to="/phototype/list"]')).toHaveLength(
+        2
+      );
+      expect(el.querySelector('[data-to="/manager/user"]')).toBeNull();
+      expect(el.textContent).not.toContain("sidebar.userManagement");
+      expect(el.textContent).toContain("sidebar.adminCenter");
+      access.allowed = false;
+      await nextTick();
+      expect(el.textContent).not.toContain("sidebar.adminCenter");
+      expect(el.querySelector('[data-to="/phototype/list"]')).toBeNull();
     }
   );
 

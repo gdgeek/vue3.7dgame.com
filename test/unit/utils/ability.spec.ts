@@ -465,6 +465,23 @@ describe("UpdateAbility", () => {
     ).toBe(true);
   });
 
+  it.each(["user", "manager", "admin", "root"])(
+    "limits management navigation to prefabs for %s",
+    (role) => {
+      const ability = createMongoAbility();
+      UpdateAbility(ability, [role], 1);
+      expect(ability.can("open", new AbilityRouter("/manager/user"))).toBe(
+        false
+      );
+      expect(ability.can("open", new AbilityRouter("/manager"))).toBe(
+        role === "root"
+      );
+      expect(ability.can("open", new AbilityRouter("/phototype/list"))).toBe(
+        role === "root"
+      );
+    }
+  );
+
   it("adds root-only phototype menu visibility rule", () => {
     UpdateAbility(mockAbility, ["root"], 1);
     const rules: any[] = mockAbility.update.mock.calls[0][0];

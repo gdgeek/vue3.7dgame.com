@@ -135,37 +135,6 @@ describe("Person API", () => {
     personApi = await import("@/api/v1/person");
   });
 
-  describe("postPerson()", () => {
-    it("calls POST /v1/people", async () => {
-      await personApi.postPerson({ username: "alice" });
-      expect(request).toHaveBeenCalledWith(
-        expect.objectContaining({ url: "/v1/people", method: "post" })
-      );
-    });
-  });
-
-  describe("deletePerson()", () => {
-    it("calls DELETE /v1/people/{id}", async () => {
-      await personApi.deletePerson(7);
-      expect(request).toHaveBeenCalledWith(
-        expect.objectContaining({ url: "/v1/people/7", method: "delete" })
-      );
-    });
-  });
-
-  describe("putPerson()", () => {
-    it("calls PUT /v1/people/auth with id and auth", async () => {
-      await personApi.putPerson({ id: 3, auth: "oauth2" });
-      expect(request).toHaveBeenCalledWith(
-        expect.objectContaining({
-          url: "/v1/people/auth",
-          method: "put",
-          data: { id: 3, auth: "oauth2" },
-        })
-      );
-    });
-  });
-
   describe("getPerson()", () => {
     it("calls GET /v1/people", async () => {
       await personApi.getPerson();
@@ -207,22 +176,6 @@ describe("Person API", () => {
       await personApi.getPerson("-created_at", "", 1, "roles");
       const url: string = request.mock.calls[0][0].url;
       expect(url).toContain("expand=roles");
-    });
-  });
-
-  describe("postPerson() — return value", () => {
-    it("returns the request result", async () => {
-      const mockResp = { data: { id: 5, username: "bob" } };
-      request.mockResolvedValue(mockResp);
-      const result = await personApi.postPerson({ username: "bob" });
-      expect(result).toEqual(mockResp);
-    });
-  });
-
-  describe("deletePerson() — different IDs", () => {
-    it("uses the correct id in the URL", async () => {
-      await personApi.deletePerson(42);
-      expect(request.mock.calls[0][0].url).toBe("/v1/people/42");
     });
   });
 });

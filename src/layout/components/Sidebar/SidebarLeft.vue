@@ -396,7 +396,7 @@
 
         <!-- 管理中心 (Conditional) -->
         <div
-          v-if="ability.can('open', new AbilityRouter('/manager'))"
+          v-if="ability.can('open', new AbilityRouter('/phototype/list'))"
           class="nav-group"
         >
           <el-popover
@@ -429,19 +429,6 @@
             </template>
             <div class="popover-menu">
               <router-link
-                to="/manager/user"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="popover-item"
-                  :class="{ active: isActive }"
-                  @click="navigate"
-                >
-                  <span>{{ t("sidebar.userManagement") }}</span>
-                </div>
-              </router-link>
-              <router-link
                 to="/phototype/list"
                 custom
                 v-slot="{ isActive, navigate }"
@@ -459,20 +446,6 @@
 
           <Transition name="submenu-slide">
             <div v-show="!collapsed && menuOpen.admin" class="submenu">
-              <router-link
-                to="/manager/user"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="sidebar-subitem"
-                  :class="{ 'sidebar-subitem-active': isActive }"
-                  @click="navigate"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>{{ t("sidebar.userManagement") }}</span>
-                </div>
-              </router-link>
               <router-link
                 to="/phototype/list"
                 custom
