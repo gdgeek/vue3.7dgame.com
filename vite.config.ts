@@ -1,4 +1,5 @@
 import { appReleasePlugin } from "./build/vite-plugin-app-release";
+import { homePreload } from "./build/vite-plugin-home-preload";
 import vue from "@vitejs/plugin-vue";
 import vueJsx from "@vitejs/plugin-vue-jsx";
 import { UserConfig, ConfigEnv, loadEnv, defineConfig } from "vite";
@@ -142,6 +143,7 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
     },
     plugins: [
       appReleasePlugin(__APP_INFO__.buildTimestamp),
+      homePreload(),
       vue(),
       // jsx、tsx语法支持
       vueJsx(),

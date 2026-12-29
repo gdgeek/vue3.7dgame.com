@@ -86,6 +86,7 @@ import {
   faClockRotateLeft,
 } from "@fortawesome/free-solid-svg-icons";
 import { getVueAppleLoginConfig } from "@/utils/helper";
+import { homeProfile } from "@/services/auth/homeProfile";
 import env, { initializeDeploymentConfig } from "@/environment";
 import "element-plus/dist/index.css";
 import { ability } from "@/ability";
@@ -241,6 +242,9 @@ import {
 import * as ElementPlusIconsVue from "@element-plus/icons-vue";
 
 async function bootstrapApp() {
+  // Start the same-origin, read-only profile request while deployment and
+  // locale settings load. Vue still owns publication of the verified user.
+  homeProfile.start(window.location);
   await initializeDeploymentConfig();
 
   //const time = new Date().getTime();

@@ -117,13 +117,10 @@ watch(
   { deep: true, immediate: true }
 );
 
-onMounted(async () => {
-  // Fetch domain SEO info on app startup
-  await domainStore.fetchDomainInfo();
-
+async function loadProfile() {
   if (await ensureBootToken()) {
     try {
-      await userStore.getUserInfo();
+      await userStore.getUserInfo("startup");
     } catch (error) {
       if (getHttpStatus(error) === 401) {
         authClient.clearToken("unauthorized");
@@ -131,6 +128,18 @@ onMounted(async () => {
         logger.error("Failed to bootstrap user info:", error);
       }
     }
+  }
+}
+
+onMounted(async () => {
+  // Only the authoring home can overlap these reads. Other routes keep
+  // their normal startup order, including sign-in and SSO callbacks.
+  const branding = domainStore.fetchDomainInfo();
+  if (window.location.pathname === "/home/index" && !window.location.hash) {
+    await Promise.all([branding, loadProfile()]);
+  } else {
+    await branding;
+    await loadProfile();
   }
 });
 

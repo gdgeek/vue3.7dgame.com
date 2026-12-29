@@ -6,6 +6,7 @@ import { UserInfoType } from "@/api/user/model";
 import { login as wechatLogin } from "@/api/v1/wechat";
 import type { WechatLoginRequest } from "@/api/v1/types/wechat";
 import { putUserData } from "@/api/v1/user";
+import { homeProfile } from "@/services/auth/homeProfile";
 import authClient from "@/services/auth/authClient";
 import { normalizeLoginError } from "@/services/auth/loginError";
 import { signalSensitiveRuntimeActivity } from "@/services/security/sensitiveRuntimeActivity";
@@ -153,10 +154,12 @@ export const useUserStore = defineStore(
     };
 
     /** 从服务端拉取并更新当前用户信息。 */
-    const getUserInfo = async () => {
+    const getUserInfo = async (source?: "startup") => {
       try {
         signalSensitiveRuntimeActivity();
-        const response = await authClient.getCurrentUser();
+        const response = await (source === "startup"
+          ? homeProfile.read()
+          : authClient.getCurrentUser());
         // 确保数据存在
         if (!response || !response.success) {
           logger.error("Verification failed, please Login again.");
