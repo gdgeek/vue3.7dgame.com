@@ -290,6 +290,15 @@ map \$${PREFIX_NAME}_pool \$${PREFIX_NAME}_fb_host {"
   if [ "$PREFIX_NAME" = "aiui" ]; then
     return
   fi
+  # 仅双节点及以上的健康检查允许在入口路由短暂缺失时切换一次。
+  # 保留原有网关错误处理，业务 404 和写请求不进入这条规则。
+  HEALTH_FAILOVER=""
+  if [ "$PREFIX_NAME" = "api" ] || [ "$PREFIX_NAME" = "auth" ]; then
+    HEALTH_FAILOVER="
+        if (\$backend_health_get) {
+            error_page 404 ${FAILOVER_STATUS_CODES} = @${PREFIX_NAME}_failover;
+        }"
+  fi
   CHAIN_RESULT="
     # ============ 反向代理 - ${EXACT_LOC_PATH} 规范化 ============
     location = ${EXACT_LOC_PATH} {
@@ -303,6 +312,7 @@ map \$${PREFIX_NAME}_pool \$${PREFIX_NAME}_fb_host {"
         if (\$allow_identity_failover) {
             error_page ${FAILOVER_STATUS_CODES} = @${PREFIX_NAME}_failover;
         }
+${HEALTH_FAILOVER}
 
         rewrite ^${LOC_PATH}(.*)\$ /\$1 break;
         proxy_pass \$${PREFIX_NAME}_backend_url;

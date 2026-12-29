@@ -78,6 +78,29 @@ function renderIamAuthzProbeLocation(env: Record<string, string> = {}): string {
   );
 }
 
+function renderPool(name: "api" | "auth" | "config", count: number): string {
+  const start = entrypointScript.indexOf("generate_lb_config() {");
+  const end = entrypointScript.indexOf("\n}\n", start);
+  if (start < 0 || end < 0) throw new Error("Missing pool generator");
+  const path = name === "api" ? "/api/" : `/api-${name}/`;
+  const env: Record<string, string> = {
+    PATH: process.env.PATH ?? "/usr/bin:/bin",
+  };
+  for (let i = 1; i <= count; i++) {
+    env[`APP_TEST_${i}_URL`] = `https://backend-${i}.example.test`;
+  }
+  return execFileSync(
+    "sh",
+    [
+      "-c",
+      `${entrypointScript.slice(start, end + 2)}
+       generate_lb_config APP_TEST ${path} ${name} yes >/dev/null
+       printf '%s' "$CHAIN_RESULT"`,
+    ],
+    { encoding: "utf-8", env }
+  );
+}
+
 // ===========================================================================
 // Static template structure tests
 // ===========================================================================
@@ -390,6 +413,30 @@ describe("docker-entrypoint.sh — entrypoint script structure", () => {
     expect(entrypointScript).toMatch(
       /proxy_next_upstream off;\s+proxy_intercept_errors on;\s+if \(\\\$allow_identity_failover\) \{\s+error_page/
     );
+  });
+
+  it("only retries a missing backend health route for a GET with a second node", () => {
+    const selector = nginxConfig.match(
+      /map "\$request_method:\$uri" \$backend_health_get\s*\{([^}]+)\}/
+    );
+    expect(selector?.[1].replace(/\s+/g, " ").trim()).toBe(
+      "default 0; ~^GET:/api(-auth)?/health$ 1;"
+    );
+    for (const name of ["api", "auth"] as const) {
+      const path = name === "api" ? "/api/" : "/api-auth/";
+      const dual = renderPool(name, 2);
+      const primary = extractLocationBlock(dual, path);
+      expect(primary).toContain("if ($backend_health_get)");
+      expect(primary).toContain(
+        `error_page 404 502 503 504 = @${name}_failover;`
+      );
+      expect(dual.match(/error_page 404/g)).toHaveLength(1);
+      expect(extractLocationBlock(dual, `@${name}_failover`)).not.toContain(
+        "error_page"
+      );
+      expect(renderPool(name, 1)).not.toContain("error_page 404");
+    }
+    expect(renderPool("config", 2)).not.toContain("error_page 404");
   });
 
   it("generates /api-auth/ failover chain", () => {

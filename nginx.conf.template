@@ -2,6 +2,13 @@
 
 # __LB_HTTP_BLOCK__
 
+# The ingress briefly returns 404 while replacing a backend container.
+# Only these two GET routes are guaranteed to exist on every healthy node.
+map "$request_method:$uri" $backend_health_get {
+    default 0;
+    ~^GET:/api(-auth)?/health$ 1;
+}
+
 # A gateway error may arrive after a committed write. Never replay that
 # operation on the other node. $uri is evaluated before stripping the prefix.
 map "$request_method:$uri" $allow_identity_failover {
