@@ -2,7 +2,12 @@
 export default {
   login: {
     title: "読み込み中...",
-    register: "プラットフォーム登録/ログイン",
+    officialLogin: "WeChat公式アカウントでログイン",
+    miniSignInOrRegister: "WeChatミニプログラムでログイン・登録",
+    miniRegistrationGuide:
+      "WeChatでコードを読み取り、スマートフォンでドメインと6桁の確認コードを照合してください。承認後、アカウント未連携の場合は「新規登録」を選択します。",
+    miniRegistrationClosed:
+      "新規登録にはWeChatミニプログラムが必要です。このサイトでは現在、新規登録を受け付けていません。既存のアカウントでログインするか、管理者にお問い合わせください。",
     h1: "ようこそ！",
     h4: "準備はできましたか？",
     registerHeroTitle: "複合現実の制作を始める",
@@ -12,7 +17,6 @@ export default {
     registerFeatureWorkspace: "空間プログラミング",
     registerFeatureAssets: "3D 構築",
     registerFeaturePlugins: "リアルタイム共同作業",
-    registerFormHint: "以下の情報を入力して制作を始めましょう。",
     registerSecurityHint:
       "アカウントは暗号化され、プライバシーは厳重に保護されます。",
     username: "ユーザー名",

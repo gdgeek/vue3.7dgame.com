@@ -294,7 +294,7 @@ const forgotRules = computed<Record<string, FormItemRule[]>>(() => {
   };
 });
 
-const emit = defineEmits(["login-success", "switch-to-register"]);
+const emit = defineEmits(["login-success"]);
 
 const submit = () => {
   formRef.value?.validate(async (valid: boolean) => {

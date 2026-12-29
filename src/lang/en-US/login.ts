@@ -2,7 +2,12 @@
 export default {
   login: {
     title: "Loading...",
-    register: "Platform Register/Login",
+    officialLogin: "Sign in via WeChat Official Account",
+    miniSignInOrRegister: "WeChat Mini Program sign-in or registration",
+    miniRegistrationGuide:
+      "Scan with WeChat and check the domain and six-digit code on your phone. After confirming, select “Create account” if your WeChat is not linked to an account.",
+    miniRegistrationClosed:
+      "New accounts require the WeChat Mini Program. Registration is unavailable on this site. Sign in with an existing account or contact an administrator.",
     h1: "Welcome!",
     h4: "Ready to get started?",
     registerHeroTitle: "Start Mixed Reality Creation",
@@ -12,7 +17,6 @@ export default {
     registerFeatureWorkspace: "Spatial Coding",
     registerFeatureAssets: "3D Building",
     registerFeaturePlugins: "Live Collaboration",
-    registerFormHint: "Fill in the details below to start creating.",
     registerSecurityHint:
       "Your account is encrypted and your privacy is protected carefully.",
     username: "Username",

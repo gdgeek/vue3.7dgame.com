@@ -14,7 +14,7 @@
       <el-icon class="wechat-icon">
         <ChatRound></ChatRound>
       </el-icon>
-      <span>{{ t("login.register") }}</span>
+      <span>{{ t("login.officialLogin") }}</span>
     </el-button>
 
     <el-button
@@ -25,8 +25,15 @@
       "
       @click="openMiniLogin"
     >
-      {{ t("login.miniLogin") }}
+      {{
+        t(
+          registrationEnabled ? "login.miniSignInOrRegister" : "login.miniLogin"
+        )
+      }}
     </el-button>
+    <p v-if="registrationClosed" class="mini-unavailable" role="status">
+      {{ t("login.miniRegistrationClosed") }}
+    </p>
     <p v-if="miniUnavailable" class="mini-unavailable" role="alert">
       {{ t("login.miniUnavailable") }}
     </p>
@@ -39,7 +46,7 @@
     <el-dialog
       v-if="wechatLoginEnabled"
       v-model="dialogVisible"
-      :title="t('login.register')"
+      :title="t('login.officialLogin')"
       width="340px"
       class="qrcode-dialog"
       :class="{ 'dark-theme': isDark }"
@@ -97,7 +104,7 @@
 
 <script setup lang="ts">
 import { ChatRound, Loading } from "@element-plus/icons-vue";
-import { miniLoginEnabled } from "@/api/auth/wechatMini";
+import { miniBindingEnabled, miniLoginEnabled } from "@/api/auth/wechatMini";
 import WechatMiniDialog from "./WechatMiniDialog.vue";
 import { useUserStore } from "@/store";
 import Qrcode from "./Qrcode.vue";
@@ -122,10 +129,13 @@ const wechatLoginEnabled = computed(() =>
   env.featureEnabled("wechatLogin", env.deploymentMode() !== "local")
 );
 const miniEnabled = computed(miniLoginEnabled);
+const registrationEnabled = computed(miniBindingEnabled);
+const registrationClosed = ref(false);
 const miniOpen = ref(false);
 const miniUnavailable = ref(false);
 
 function openMiniLogin() {
+  registrationClosed.value = false;
   miniUnavailable.value = false;
   miniOpen.value = true;
 }
@@ -213,10 +223,10 @@ const fetchRefresh = async () => {
         dialogVisible.value = false;
 
         if (response.data.message === "signup") {
-          await router.push({
-            path: "/site/register",
-            query: { token: response.data.token },
-          });
+          // The official account scan cannot authorize a Mini Program registration.
+          token = null;
+          if (registrationEnabled.value) openMiniLogin();
+          else registrationClosed.value = true;
         } else if (response.data.message === "signin") {
           await userStore.loginByWechat({ token: response.data.token });
           await userStore.getUserInfo();
@@ -250,6 +260,7 @@ const login = async function () {
     return;
   }
   try {
+    registrationClosed.value = false;
     isFetchingQrcode.value = true;
     const ret = await getQrcode();
     if (unmounted) return;
@@ -295,7 +306,10 @@ const login = async function () {
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 42px;
+  min-height: 42px;
+  height: auto;
+  line-height: 1.4;
+  white-space: normal;
   font-size: 16px;
   font-weight: 500;
   color: white;

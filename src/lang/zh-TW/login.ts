@@ -2,7 +2,12 @@
 export default {
   login: {
     title: "載入中...",
-    register: "平台註冊/登錄",
+    officialLogin: "微信公眾號登入",
+    miniSignInOrRegister: "微信小程式登入或註冊",
+    miniRegistrationGuide:
+      "請用微信掃碼，並在手機上核對網域與六位確認碼。確認後，若微信尚未關聯帳號，請選擇「註冊新帳號」。",
+    miniRegistrationClosed:
+      "新帳號須透過微信小程式註冊。本站暫未開放註冊，已有帳號可直接登入。如需新帳號，請聯絡管理員。",
     h1: "歡迎！",
     h4: "準備好出發了么？",
     registerHeroTitle: "開啟混合現實創作",
@@ -12,7 +17,6 @@ export default {
     registerFeatureWorkspace: "空間編程",
     registerFeatureAssets: "3D 構建",
     registerFeaturePlugins: "即時協作",
-    registerFormHint: "填寫以下資訊，開啟你的創作之旅",
     registerSecurityHint:
       "我們會對你的帳號進行加密保護，並嚴格保護你的隱私安全。",
     username: "用戶名",

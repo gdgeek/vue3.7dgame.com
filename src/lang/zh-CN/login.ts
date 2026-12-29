@@ -1,7 +1,12 @@
 // 登录页面国际化
 export default {
   login: {
-    register: "平台注册/登录",
+    officialLogin: "微信公众号登录",
+    miniSignInOrRegister: "微信小程序登录或注册",
+    miniRegistrationGuide:
+      "用微信扫码，在手机上核对域名和六位确认码。确认后，若微信尚未关联账号，请选择“注册新账号”。",
+    miniRegistrationClosed:
+      "新账号需通过微信小程序注册。本站暂未开放注册，已有账号可直接登录。如需新账号，请联系管理员。",
     h1: "欢迎！",
     h4: "准备好出发了么？",
     registerHeroTitle: "开启混合现实创作",
@@ -11,7 +16,6 @@ export default {
     registerFeatureWorkspace: "空间编程",
     registerFeatureAssets: "3D 构建",
     registerFeaturePlugins: "实时协作",
-    registerFormHint: "填写以下信息，开启你的创作之旅",
     registerSecurityHint:
       "我们会对你的账号进行加密保护，并严格保护你的隐私安全。",
     username: "用户名",

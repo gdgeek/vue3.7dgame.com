@@ -1,6 +1,7 @@
 // @vitest-environment-options {"url":"https://www.bujiaban.com/"}
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, nextTick, type Component } from "vue";
+import RegistrationPage from "@/views/site/register/index.vue";
 import LoginDialog from "@/components/Account/LoginDialog.vue";
 import LoginForm from "@/components/LoginForm.vue";
 import LoginPage from "@/views/site/login/index.vue";
@@ -240,7 +241,7 @@ describe("WeChat sign-in channels", () => {
   );
 
   it.each(["signin", "signup"])(
-    "keeps the original %s flow when mini login is disabled by default",
+    "handles official %s without forwarding sign-up credentials when mini login is disabled",
     async (message) => {
       mount({});
       expect(button(".mini-login-button")).toBeNull();
@@ -259,12 +260,73 @@ describe("WeChat sign-in channels", () => {
           query: {},
         });
       } else {
-        expect(mocks.push).toHaveBeenCalledWith({
-          path: "/site/register",
-          query: { token: "legacy-result" },
-        });
+        expect(mocks.push).not.toHaveBeenCalled();
+        expect(mocks.loginByWechat).not.toHaveBeenCalled();
+        expect(el.textContent).toContain("login.miniRegistrationClosed");
+        expect(el.innerHTML).not.toContain("legacy-result");
       }
       expect(mocks.fetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ["https://d.dev.xrugc.com", false],
+    ["https://www.bujiaban.com", true],
+    ["http://localhost:3001", true],
+    ["https://other.example.org", true],
+  ] as const)(
+    "explains registration is unavailable on %s without requesting a scan",
+    async (origin, enabled) => {
+      vi.stubGlobal("window", { location: new URL(origin) });
+      mocks.query = { invite: "discard-code", token: "discard-token" };
+      mount({ wechatMiniLogin: enabled }, RegistrationPage);
+      await nextTick();
+      expect(el.textContent).toContain("login.miniRegistrationClosed");
+      expect(el.querySelector("form, input, .registration-scan")).toBeNull();
+      expect(el.innerHTML).not.toContain("discard-");
+      expect(mocks.fetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["bookmark", "official signup"])(
+    "starts a fresh trial scan from %s without reusing a credential",
+    async (source) => {
+      vi.stubGlobal("window", {
+        location: new URL("https://d.dev.xrugc.com"),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      });
+      mocks.query = { invite: "discard-code", token: "discard-token" };
+      mocks.fetch
+        .mockResolvedValueOnce(
+          response({ ...code, scene: "t_" + "a".repeat(30) })
+        )
+        .mockResolvedValueOnce(response({ status: "unbound" }));
+      mount(
+        { wechatMiniLogin: true, wechatLogin: true },
+        source === "bookmark" ? RegistrationPage : Wechat
+      );
+      if (source === "official signup") {
+        mocks.refresh.mockResolvedValue({
+          data: { message: "signup", token: "old-token", success: true },
+        });
+        await click(".wechat-login-button");
+        await vi.advanceTimersByTimeAsync(3000);
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.fetch).toHaveBeenCalledTimes(1);
+      expect(mocks.fetch.mock.calls[0][0]).toBe("/api/v1/wechat/mini/start");
+      expect(JSON.parse(mocks.fetch.mock.calls[0][1].body)).toEqual({
+        linkOnMiss: true,
+      });
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(mocks.loginByWechat).not.toHaveBeenCalled();
+      expect(el.querySelector(".check-number")?.textContent).toBe(
+        code.checkNumber
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(button(".register-entry").disabled).toBe(false);
+      expect(button(".bind-entry")).not.toBeNull();
     }
   );
 
