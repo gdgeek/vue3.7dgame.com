@@ -28,7 +28,7 @@
       :official-enabled="officialEnabled"
       @close="open = false"
       @unavailable="unavailable"
-    />
+    ></WechatMiniDialog>
   </section>
 </template>
 

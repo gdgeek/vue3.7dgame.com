@@ -22,7 +22,7 @@
       <!-- 内容区域 -->
       <div class="login-content">
         <div>
-          <NamePassword @login-success="handleLoginSuccess" />
+          <NamePassword @login-success="handleLoginSuccess"></NamePassword>
           <br />
           <Wechat></Wechat>
         </div>

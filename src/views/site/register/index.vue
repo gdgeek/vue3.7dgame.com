@@ -33,7 +33,7 @@
       </aside>
 
       <div class="register-panel">
-        <RegisterForm />
+        <RegisterForm></RegisterForm>
       </div>
     </section>
   </div>
