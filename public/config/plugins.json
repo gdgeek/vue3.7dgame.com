@@ -53,6 +53,26 @@
       "order": 2,
       "accessScope": "root-only",
       "version": "1.0.0"
+    },
+    {
+      "id": "phototype",
+      "name": "phototype",
+      "nameI18n": {
+        "zh-CN": "phototype",
+        "zh-TW": "phototype",
+        "en-US": "phototype",
+        "ja-JP": "phototype",
+        "th-TH": "phototype"
+      },
+      "description": "预制体配置、JSON Schema、模型与变换管理",
+      "url": "http://localhost:3017/",
+      "developmentOnly": true,
+      "icon": "Collection",
+      "group": "builtins",
+      "enabled": true,
+      "order": 3,
+      "accessScope": "root-only",
+      "version": "1.0.0"
     }
   ]
 }

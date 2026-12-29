@@ -4,7 +4,7 @@
 
 ## 技术栈
 
-- Vue 3.4 + Composition API
+- Vue 3.5 + Composition API
 - Vite 5
 - TypeScript 5
 - Element Plus
@@ -12,6 +12,10 @@
 - Vue Router
 - Vue I18n（中文/英文/繁体中文/泰语/日语）
 - Vitest 单元测试
+
+## 运行环境与部署
+
+Node.js 24.x（`>=24.0.0 <25`），pnpm 9.15.0。主前端部署管理入口为 <https://port.voxel.cn/>；API 使用 xrteeth/tmrpp 双后端，插件由 <https://port.7dgame.com/> 管理。`port.*` 是管理入口，业务地址及运行时变量见 [部署指南](docs/deployment-guide.md)。
 
 ## 快速开始
 
@@ -67,7 +71,11 @@ test/
 
 ```bash
 docker build -t mrpp-frontend .
-docker run -p 80:80 mrpp-frontend
+docker run -p 80:80 \
+  -e APP_API_1_URL=https://api.xrteeth.com \
+  -e APP_API_2_URL=https://api.tmrpp.com \
+  mrpp-frontend
+# 上述仅配置业务 API；完整部署还需按部署指南配置认证、插件与配置服务。
 ```
 
 ## License

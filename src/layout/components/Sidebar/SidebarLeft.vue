@@ -364,7 +364,8 @@
                 </div>
               </router-link>
               <router-link
-                to="/phototype/list"
+                v-if="showPrefabManager"
+                :to="phototypeLocation()"
                 custom
                 v-slot="{ isActive, navigate }"
               >
@@ -373,7 +374,7 @@
                   :class="{ active: isActive }"
                   @click="navigate"
                 >
-                  <span>{{ t("sidebar.prefabManagement") }}</span>
+                  <span>phototype</span>
                 </div>
               </router-link>
             </div>
@@ -396,7 +397,8 @@
                 </div>
               </router-link>
               <router-link
-                to="/phototype/list"
+                v-if="showPrefabManager"
+                :to="phototypeLocation()"
                 custom
                 v-slot="{ isActive, navigate }"
               >
@@ -406,7 +408,7 @@
                   @click="navigate"
                 >
                   <span class="submenu-dot"></span>
-                  <span>{{ t("sidebar.prefabManagement") }}</span>
+                  <span>phototype</span>
                 </div>
               </router-link>
             </div>
@@ -598,6 +600,11 @@ import { usePluginSystemStore } from "@/store/modules/plugin-system";
 import { useAppStoreHook } from "@/store/modules/app";
 import { resolveI18nName } from "@/plugin-system/utils/i18n";
 import { useSiteTitle } from "@/composables/useSiteTitle";
+import {
+  PHOTOTYPE_PATH,
+  PHOTOTYPE_PLUGIN_ID,
+  phototypeLocation,
+} from "@/plugin-system/utils/phototype";
 
 const { t } = useI18n();
 const appStore = useAppStoreHook();
@@ -621,6 +628,18 @@ const pluginSystemInitPromise = pluginStore.init();
 
 // Auto-expand submenus based on current route
 const currentPath = computed(() => router.currentRoute.value.path);
+const isPrefabManagerRoute = computed(
+  () => currentPath.value === PHOTOTYPE_PATH
+);
+const showPrefabManager = computed(
+  () =>
+    ability.can("open", new AbilityRouter("/phototype/list")) &&
+    pluginStore.configuredEnabledPlugins.some(
+      (plugin) => plugin.pluginId === PHOTOTYPE_PLUGIN_ID
+    ) &&
+    pluginStore.currentTokenPluginAccessStates[PHOTOTYPE_PLUGIN_ID] ===
+      "visible"
+);
 
 const logoIcon = computed(() => domainStore.icon || "/icon.png");
 const showLogoutDialog = ref(false);
@@ -631,8 +650,10 @@ const menuOpen = ref<Record<string, boolean>>({
   scene: currentPath.value.startsWith("/verse"),
   admin:
     currentPath.value.startsWith("/manager") ||
-    currentPath.value.startsWith("/phototype"),
-  plugins: currentPath.value.startsWith("/plugins"),
+    currentPath.value.startsWith("/phototype") ||
+    isPrefabManagerRoute.value,
+  plugins:
+    currentPath.value.startsWith("/plugins") && !isPrefabManagerRoute.value,
 });
 
 const pluginMenuAccessPreload = ref<Promise<void> | null>(null);
@@ -704,13 +725,15 @@ const toggleMenu = (key: string) => {
 
 // Get plugins filtered by group
 const getPluginsByGroup = (groupId: string) => {
-  return pluginStore.pluginsByGroup.get(groupId) ?? [];
+  return (pluginStore.pluginsByGroup.get(groupId) ?? []).filter(
+    (plugin) => plugin.pluginId !== PHOTOTYPE_PLUGIN_ID
+  );
 };
 
 // 只显示有权限插件的分组
 const visibleMenuGroups = computed(() => {
   return pluginStore.menuGroups.filter(
-    (group) => (pluginStore.pluginsByGroup.get(group.id)?.length ?? 0) > 0
+    (group) => getPluginsByGroup(group.id).length > 0
   );
 });
 
@@ -719,6 +742,11 @@ const shouldShowPluginTools = computed(() => {
 });
 
 watchEffect(() => {
+  if (isPrefabManagerRoute.value) {
+    menuOpen.value.admin = true;
+    return;
+  }
+
   if (!pluginStore.initialized || !currentPath.value.startsWith("/plugins")) {
     return;
   }

@@ -47,6 +47,8 @@ export interface PluginManifest {
   group: string;
   /** 是否启用 */
   enabled: boolean;
+  /** 本地静态注册仅在开发模式启用，生产环境使用后端动态注册。 */
+  developmentOnly?: boolean;
   /** 排序权重（越小越靠前） */
   order: number;
   /** 宿主菜单可见性范围 */

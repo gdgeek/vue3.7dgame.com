@@ -66,11 +66,13 @@ JSON 对象的键顺序不影响解析，但仓库会校验上述标准排列，
 | `blog` | string | 否 | WordPress 博客地址；空字符串表示不使用域名级覆盖，开发环境回落到 `VITE_APP_DOC_API`，生产环境回落到 `/api-doc` |
 | `features` | object | 否 | 站点功能开关；省略时所有可选功能关闭 |
 
-`features` 当前只允许 `voxel` 字段，且必须使用 JSON 布尔值。设置
+`features` 允许 `voxel`、`legacyCompatibility` 字段，且必须使用 JSON 布尔值。设置
 `"voxel": true` 开启主前端的体素素材入口及相关编辑能力；设为 `false` 或省略
 时关闭。此开关与用户原有角色权限共同生效，不会授予用户额外的角色权限。
 
-当前只有 `public/config/domains/dev.xrugc.com.json` 启用了体素功能：
+`"legacyCompatibility": true` 开启旧版 prefab 添加、实例参数设置及对应编辑器请求。省略或设为 `false` 时全部关闭，保留已存储的旧场景内容。配置未加载或读取失败也关闭，不从旧 Cookie 恢复开启状态。这是编辑兼容开关，不会删除已迁移的数据，也不提供 Unity 旧玩法的实现。
+
+当前只有 `public/config/domains/dev.xrugc.com.json` 显式开启体素和旧版兼容功能：
 
 ```json
 {
@@ -78,6 +80,7 @@ JSON 对象的键顺序不影响解析，但仓库会校验上述标准排列，
     "icon": "/config/domains/xingkou-logo.webp",
     "blog": "",
     "features": {
+      "legacyCompatibility": true,
       "voxel": true
     }
   }
@@ -170,7 +173,7 @@ console.log(whiteLabel.name, whiteLabel.configs[defaultLanguage].title);
 
 - 配置文件位于 `public/config/domains/{name}.json`。
 - 顶层只允许 `name`、`homepage`、`default_config`、`configs`。
-- `default_config.features` 只允许布尔值开关 `voxel`；字符串 `"true"`、数字
+- `default_config.features` 只允许布尔值开关 `voxel`、`legacyCompatibility`；字符串 `"true"`、数字
   `1`、`null` 及未知功能名都会被构建校验拒绝。当前仅 `dev.xrugc.com.json` 开启
   体素，其他品牌配置不得启用。
 - 公开格式中的 `blog` 字段仍为可选；当前仓库内的所有域名必须显式设置

@@ -3,6 +3,8 @@
  * 验证 managerRoutes 和 gameRoutes 的结构完整性
  */
 import { describe, it, expect } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { pluginRoutes } from "@/router/modules/plugin";
 import {
   gameRoutes,
   managerRoutes,
@@ -99,11 +101,69 @@ describe("managerRoutes 路由模块", () => {
       expect(route?.name).toBe("VueFormDemo");
     });
 
-    it("子路由 component 均为函数（懒加载）", () => {
+    it("页面组件懒加载，已迁移页面使用重定向", () => {
       for (const r of managerRoutes.children!) {
-        expect(typeof r.component).toBe("function");
+        if (r.redirect) {
+          expect(r.component).toBeUndefined();
+        } else {
+          expect(typeof r.component).toBe("function");
+        }
       }
     });
+  });
+
+  it.each([
+    ["/phototype/list", "/prefabs"],
+    ["/phototype/edit?id=42", "/prefabs/edit?id=42"],
+    ["/phototype/edit?id=42&id=99", "/prefabs/edit?id=42"],
+    ["/phototype/edit", "/prefabs/edit"],
+    ["/phototype/edit?id=", "/prefabs/edit"],
+    ["/phototype/edit?id", "/prefabs/edit"],
+    [
+      "/phototype/edit?id=42%26search%3Dother",
+      "/prefabs/edit?id=42%26search%3Dother",
+    ],
+    [
+      "/phototype/edit?id=42&pluginUrl=https://example.com",
+      "/prefabs/edit?id=42",
+    ],
+  ])("旧地址 %s 在刷新和直达时进入插件", async (path, pluginUrl) => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        managerRoutes,
+        { ...pluginRoutes, component: { template: "<div />" } },
+      ],
+    });
+    await router.push(path);
+    await router.isReady();
+
+    expect(router.currentRoute.value.path).toBe("/plugins/phototype");
+    expect(router.currentRoute.value.params.pluginId).toBe("phototype");
+    expect(router.currentRoute.value.query).toEqual({ pluginUrl });
+  });
+
+  it("旧插件标识从其他插件进入时保留内部页面、语言和锚点", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        managerRoutes,
+        { ...pluginRoutes, component: { template: "<div />" } },
+      ],
+    });
+    await router.push("/plugins/system-admin");
+    await router.push({
+      path: "/plugins/prefab-manager",
+      query: { pluginUrl: "/prefabs/edit?id=42", lang: "en-US" },
+      hash: "#settings",
+    });
+    expect(router.currentRoute.value.path).toBe("/plugins/phototype");
+    expect(router.currentRoute.value.params.pluginId).toBe("phototype");
+    expect(router.currentRoute.value.query).toEqual({
+      pluginUrl: "/prefabs/edit?id=42",
+      lang: "en-US",
+    });
+    expect(router.currentRoute.value.hash).toBe("#settings");
   });
 
   it("Production 不注册 VueForm demo", () => {

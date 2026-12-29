@@ -12,6 +12,8 @@ const modules = import.meta.glob([
   "!../../views/test/VueFormDemo.vue",
   "!../../views/game/**",
   "!../../views/settings/people.vue",
+  // Phototype configuration moved into the phototype iframe plugin.
+  "!../../views/phototype/**",
 ]);
 const Layout = () => import("@/layout/index.vue");
 

@@ -1,8 +1,20 @@
 <template>
-  <div class="verse-scene">
-    <KnightDataDialog ref="knightDataRef"></KnightDataDialog>
+  <div class="verse-scene" :aria-busy="!editorLoading.ready.value">
+    <EditorLoadingOverlay
+      :blocked="!editorLoading.ready.value"
+      :failed="editorLoading.status.value === 'error'"
+      @retry="editorFrameKey += 1"
+    ></EditorLoadingOverlay>
+    <KnightDataDialog
+      v-if="legacyCompatibilityEnabled"
+      ref="knightDataRef"
+    ></KnightDataDialog>
     <MetaDialog @selected="selected" ref="metaDialogRef"></MetaDialog>
-    <!--<PrefabDialog @selected="selected" ref="prefabDialogRef"></PrefabDialog>-->
+    <PrefabDialog
+      v-if="legacyCompatibilityEnabled"
+      @selected="selectedPrefab"
+      ref="prefabDialogRef"
+    ></PrefabDialog>
     <el-container>
       <el-main
         class="editor-container"
@@ -78,6 +90,7 @@ import {
   type WriteOptions,
 } from "@/api/v1/write-contract";
 import { getScenePublication } from "@/api/v1/write-protocol";
+import { applySceneScriptSave } from "@/utils/sceneScriptSave";
 import { writeOptionsForPreview } from "@/services/webmcp/operation-context";
 import { readBackScenePublication } from "@/utils/scenePublicationAcknowledgement";
 import { useScenePublicationScope } from "@/composables/useScenePublicationScope";
@@ -104,7 +117,7 @@ import {
   useRouter,
 } from "vue-router";
 import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
-//import PrefabDialog from "@/components/MrPP/PrefabDialog.vue";
+import PrefabDialog from "@/components/MrPP/PrefabDialog.vue";
 import MetaDialog from "@/components/MrPP/MetaDialog.vue";
 import KnightDataDialog from "@/components/MrPP/KnightDataDialog.vue";
 import ScriptDraftDialog from "@/components/ScriptDraftDialog.vue";
@@ -118,8 +131,10 @@ import {
 } from "@/api/v1/verse";
 import { getMeta, getMetas } from "@/api/v1/meta";
 import type { JsonValue } from "@/api/v1/types/common";
+import { isLegacyPrefabFlag, legacyPrefabForm } from "@/utils/legacyPrefab";
 import { getPrefab } from "@/api/v1/prefab";
 import { useAppStore } from "@/store/modules/app";
+import { useDomainStore } from "@/store/modules/domain";
 import { useUserStore } from "@/store/modules/user";
 import { useSettingsStore } from "@/store/modules/settings";
 import { ThemeEnum } from "@/enums/ThemeEnum";
@@ -262,7 +277,7 @@ const buildSceneDraftSettingsKey = computed(() =>
 
 // 对话框引用
 const knightDataRef = ref<InstanceType<typeof KnightDataDialog>>();
-//const prefabDialogRef = ref<InstanceType<typeof PrefabDialog>>();
+const prefabDialogRef = ref<InstanceType<typeof PrefabDialog>>();
 const metaDialogRef = ref<InstanceType<typeof MetaDialog>>();
 
 const scriptDrawer = ref<InstanceType<typeof VerseScriptDrawer>>();
@@ -492,6 +507,11 @@ const getSceneRuntimePreviewStatus = () => ({
   ...unityPreview.runtimeState.value,
 });
 
+const domainStore = useDomainStore();
+const legacyCompatibilityEnabled = computed(
+  () => domainStore.legacyCompatibilityEnabled
+);
+
 const verse = ref<VerseData | null>(null);
 const pushVerseToEditor = (
   nextVerse: VerseData,
@@ -501,15 +521,18 @@ const pushVerseToEditor = (
   webMcpRpc.cancel("编辑器正在重新初始化");
   editorInitialization.send(ticket, {
     token: null,
-    config: buildVerseEditorInitConfig({
-      id: id.value,
-      verse: nextVerse,
-      saveable: saveable.value,
-      user: {
-        id: userStore.userInfo?.id || null,
-        role: userStore.getRole(),
-      },
-    }),
+    config: {
+      features: { legacyCompatibility: legacyCompatibilityEnabled.value },
+      ...buildVerseEditorInitConfig({
+        id: id.value,
+        verse: nextVerse,
+        saveable: saveable.value,
+        user: {
+          id: userStore.userInfo?.id || null,
+          role: userStore.getRole(),
+        },
+      }),
+    },
   });
   registerPageWebMcpTools();
 };
@@ -939,6 +962,17 @@ const editorLoading = useEditorLoading({
   target: () => `${id.value}:${src.value}:${editorFrameKey.value}`,
   probe: () => requestEditor("webmcp-get-scene-state"),
 });
+let legacyCompatibilityRevision = 0;
+watch(
+  legacyCompatibilityEnabled,
+  () => {
+    legacyCompatibilityRevision++;
+  },
+  { flush: "sync" }
+);
+watch([legacyCompatibilityEnabled, editorContentReady], ([enabled, ready]) => {
+  if (ready) sendRequest("legacy-compatibility-config", { enabled });
+});
 
 const requireSuccessfulEditorResponse = (response: Record<string, unknown>) => {
   if (response.ok !== true) {
@@ -1018,22 +1052,70 @@ const {
   },
 });
 
-// 设置预制件属性
-const setupPrefab = async ({ meta_id, data, uuid }: PrefabSetupPayload) => {
-  const response = await getPrefab(Number(meta_id));
-  knightDataRef.value?.open({
-    schema: JSON.parse(response.data.data!),
-    data: JSON.parse(data),
-    callback: (setup: unknown) => {
-      sendRequest("setup-module", { uuid, setup } as Record<string, unknown>);
-    },
-  });
+// Legacy prefab parameters belong to this scene instance, never to the shared meta.
+const setupPrefab = async ({ uuid }: PrefabSetupPayload) => {
+  if (!legacyCompatibilityEnabled.value || !saveable.value) return;
+  const session = getHostSessionId();
+  const revision = legacyCompatibilityRevision;
+  try {
+    const before = await requestEditor("legacy-prefab-read", { uuid });
+    if (before.ok !== true)
+      throw new Error(String(before.error || "无法读取旧版预制体"));
+    const response = await getPrefab(Number(before.meta_id));
+    if (
+      session !== getHostSessionId() ||
+      revision !== legacyCompatibilityRevision ||
+      !legacyCompatibilityEnabled.value
+    )
+      return;
+    if (!isLegacyPrefabFlag(response.data.prefab))
+      throw new Error("该对象不是旧版预制体");
+    const form = legacyPrefabForm(response.data.info, before.data);
+    knightDataRef.value?.open({
+      ...form,
+      callback: async (setup: Record<string, unknown>) => {
+        if (
+          session !== getHostSessionId() ||
+          revision !== legacyCompatibilityRevision ||
+          !legacyCompatibilityEnabled.value ||
+          !saveable.value
+        )
+          throw new Error("场景已改变，请重新打开参数设置");
+        const result = await requestEditor("legacy-prefab-update", {
+          uuid,
+          meta_id: before.meta_id,
+          sceneUuid: before.sceneUuid,
+          expectedData: before.data,
+          setup: { ...form.data, ...setup },
+        });
+        if (result.ok !== true)
+          throw new Error(String(result.error || "参数更新失败"));
+      },
+    });
+  } catch (error) {
+    ElMessage.error(
+      error instanceof Error ? error.message : "旧版预制体参数加载失败"
+    );
+  }
 };
 
-// 添加预制件
-//const addPrefab = () => {
-//  prefabDialogRef.value?.open(id.value);
-//};
+let prefabOwner: { id: string; session: string | null | undefined } | null =
+  null;
+const selectedPrefab = async (payload: SelectedMetaPayload) => {
+  if (
+    !legacyCompatibilityEnabled.value ||
+    !prefabOwner ||
+    prefabOwner.id !== String(id.value) ||
+    prefabOwner.session !== getHostSessionId()
+  )
+    return;
+  await selected(payload);
+};
+const addPrefab = () => {
+  prefabOwner = { id: String(id.value), session: getHostSessionId() };
+  if (legacyCompatibilityEnabled.value && saveable.value)
+    prefabDialogRef.value?.open(undefined, id.value);
+};
 
 // 添加实体
 const addMeta = () => {
@@ -1042,6 +1124,9 @@ const addMeta = () => {
 
 // 选择元素后的回调
 const selected = async ({ data, setup, title }: SelectedMetaPayload) => {
+  if (!saveable.value) return;
+  if (isLegacyPrefabFlag(data?.prefab) && !legacyCompatibilityEnabled.value)
+    return;
   sendRequest("add-module", { data, setup, title } as Record<string, unknown>);
 };
 
@@ -1634,6 +1719,19 @@ const handleMessage = async (e: MessageEvent) => {
       if (event === "edit-meta") {
         const metaId = toMetaId(payload.meta_id);
         if (metaId !== null) {
+          const meta = verse.value?.metas?.find((item) => item.id === metaId);
+          if (isLegacyPrefabFlag(meta?.prefab)) {
+            if (typeof payload.uuid === "string") {
+              await setupPrefab({
+                meta_id: metaId,
+                uuid: payload.uuid,
+                data: "",
+              });
+            } else {
+              ElMessage.info("请在场景中选择旧版预制体，再打开参数设置");
+            }
+            break;
+          }
           const title = buildMetaSceneTitle(metaId, payload);
           router.push({
             path: "/meta/scene",
@@ -1644,6 +1742,8 @@ const handleMessage = async (e: MessageEvent) => {
         if (isPrefabSetupPayload(payload)) {
           setupPrefab(payload);
         }
+      } else if (event === "add-prefab") {
+        addPrefab();
       } else if (event === "add-meta") {
         addMeta();
       } else if (event === "release-verse") {

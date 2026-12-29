@@ -393,6 +393,48 @@ describe("beforeEach 守卫 — 有 token 时", () => {
     expect(next).toHaveBeenCalledWith("/401");
   });
 
+  it.each(["user", "manager", "admin", "root"])(
+    "%s 访问预制体插件继续遵守原 phototype 管理能力",
+    async (role) => {
+      mockUserInfo = { roles: [role], perms: [] };
+      const next = vi.fn();
+      await capturedBeforeEach!(
+        makeTo({
+          path: "/plugins/phototype",
+          params: { pluginId: "phototype" },
+          query: { pluginUrl: "/prefabs/edit?id=42" },
+        }),
+        makeFrom(),
+        next
+      );
+
+      if (role === "root") {
+        expect(next).toHaveBeenCalledWith();
+      } else {
+        expect(next).toHaveBeenCalledWith("/401");
+      }
+    }
+  );
+
+  it("预制体插件直达时等待加载身份并保留显式 capability 语义", async () => {
+    mockGetUserInfo.mockResolvedValue({
+      roles: ["root"],
+      perms: ["platform.phototypes.manage"],
+    });
+    const next = vi.fn();
+    await capturedBeforeEach!(
+      makeTo({
+        path: "/plugins/phototype",
+        params: { pluginId: "phototype" },
+      }),
+      makeFrom(),
+      next
+    );
+
+    expect(mockGetUserInfo).toHaveBeenCalledOnce();
+    expect(next).toHaveBeenCalledWith();
+  });
+
   it("root 可直接访问受保护路由", async () => {
     mockUserInfo = { roles: ["root"], perms: [] };
     const next = vi.fn();

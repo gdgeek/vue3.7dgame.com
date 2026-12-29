@@ -163,7 +163,12 @@ export class ConfigService {
         return { ...EMPTY_CONFIG };
       }
       logger.info(`Local config loaded: ${data.plugins.length} plugins`);
-      return normalizeConfig(data);
+      return normalizeConfig({
+        ...data,
+        plugins: data.plugins.filter(
+          (plugin) => !plugin.developmentOnly || import.meta.env.DEV
+        ),
+      });
     } catch (err) {
       logger.warn("Error loading local plugins.json:", err);
       return { ...EMPTY_CONFIG };

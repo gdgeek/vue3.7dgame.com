@@ -96,9 +96,63 @@ describe("ConfigService", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   describe("loadConfig", () => {
+    it("does not append the localhost-only prefab plugin in production without registration", async () => {
+      vi.stubEnv("DEV", false);
+      const builtin = makePlugin({ id: "system-admin" });
+      mockApiConfig(null);
+      mockLocalFetch(
+        makeConfig({
+          plugins: [
+            builtin,
+            makePlugin({
+              id: "phototype",
+              url: "http://localhost:3017/",
+              developmentOnly: true,
+            }),
+          ],
+        })
+      );
+
+      const result = await service.loadConfig();
+
+      expect(result.plugins).toEqual([builtin]);
+    });
+
+    it.each([true, false])(
+      "only overrides the registered prefab URL in development (DEV=%s)",
+      async (isDevelopment) => {
+        vi.stubEnv("DEV", isDevelopment);
+        const registeredPlugin = makePlugin({
+          id: "phototype",
+          url: "https://registered.example.com/",
+          accessScope: "root-only",
+        });
+        mockApiConfig(makeConfig({ plugins: [registeredPlugin] }));
+        mockLocalFetch(
+          makeConfig({
+            plugins: [
+              {
+                ...registeredPlugin,
+                url: "http://localhost:3017/",
+                developmentOnly: true,
+              },
+            ],
+          })
+        );
+
+        const result = await service.loadConfig();
+
+        expect(result.plugins).toHaveLength(1);
+        expect(result.plugins[0].url).toBe(
+          isDevelopment ? "http://localhost:3017/" : registeredPlugin.url
+        );
+      }
+    );
+
     it("should derive allowedOrigin from url when local plugins.json omits it", async () => {
       const localConfig = makeConfig({
         plugins: [

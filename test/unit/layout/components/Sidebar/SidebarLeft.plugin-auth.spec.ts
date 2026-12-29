@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, defineComponent, nextTick, reactive } from "vue";
 
 const mockEnsureAllEnabledPluginAccess = vi.fn();
+const mockAbilityCan = vi.fn<
+  (action: string, subject: { path?: string }) => boolean
+>(() => true);
 const mockMenuGroups = reactive<Array<Record<string, unknown>>>([]);
 const mockPluginsByGroup = reactive(
   new Map<string, Array<Record<string, unknown>>>()
@@ -59,7 +62,7 @@ vi.mock("@/store/modules/app", () => ({
 }));
 
 vi.mock("@casl/vue", () => ({
-  useAbility: vi.fn(() => ({ can: vi.fn(() => true) })),
+  useAbility: vi.fn(() => ({ can: mockAbilityCan })),
 }));
 
 vi.mock("@/utils/ability", () => ({
@@ -92,7 +95,7 @@ const RouterLinkStub = defineComponent({
     },
   },
   template:
-    "<a class='router-link-stub' :data-to='to'><slot :isActive='false' :navigate='navigate' /></a>",
+    "<a class='router-link-stub' :data-to=\"typeof to === 'string' ? to : to.path\" :data-query=\"typeof to === 'string' ? undefined : JSON.stringify(to.query)\"><slot :isActive='false' :navigate='navigate' /></a>",
 });
 const FontAwesomeIconStub = defineComponent({
   name: "FontAwesomeIcon",
@@ -156,6 +159,7 @@ function showVisiblePluginMenu() {
 
 describe("SidebarLeft plugin auth", () => {
   beforeEach(() => {
+    mockAbilityCan.mockReturnValue(true);
     mockCurrentRoute.path = "/home";
     mockDomainStore.voxelEnabled = false;
     mockPluginStore.initialized = false;
@@ -177,6 +181,75 @@ describe("SidebarLeft plugin auth", () => {
       .reverse()
       .forEach((fn) => fn());
     vi.clearAllMocks();
+  });
+
+  function configurePrefabManager(status = "visible") {
+    const prefabPlugin = {
+      pluginId: "phototype",
+      name: "Prefab Management",
+      group: "builtins",
+      order: 3,
+    };
+    mockPluginStore.initialized = true;
+    mockPluginStore.configuredEnabledPlugins = [prefabPlugin];
+    mockPluginStore.currentTokenPluginAccessStates = {
+      "phototype": status,
+    };
+    mockMenuGroups.push({
+      id: "builtins",
+      name: "Core Tools",
+      order: 99,
+    });
+    mockPluginsByGroup.set("builtins", [prefabPlugin]);
+  }
+
+  it.each([false, true])(
+    "keeps the prefab plugin in admin center without a duplicate tools entry (collapsed=%s)",
+    async (collapsed) => {
+      configurePrefabManager();
+      mockCurrentRoute.path = "/plugins/phototype";
+      const { el } = await mount(collapsed);
+      const links = el.querySelectorAll('[data-to="/plugins/phototype"]');
+
+      expect(links).toHaveLength(2);
+      for (const link of links) {
+        expect(link.getAttribute("data-query")).toBe(
+          JSON.stringify({ pluginUrl: "/prefabs" })
+        );
+        expect(link.textContent).toContain("phototype");
+      }
+      expect(el.textContent).not.toContain("sidebar.tools");
+      expect(el.querySelector('[data-to="/phototype/list"]')).toBeNull();
+      if (!collapsed) {
+        const submenu = links[1].closest(".submenu") as HTMLElement;
+        expect(submenu.style.display).not.toBe("none");
+      }
+    }
+  );
+
+  it.each(["unknown", "loading", "degraded", "forbidden"])(
+    "does not offer the prefab plugin while access is %s",
+    async (status) => {
+      configurePrefabManager(status);
+      const { el } = await mount();
+
+      expect(el.textContent).not.toContain("sidebar.prefabManagement");
+    }
+  );
+
+  it("requires the original root-only phototype menu ability", async () => {
+    configurePrefabManager();
+    mockAbilityCan.mockImplementation(
+      (_action, subject) => subject?.path !== "/phototype/list"
+    );
+    const { el } = await mount();
+
+    expect(el.textContent).not.toContain("sidebar.prefabManagement");
+  });
+
+  it("does not offer an unregistered or disabled prefab plugin", async () => {
+    const { el } = await mount();
+    expect(el.textContent).not.toContain("sidebar.prefabManagement");
   });
 
   it.each([false, true])(

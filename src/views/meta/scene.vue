@@ -1,5 +1,10 @@
 <template>
-  <div class="verse-scene">
+  <div class="verse-scene" :aria-busy="!editorLoading.ready.value">
+    <EditorLoadingOverlay
+      :blocked="!editorLoading.ready.value"
+      :failed="editorLoading.status.value === 'error'"
+      @retry="editorFrameKey += 1"
+    ></EditorLoadingOverlay>
     <phototype-dialog
       @selected="selectedPhototype"
       ref="phototypeDialogRef"

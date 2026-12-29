@@ -6,6 +6,10 @@ import authClient from "@/services/auth/authClient";
 const router = useRouter();
 import { useUserStore } from "@/store";
 import { useDomainStore } from "@/store/modules/domain";
+import {
+  PHOTOTYPE_CAPABILITY,
+  PHOTOTYPE_PLUGIN_ID,
+} from "@/plugin-system/utils/phototype";
 
 type RouteAccessUser = {
   roles?: string[] | null;
@@ -119,6 +123,12 @@ export function setupPermission() {
                   typeof capability === "string" && capability.length > 0
               )
             : [];
+
+          // Redirect routes do not run their own guards. Preserve the existing
+          // phototype capability on direct plugin URLs and legacy bookmarks.
+          if (to.params.pluginId === PHOTOTYPE_PLUGIN_ID) {
+            requiredCapabilities.push(PHOTOTYPE_CAPABILITY);
+          }
 
           if (requiredCapabilities.length > 0 || requiredRoles.length > 0) {
             const userStore = useUserStore();

@@ -3,11 +3,22 @@
  * 包含：用户管理、Phototype 管理、Game 等
  */
 import type { RouteRecordRaw } from "vue-router";
+import { phototypeLocation } from "@/plugin-system/utils/phototype";
 
 export const shouldRegisterVueFormDemoRoute = (isProduction: boolean) =>
   !isProduction;
 
 const managerChildren: RouteRecordRaw[] = [
+  {
+    path: "/plugins/prefab-manager",
+    name: "LegacyPrefabManagerPlugin",
+    redirect: (to) => ({
+      path: phototypeLocation().path,
+      query: to.query,
+      hash: to.hash,
+    }),
+    meta: { hidden: true },
+  },
   {
     path: "/manager/user",
     component: () => import("@/views/manager/user.vue"),
@@ -22,7 +33,7 @@ const managerChildren: RouteRecordRaw[] = [
   },
   {
     path: "/phototype/list",
-    component: () => import("@/views/phototype/list.vue"),
+    redirect: phototypeLocation(),
     name: "PhototypeList",
     meta: {
       title: "phototype.title",
@@ -34,6 +45,11 @@ const managerChildren: RouteRecordRaw[] = [
   },
   {
     path: "/phototype/edit",
+    redirect: (to) =>
+      phototypeLocation(
+        "edit",
+        Array.isArray(to.query.id) ? to.query.id[0] : to.query.id
+      ),
     name: "PhototypeEdit",
     meta: {
       title: "meta.edit",
@@ -42,7 +58,6 @@ const managerChildren: RouteRecordRaw[] = [
       roles: ["root"],
       requiredCapabilities: ["platform.phototypes.manage"],
     },
-    component: () => import("@/views/phototype/edit.vue"),
   },
 ];
 

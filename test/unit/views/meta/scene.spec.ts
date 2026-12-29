@@ -231,6 +231,15 @@ vi.mock("@/composables/useSceneSaveGuard", async (importOriginal) => {
   };
 });
 
+vi.mock("@/store/modules/domain", () => ({
+  useDomainStore: () => ({ legacyCompatibilityEnabled: false }),
+}));
+vi.mock("@/components/MrPP/PrefabDialog.vue", () => ({
+  default: defineComponent({ template: "<div />" }),
+}));
+vi.mock("@/components/MrPP/KnightDataDialog.vue", () => ({
+  default: defineComponent({ template: "<div />" }),
+}));
 vi.mock("@/components/MrPP/ResourceDialog.vue", () => ({
   default: defineComponent({
     name: "ResourceDialogStub",
