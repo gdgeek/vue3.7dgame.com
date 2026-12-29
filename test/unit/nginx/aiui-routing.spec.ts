@@ -53,7 +53,7 @@ describe("AIUI development proxy", () => {
       { ...dev, APP_AIUI_1_URL: "https://a.example.test" },
     ];
     for (const env of disabled) {
-      expect(render(env)).not.toContain("$aiui_pool");
+      expect(render(env)).not.toMatch(/\$aiui_(pool|upgrade|connection)/);
     }
     const active = render(dev);
     expect(active).toContain('split_clients "$request_id" $aiui_pool');
@@ -96,6 +96,23 @@ describe("AIUI development proxy", () => {
     }
   });
 
+  it("allows the complete AIX envelope and upgrades only classroom reads", () => {
+    const active = render(dev);
+    expect(active).toContain(
+      `client_max_body_size ${4 + 400000 + 2 * 1024 * 1024};`
+    );
+    expect(active).toContain(
+      'map "$request_method:$request_uri:$http_upgrade" $aiui_upgrade {\n    default "";'
+    );
+    const pattern = active.match(/"~([^"]+)" websocket;/)?.[1];
+    expect(pattern).toBe(
+      "^GET:/api-aiui/v1/classroom/[0-9a-f]{32}:(?i:websocket)$"
+    );
+    expect(active).toContain(
+      "map $aiui_upgrade $aiui_connection {\n    default close;\n    websocket upgrade;"
+    );
+  });
+
   it("forwards full paths, strips service credentials, fails over only on GET", () => {
     const active = render(dev);
     expect(active).toContain("location ^~ /api-aiui/v1/");
@@ -114,6 +131,9 @@ describe("AIUI development proxy", () => {
       expect(active).toContain("proxy_ssl_name $aiui_" + upstream + "_host;");
     }
     for (const directive of [
+      "proxy_http_version 1.1;",
+      "proxy_set_header Upgrade $aiui_upgrade;",
+      "proxy_set_header Connection $aiui_connection;",
       "proxy_next_upstream off;",
       'proxy_set_header X-AIUI-Service-Key "";',
       'proxy_set_header Cookie "";',

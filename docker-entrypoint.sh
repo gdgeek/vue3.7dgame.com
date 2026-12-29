@@ -373,6 +373,9 @@ valid_aiui_origin() {
 aiui_proxy() {
   printf '%s\n' "
         proxy_pass \$aiui_$1_url\$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$aiui_upgrade;
+        proxy_set_header Connection \$aiui_connection;
         proxy_next_upstream off;
         proxy_ssl_server_name on;
         proxy_ssl_name \$aiui_$1_host;
@@ -413,10 +416,23 @@ generate_aiui_config() {
   # Derive SNI and Host from the validated origins. Never use a third backend.
   APP_AIUI_1_HOST="" APP_AIUI_2_HOST="" APP_AIUI_1_WEIGHT="" APP_AIUI_2_WEIGHT="" APP_AIUI_3_URL="" \
     generate_lb_config "APP_AIUI" "/api-aiui/v1/" "aiui" "no"
+  # Only the exact query-free public classroom reader supports a WebSocket.
+  LB_HTTP_BLOCK="${LB_HTTP_BLOCK}
+map \"\$request_method:\$request_uri:\$http_upgrade\" \$aiui_upgrade {
+    default \"\";
+    \"~^GET:/api-aiui/v1/classroom/[0-9a-f]{32}:(?i:websocket)\$\" websocket;
+}
+map \$aiui_upgrade \$aiui_connection {
+    default close;
+    websocket upgrade;
+}
+"
+  # AIX envelope: 4-byte length + 400000 bytes of JSON + 2 MiB of binary.
+  # The service separately enforces each component limit.
   AIUI_LOCATIONS="
     location ^~ /api-aiui/v1/ {
         if (\$host !~ ^(d[.])?dev[.]xrugc[.]com\$) { return 404; }
-        client_max_body_size 400000;
+        client_max_body_size 2497156;
         proxy_intercept_errors on;
         if (\$request_method = GET) {
             error_page 502 503 504 = @aiui_failover;
