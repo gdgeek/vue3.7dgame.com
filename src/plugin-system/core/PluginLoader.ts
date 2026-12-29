@@ -87,6 +87,21 @@ export class PluginLoader {
     iframe.setAttribute("allow", "clipboard-write; clipboard-read");
     iframe.title = manifest.name;
 
+    if (import.meta.env.DEV) {
+      // Local ports share cookies. An unrelated app's cookies can exceed a
+      // plugin server's header limit before its document can send READY.
+      // Local plugins authenticate via INIT, independently of host cookies.
+      const target = new URL(iframeUrl);
+      const host = window.location;
+      if (
+        ["localhost", "127.0.0.1", "[::1]"].includes(host.hostname) &&
+        target.hostname === host.hostname &&
+        target.protocol === host.protocol &&
+        target.port !== host.port
+      )
+        iframe.setAttribute("credentialless", "");
+    }
+
     // Style: fill container
     iframe.style.width = "100%";
     iframe.style.height = "100%";
