@@ -6,6 +6,7 @@ import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
 import { library } from "@fortawesome/fontawesome-svg-core";
 import * as solidIcons from "@/plugins/fontawesome-icons";
 import { registerAppleLogin } from "@/plugins/appleLogin";
+import { homeProfile } from "@/services/auth/homeProfile";
 import env, { initializeDeploymentConfig } from "@/environment";
 import "element-plus/dist/index.css";
 import { ability } from "@/ability";
@@ -65,6 +66,9 @@ import {
 } from "@/composables/useUrlSettings";
 
 async function bootstrapApp() {
+  // Start the same-origin, read-only profile request while deployment and
+  // locale settings load. Vue still owns publication of the verified user.
+  homeProfile.start(window.location);
   await initializeDeploymentConfig();
 
   if (env.featureEnabled("appleLogin", env.deploymentMode() !== "local")) {

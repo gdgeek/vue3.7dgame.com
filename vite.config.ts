@@ -1,5 +1,6 @@
 import { startupBudget } from "./build/vite-plugin-startup-budget";
 import { appReleasePlugin } from "./build/vite-plugin-app-release";
+import { homePreload } from "./build/vite-plugin-home-preload";
 import vue from "@vitejs/plugin-vue";
 import vueJsx from "@vitejs/plugin-vue-jsx";
 import { UserConfig, ConfigEnv, loadEnv, defineConfig } from "vite";
@@ -156,6 +157,7 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
     plugins: [
       appReleasePlugin(__APP_INFO__.buildTimestamp),
       startupBudget(),
+      homePreload(),
       vue(),
       // jsx、tsx语法支持
       vueJsx(),
@@ -311,6 +313,9 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
       },
     },
     define: {
+      "import.meta.env.VITE_WEBXR_OFFLINE_ZH": JSON.stringify(
+        env.VITE_WEBXR_OFFLINE_ZH === "true" ? "true" : "false"
+      ),
       "import.meta.env.VITE_APP_STUDIO_AVAILABLE": JSON.stringify(
         String(studioAvailable)
       ),

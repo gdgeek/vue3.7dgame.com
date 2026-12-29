@@ -142,7 +142,7 @@ async function loadProfile() {
     const session = authClient.getSessionVersion();
     const accessToken = authClient.getAccessToken();
     try {
-      await userStore.getUserInfo();
+      await userStore.getUserInfo("startup");
     } catch (error) {
       if (
         isCancel(error) ||

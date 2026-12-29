@@ -6,6 +6,7 @@ import { UserInfoType } from "@/api/user/model";
 import { login as wechatLogin } from "@/api/v1/wechat";
 import type { WechatLoginRequest } from "@/api/v1/types/wechat";
 import { putUserData } from "@/api/v1/user";
+import { homeProfile } from "@/services/auth/homeProfile";
 import authClient from "@/services/auth/authClient";
 import { normalizeLoginError } from "@/services/auth/loginError";
 import { signalSensitiveRuntimeActivity } from "@/services/security/sensitiveRuntimeActivity";
@@ -176,15 +177,18 @@ export const useUserStore = defineStore(
       }
     };
 
-    const loadUserInfo = async (version: number, owner: ProfileRead) => {
+    const loadUserInfo = async (
+      version: number,
+      owner: ProfileRead,
+      source?: "startup"
+    ) => {
       try {
         signalSensitiveRuntimeActivity();
-        const response = await authClient.getCurrentUser(
-          owner.controller.signal,
-          (token) => {
-            owner.token = token;
-          }
-        );
+        const read =
+          source === "startup" ? homeProfile.read : authClient.getCurrentUser;
+        const response = await read(owner.controller.signal, (token) => {
+          owner.token = token;
+        });
         if (version !== readVersion) return;
         if (!response || !response.success) {
           logger.error("Verification failed, please Login again.");
@@ -206,14 +210,14 @@ export const useUserStore = defineStore(
     };
 
     /** 启动和路由守卫只共享同一凭据下尚未完成的读取。 */
-    const getUserInfo = () => {
+    const getUserInfo = (source?: "startup") => {
       const token = authClient.getAccessToken();
       if (pendingRead && pendingRead.owner.token === token)
         return pendingRead.promise;
       const version = ++readVersion;
       pendingRead?.owner.controller.abort();
       const owner = { token, controller: new AbortController() };
-      const promise = loadUserInfo(version, owner).finally(() => {
+      const promise = loadUserInfo(version, owner, source).finally(() => {
         if (version === readVersion) pendingRead = undefined;
       });
       pendingRead = { owner, promise };

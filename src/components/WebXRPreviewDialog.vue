@@ -198,8 +198,8 @@ async function toggleVoice() {
     let available = await localVoice();
     if (signal.aborted) return;
     if (
-      !available &&
       import.meta.env.VITE_WEBXR_OFFLINE_ZH === "true" &&
+      !available &&
       window.isSecureContext &&
       typeof navigator.mediaDevices?.getUserMedia === "function" &&
       typeof window.AudioWorkletNode === "function"

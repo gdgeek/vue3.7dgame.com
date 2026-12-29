@@ -420,6 +420,26 @@ describe("App.vue route transition key", () => {
     expect(probeStats.unmounted).toBe(1);
   });
 
+  it("loads the profile without waiting for branding", async () => {
+    let finish!: () => void;
+    mockFetchDomainInfo.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+    );
+    mockAuthClient.getAccessToken.mockReturnValue("test-user");
+    const before = window.location.href;
+    window.history.replaceState(null, "", "/home/index");
+    try {
+      await mountApp();
+      expect(mockGetUserInfo).toHaveBeenCalledWith("startup");
+      expect(mockGetUserInfo).toHaveBeenCalledTimes(1);
+    } finally {
+      window.history.replaceState(null, "", before);
+      finish();
+    }
+  });
+
   it("does not request user info when startup has no access token", async () => {
     await mountApp();
 
