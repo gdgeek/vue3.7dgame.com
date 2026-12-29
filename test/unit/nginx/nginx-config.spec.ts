@@ -175,6 +175,27 @@ describe("nginx.conf.template — static proxy location blocks", () => {
     expect(block).not.toContain("public, immutable");
   });
 
+  it("keeps the actual SPA fallback fresh on repeated plugin visits", () => {
+    // An exact location takes precedence over the general HTML rule.
+    const block = extractLocationBlock(nginxConfig, "= /index.html");
+    expect(block).toContain("internal;");
+    expect(block).toContain(
+      'add_header Cache-Control "no-cache, no-store, must-revalidate" always'
+    );
+  });
+
+  it.each(["/app-release.json", "/config/plugins.json"])(
+    "serves %s fresh and never falls through to the SPA",
+    (path) => {
+      const block = extractLocationBlock(nginxConfig, "= " + path);
+      expect(block).toContain(
+        'add_header Cache-Control "no-cache, no-store, must-revalidate" always'
+      );
+      expect(block).toContain("try_files $uri =404");
+      expect(block).not.toContain("immutable");
+    }
+  );
+
   it("serves white-label domain JSON without caching", () => {
     const block = extractLocationBlock(nginxConfig, "^~ /config/domains/");
 

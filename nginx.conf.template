@@ -180,6 +180,17 @@ server {
         try_files $uri =404;
     }
 
+    # These URLs stay the same across releases and container restarts.
+    location = /app-release.json {
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        try_files $uri =404;
+    }
+
+    location = /config/plugins.json {
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        try_files $uri =404;
+    }
+
     # White-label domain JSON is runtime configuration, not build output.
     location ^~ /config/domains/ {
         default_type application/json;
@@ -258,5 +269,8 @@ server {
 
     location = /index.html {
         internal;
+        # SPA routes reach this exact location, bypassing the HTML regex.
+        # An old entry page can reference chunks removed by the next release.
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
     }
 }
