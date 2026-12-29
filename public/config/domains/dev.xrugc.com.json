@@ -6,7 +6,8 @@
     "blog": "",
     "features": {
       "legacyCompatibility": true,
-      "voxel": true
+      "voxel": true,
+      "subtitle": true
     }
   },
   "configs": {

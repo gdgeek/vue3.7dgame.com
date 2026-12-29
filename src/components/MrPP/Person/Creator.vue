@@ -15,7 +15,7 @@
         prop="username"
         style="margin-bottom: 26px"
       >
-        <el-input v-model="form.username" suffix-icon="el-icon-user"></el-input>
+        <el-input v-model="form.username" :suffix-icon="User"></el-input>
       </el-form-item>
       <el-form-item
         :label="$t('manager.creator.form.label2')"
@@ -25,7 +25,7 @@
         <el-input
           v-model="form.password"
           autocomplete="off"
-          suffix-icon="el-icon-lock"
+          :suffix-icon="Lock"
           type="password"
         ></el-input>
       </el-form-item>
@@ -38,7 +38,7 @@
           v-model="form.checkPassword"
           type="password"
           autocomplete="off"
-          suffix-icon="el-icon-view"
+          :suffix-icon="View"
         ></el-input>
       </el-form-item>
     </el-form>
@@ -55,6 +55,7 @@
 </template>
 
 <script setup lang="ts">
+import { Lock, User, View } from "@element-plus/icons-vue";
 import { logger } from "@/utils/logger";
 import { FormInstance } from "element-plus";
 import { postPerson } from "@/api/v1/person";

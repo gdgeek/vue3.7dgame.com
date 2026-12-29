@@ -18,6 +18,7 @@ export function useEditorLoading(options: {
   target: () => unknown;
   probe: () => Promise<Record<string, unknown>>;
   timeoutMs?: number;
+  onTimeout?: () => void;
 }) {
   const status = ref<"loading" | "ready" | "error">("loading");
   const error = ref<string | null>(null);
@@ -37,6 +38,16 @@ export function useEditorLoading(options: {
     status.value = "error";
     progress.value = { ...progress.value, phase: "error" };
   };
+  const armDeadline = (connecting = false) => {
+    clearTimeout(deadline);
+    deadline = setTimeout(
+      () => {
+        fail("timeout");
+        options.onTimeout?.();
+      },
+      options.timeoutMs ?? (connecting ? 15_000 : 60_000)
+    );
+  };
   const start = () => {
     stop();
     if (!active) return;
@@ -46,7 +57,7 @@ export function useEditorLoading(options: {
       options.initialized() ? "initializing" : "connecting"
     );
     const current = generation;
-    deadline = setTimeout(() => fail("timeout"), options.timeoutMs ?? 60000);
+    armDeadline(!options.initialized());
     const check = async () => {
       if (current !== generation || !options.initialized()) return;
       try {
@@ -116,6 +127,11 @@ export function useEditorLoading(options: {
     stop();
   });
   const setPhase = (phase: EditorLoadPhase) => {
+    if (phase === "data" && active) {
+      status.value = "loading";
+      error.value = null;
+      armDeadline();
+    }
     progress.value = emptyEditorProgress(phase);
   };
   return {

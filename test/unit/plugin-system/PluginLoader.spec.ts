@@ -107,7 +107,7 @@ describe("PluginLoader", () => {
       expect(result.pluginId).toBe("my-plugin");
       expect(result.iframe).toBeInstanceOf(HTMLIFrameElement);
       expect(result.origin).toBe(manifest.allowedOrigin);
-      expect(result.state).toBe("active");
+      expect(result.state).toBe("loading");
       expect(result.loadedAt).toBeGreaterThanOrEqual(before);
     });
 

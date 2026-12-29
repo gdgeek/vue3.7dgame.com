@@ -459,6 +459,7 @@
 </template>
 
 <script setup lang="ts">
+import { Male, Female } from "@element-plus/icons-vue";
 import { useUserStore } from "@/store/modules/user";
 import TransitionWrapper from "@/components/TransitionWrapper.vue";
 import { ElMessage } from "element-plus";

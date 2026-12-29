@@ -83,8 +83,10 @@
                       class="script-action-button"
                       type="primary"
                       size="small"
-                      :title="$t('route.project.sceneEditor')"
-                      :aria-label="$t('route.project.sceneEditor')"
+                      v-bind="{
+                        title: $t('route.project.sceneEditor'),
+                        'aria-label': $t('route.project.sceneEditor'),
+                      }"
                       @click="goBackToSceneEditor"
                     >
                       <font-awesome-icon
@@ -100,8 +102,10 @@
                       class="script-action-button script-save-button"
                       type="primary"
                       size="small"
-                      :title="$t('verse.view.script.save')"
-                      :aria-label="$t('verse.view.script.save')"
+                      v-bind="{
+                        title: $t('verse.view.script.save'),
+                        'aria-label': $t('verse.view.script.save'),
+                      }"
                       :loading="editorContentLoading || isSaving"
                       :disabled="!saveable || editorContentLoading || isSaving"
                       @click="save"
@@ -128,29 +132,28 @@
                 >
                   <el-main
                     class="blockly-editor-main"
-                    :aria-busy="editorContentLoading"
+                    v-bind="{
+                      'aria-busy': editorContentLoading && !sessionFailed,
+                    }"
                   >
-                    <div
-                      v-if="editorContentLoading"
-                      class="script-editor-loading-indicator"
-                      role="status"
-                      :aria-label="$t('common.editorLoading.message')"
-                    >
-                      <el-icon class="script-editor-loading-spinner is-loading">
-                        <Loading></Loading>
-                      </el-icon>
-                    </div>
+                    <EditorLoadingOverlay
+                      :blocked="editorContentLoading"
+                      :failed="sessionFailed"
+                      :progress="sessionProgress"
+                      @retry="retrySession"
+                    ></EditorLoadingOverlay>
                     <iframe
+                      v-if="sessionAvailable"
                       :key="editorFrameKey"
+                      :title="t('route.project.scriptEditor')"
                       style="width: 100%; height: 100%; padding: 0; margin: 0"
                       class="blockly-editor-frame"
                       scrolling="no"
                       :id="embedded ? 'verse-script-editor' : 'editor'"
                       ref="editor"
-                      :inert="editorContentLoading"
+                      :inert="editorContentLoading || undefined"
                       :tabindex="editorContentLoading ? -1 : 0"
                       :src="src"
-                      @load="handleEditorFrameLoad"
                     ></iframe>
                   </el-main>
                 </el-tab-pane>
@@ -253,7 +256,7 @@
 </template>
 
 <script setup lang="ts">
-// @ts-nocheck
+import vHighlight from "@/directive/highlight";
 import { readBackScenePublication } from "@/utils/scenePublicationAcknowledgement";
 import PublicationHistoryDialog from "@/components/MrPP/PublicationHistoryDialog.vue";
 import { createPublicationHistoryTools } from "@/services/webmcp/publication-history-tools";
@@ -287,7 +290,7 @@ import {
   type VerseData,
   type VerseMetasWithJsCode,
 } from "@/api/v1/verse";
-import { getMeta } from "@/api/v1/meta";
+import { getMeta, type metaInfo } from "@/api/v1/meta";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { takePhoto } from "@/api/v1/verse";
@@ -299,6 +302,8 @@ import {
   type ScriptSaveTrigger,
 } from "@/composables/useScriptEditorBase";
 import { CopyDocument, Loading } from "@element-plus/icons-vue";
+import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
+import { useScriptSession } from "@/composables/useScriptSession";
 import ScriptDraftDialog from "@/components/ScriptDraftDialog.vue";
 import {
   useEditorVersionToolbar,
@@ -343,7 +348,7 @@ const props = withDefaults(
   defineProps<{
     embedded?: boolean;
     verseId?: number;
-    sceneData?: unknown;
+    sceneData?: VerseData["data"];
     beforePublish?: () => Promise<void>;
   }>(),
   { embedded: false }
@@ -354,10 +359,13 @@ const emit = defineEmits<{
 }>();
 
 // ---------- Verse 专有状态 ----------
-const loading = ref(false);
+// 编辑中的场景既有已保存的运行时实体，也可能有尚未发布的实体。
+type PreviewScene = Omit<VerseMetasWithJsCode, "metas"> & {
+  metas: Array<meta | metaInfo>;
+};
 const verse = ref<VerseData>();
-const verseMetasWithJsCodeData = ref<VerseMetasWithJsCode>();
-const verseMetasWithLuaCodeData = ref<VerseMetasWithJsCode>();
+const verseMetasWithJsCodeData = ref<PreviewScene>();
+const verseMetasWithLuaCodeData = ref<PreviewScene>();
 const route = useRoute();
 const router = useRouter();
 const id = computed(() => props.verseId ?? parseInt(route.query.id as string));
@@ -384,7 +392,7 @@ type LoadedMetaOption = {
   name: string;
 };
 
-const selectedLoadedMetaId = ref<number | null>(null);
+const selectedLoadedMetaId = ref<number>();
 const loadedMetaOptions = computed<LoadedMetaOption[]>(() => {
   const metas = Array.isArray(verse.value?.metas) ? verse.value!.metas : [];
   if (metas.length === 0) return [];
@@ -490,7 +498,7 @@ const readSavedEditorSnapshot = () => {
   };
 };
 
-const getMetaJavaScriptCode = (meta: VerseMeta | meta): string => {
+const getMetaJavaScriptCode = (meta: VerseMeta | meta | metaInfo): string => {
   const candidate = meta as VerseMeta;
   if (typeof candidate.script === "string") return candidate.script;
   if (typeof candidate.js === "string") return candidate.js;
@@ -507,7 +515,7 @@ const getMetaJavaScriptCode = (meta: VerseMeta | meta): string => {
 };
 
 const loadMetaJavaScriptCode = async (
-  metas: Array<VerseMeta | meta>,
+  metas: Array<VerseMeta | meta | metaInfo>,
   signal?: AbortSignal
 ) => {
   const directScripts = metas.map((metaItem) => ({
@@ -600,12 +608,12 @@ const postScript = async (
   message: EditorPostPayload,
   context: { trigger: ScriptSaveTrigger; write?: WriteOptions }
 ) => {
-  if (verse.value === null) {
+  if (!verse.value) {
     const errorMessage = t("verse.view.script.error1");
     ElMessage.error(errorMessage);
     throw new Error(errorMessage);
   }
-  if (!verse.value!.editable) {
+  if (!verse.value.editable) {
     const errorMessage = t("verse.view.script.error2");
     ElMessage.error(errorMessage);
     throw new Error(errorMessage);
@@ -730,7 +738,8 @@ const {
   clearDraftHistory,
   restoreDraftVersion,
   reloadEditorFrame,
-  handleEditorFrameLoad,
+  editorTransportReady,
+  editorInitFailed,
   decompressBlockly,
   isReady,
   copyCode,
@@ -768,9 +777,21 @@ const toolbarStatus = computed<EditorToolbarStatus>(() => {
   }
   return "saved";
 });
-const editorContentLoading = computed(
-  () => loading.value || !editorContentReady.value
-);
+const {
+  available: sessionAvailable,
+  blocked: editorContentLoading,
+  failed: sessionFailed,
+  progress: sessionProgress,
+  retry: retrySession,
+} = useScriptSession({
+  owner: () => (props.embedded || route.name === "Script" ? id.value : null),
+  read: loadVerseScriptSession,
+  frameKey: editorFrameKey,
+  connected: editorTransportReady,
+  ready: editorContentReady,
+  initFailed: editorInitFailed,
+  reload: reloadEditorFrame,
+});
 
 const requireSuccessfulWebMcpResponse = (response: Record<string, unknown>) => {
   if (response.ok !== true) {
@@ -1336,87 +1357,77 @@ const handleUnityPreviewLoad = unityPreview.handleLoad;
 const handleUnityPreviewClosed = unityPreview.handleClosed;
 
 // ---------- 加载 Verse 脚本会话 ----------
-const loadVerseScriptSession = async () => {
-  if (!isScriptViewActive || (!props.embedded && route.name !== "Script"))
-    return;
-  if (!Number.isFinite(id.value)) return;
-  const requestedId = id.value;
-  const loadSequence = ++verseLoadSequence;
-  try {
-    loading.value = true;
-    map.clear();
-    verseMetasWithLuaCodeData.value = undefined;
-    verseMetasWithJsCodeData.value = undefined;
-    metasJavaScriptCode.value = "";
-    unityPreviewRuntimeVerseId = null;
-    const response = await getVerse(
-      id.value,
-      "metas, module, share, verseCode"
+async function loadVerseScriptSession(
+  requestedId: number,
+  signal: AbortSignal
+) {
+  verse.value = undefined;
+  verseLoadSequence++;
+  map.clear();
+  verseMetasWithLuaCodeData.value = undefined;
+  verseMetasWithJsCodeData.value = undefined;
+  metasJavaScriptCode.value = "";
+  unityPreviewRuntimeVerseId = null;
+  const response = await getVerse(
+    requestedId,
+    "metas, module, share, verseCode",
+    "lua",
+    signal,
+    { skipErrorMessage: true }
+  );
+  if (signal.aborted) return;
+  if (response.data?.id !== requestedId) throw new Error("Unexpected scene");
+  let loadedVerse = response.data;
+  if (props.embedded && props.sceneData) {
+    const modules =
+      (props.sceneData as VerseEntityNode).children?.modules ?? [];
+    const metaIds = [
+      ...new Set(
+        modules
+          .map((item) => Number(item.parameters?.meta_id))
+          .filter((value) => value > 0)
+      ),
+    ];
+    const knownMetas = new Map(
+      (loadedVerse.metas ?? []).map((meta) => [Number(meta.id), meta])
     );
-    if (loadSequence !== verseLoadSequence || requestedId !== id.value) return;
-    verse.value = response.data;
-    if (props.embedded && props.sceneData) {
-      verse.value = { ...verse.value, data: props.sceneData };
-      const modules =
-        (props.sceneData as VerseEntityNode).children?.modules ?? [];
-      const metaIds = [
-        ...new Set(
-          modules
-            .map((item) => Number(item.parameters?.meta_id))
-            .filter((value) => value > 0)
-        ),
-      ];
-      const knownMetas = new Map(
-        (verse.value.metas ?? []).map((meta) => [Number(meta.id), meta])
-      );
-      const metas = await Promise.all(
-        metaIds.map(
-          async (metaId) =>
-            knownMetas.get(metaId) ??
-            (await getMeta(metaId, { expand: "events,metaCode,resources" }))
-              .data
-        )
-      );
-      if (loadSequence !== verseLoadSequence || requestedId !== id.value)
-        return;
-      verse.value = { ...verse.value, metas };
-    }
-    logger.error(verse.value);
-    logger.log("Verse", verse.value);
-    if (verse.value && verse.value.data) {
-      const data = verse.value.data;
-      (data as VerseEntityNode).children?.modules?.forEach((module) => {
-        if (!module.parameters?.meta_id || !module.parameters?.uuid) return;
-        const key = module.parameters.meta_id.toString();
-        const entry = {
-          uuid: module.parameters.uuid,
-          title: module.parameters.title || "",
-        };
-        const arr = map.get(key) || [];
-        arr.push(entry);
-        map.set(key, arr);
-      });
-    }
-    const savedSnapshot = readSavedEditorSnapshot();
-    if (savedSnapshot) {
-      beginEditorSession(savedSnapshot, `verse:${verse.value!.id}`);
-    }
-    initEditor();
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error));
-  } finally {
-    if (loadSequence === verseLoadSequence) {
-      loading.value = false;
-    }
+    const metas = await Promise.all(
+      metaIds.map(
+        async (metaId) =>
+          knownMetas.get(metaId) ??
+          (
+            await getMeta(
+              metaId,
+              { expand: "events,metaCode,resources" },
+              signal,
+              { skipErrorMessage: true }
+            )
+          ).data
+      )
+    );
+    if (signal.aborted) return;
+    loadedVerse = { ...loadedVerse, data: props.sceneData, metas };
   }
-};
-
-onMounted(loadVerseScriptSession);
-onActivated(() => {
-  if (!verse.value || verse.value.id !== id.value) {
-    void loadVerseScriptSession();
+  verse.value = loadedVerse;
+  if (verse.value && verse.value.data) {
+    const data = verse.value.data;
+    (data as VerseEntityNode).children?.modules?.forEach((module) => {
+      if (!module.parameters?.meta_id || !module.parameters?.uuid) return;
+      const key = module.parameters.meta_id.toString();
+      const entry = {
+        uuid: module.parameters.uuid,
+        title: module.parameters.title || "",
+      };
+      const arr = map.get(key) || [];
+      arr.push(entry);
+      map.set(key, arr);
+    });
   }
-});
+  const savedSnapshot = readSavedEditorSnapshot();
+  if (savedSnapshot) {
+    beginEditorSession(savedSnapshot, `verse:${verse.value!.id}`);
+  }
+}
 
 if (!props.embedded) {
   onBeforeRouteUpdate(async (to, from, next) => {
@@ -1434,17 +1445,6 @@ if (!props.embedded) {
     await unityPreview.close();
   });
 }
-
-watch(id, (nextId, previousId) => {
-  if (
-    isScriptViewActive &&
-    (props.embedded || route.name === "Script") &&
-    Number.isFinite(nextId) &&
-    nextId !== previousId
-  ) {
-    void loadVerseScriptSession();
-  }
-});
 
 let runtimeWebMcpLifecycle: AbortController | null = null;
 const getSceneRuntimePreviewStatus = () => ({
@@ -1714,27 +1714,6 @@ defineExpose({
   background: var(--bg-card, #fff);
   border: 0;
   border-radius: inherit;
-}
-
-.script-editor-loading-indicator {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: wait;
-  background: var(--el-mask-color, rgb(255 255 255 / 90%));
-}
-
-.script-editor-loading-spinner {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  font-size: 22px;
-  color: var(--primary-color, #06a7ee);
 }
 
 .dark-theme :deep(.hljs) {

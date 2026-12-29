@@ -1,6 +1,6 @@
 <template>
   <Teleport to="body">
-    <Transition name="panel-fade">
+    <Transition name="panel-fade" @after-leave="restoreFocus">
       <div
         v-if="modelValue"
         class="detail-panel-overlay"
@@ -10,19 +10,39 @@
         <Transition name="panel-slide">
           <div
             v-if="modelValue"
+            ref="panelRef"
+            role="dialog"
+            aria-modal="true"
+            :aria-labelledby="titleId"
             class="detail-panel"
             :style="{ width: panelWidth }"
           >
+            <!-- 与 Element Plus 对话框共用焦点栈，子弹窗打开时自动暂停外层。 -->
+            <FocusTrap
+              :focus-trap-el="panelRef"
+              loop
+              trapped
+              @focusout-prevented="handleFocusOut"
+              @release-requested="handleEscape"
+            ></FocusTrap>
             <!-- Header -->
             <div class="panel-header">
-              <h3 class="panel-title">{{ title || t("ui.resourceDetail") }}</h3>
-              <button class="panel-close" @click="handleClose">
-                <font-awesome-icon :icon="['fas', 'xmark']"></font-awesome-icon>
+              <h3 :id="titleId" class="panel-title">
+                {{ title || t("ui.resourceDetail") }}
+              </h3>
+              <button
+                ref="closeRef"
+                type="button"
+                class="panel-close"
+                :aria-label="t('ui.close')"
+                @click="handleClose"
+              >
+                <ThemeIcon name="xmark"></ThemeIcon>
               </button>
             </div>
 
             <!-- Content -->
-            <div class="panel-body" v-loading="loading">
+            <div class="panel-body" v-loading="loading" :aria-busy="loading">
               <!-- Preview Area -->
               <div class="panel-preview" :style="{ height: previewHeight }">
                 <slot name="preview">
@@ -40,15 +60,19 @@
                 <!-- Name with inline edit -->
                 <div class="info-name-section">
                   <div v-if="!isEditing" class="info-name-row">
-                    <h4 class="info-name">{{ name }}</h4>
+                    <h4 class="info-name">
+                      <slot name="name">{{ name }}</slot>
+                    </h4>
                     <button
                       v-if="editable"
+                      ref="renameRef"
+                      type="button"
+                      :disabled="loading"
                       class="btn-icon-only"
+                      :aria-label="t('common.rename')"
                       @click="startEditing"
                     >
-                      <font-awesome-icon
-                        :icon="['fas', 'pen-to-square']"
-                      ></font-awesome-icon>
+                      <ThemeIcon name="pen-to-square"></ThemeIcon>
                     </button>
                   </div>
                   <div v-else class="info-name-edit">
@@ -56,9 +80,9 @@
                       ref="nameInputRef"
                       v-model="editingName"
                       type="text"
+                      :aria-label="t('common.name')"
                       class="name-input"
-                      @keyup.enter="saveEdit"
-                      @keyup.escape="cancelEdit"
+                      @keydown.enter="handleEditEnter"
                     />
                     <div class="edit-actions">
                       <button class="btn-edit-cancel" @click="cancelEdit">
@@ -67,7 +91,7 @@
                       <button
                         class="btn-edit-save"
                         @click="saveEdit"
-                        :disabled="!editingName.trim()"
+                        :disabled="loading || !editingName.trim()"
                       >
                         {{ t("ui.save") }}
                       </button>
@@ -183,7 +207,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
+import ThemeIcon from "@/components/ThemeIcon.vue";
+import { ref, computed, watch, nextTick, onBeforeUnmount, useId } from "vue";
+import FocusTrap from "element-plus/es/components/focus-trap/index";
 import { useI18n } from "vue-i18n";
 
 const { t } = useI18n();
@@ -213,6 +239,7 @@ interface Props {
   width?: string;
   actionLayout?: "stacked" | "grid";
   zIndex?: number;
+  closeOnEscape?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -233,6 +260,7 @@ const props = withDefaults(defineProps<Props>(), {
   width: "840px",
   actionLayout: "stacked",
   zIndex: 2000,
+  closeOnEscape: true,
 });
 
 const emit = defineEmits<{
@@ -246,6 +274,30 @@ const emit = defineEmits<{
 
 const panelWidth = computed(() => props.width);
 const overlayZIndex = computed(() => props.zIndex);
+const titleId = useId();
+const panelRef = ref<HTMLElement>();
+const renameRef = ref<HTMLButtonElement>();
+const closeRef = ref<HTMLButtonElement>();
+
+// 离场动画结束后，若焦点已移到另一个对话框或页面则不抢回。
+let opener: HTMLElement | null = null;
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (open && document.activeElement instanceof HTMLElement) {
+      opener = document.activeElement;
+    }
+  },
+  { immediate: true }
+);
+
+const restoreFocus = () => {
+  if (opener?.isConnected && document.activeElement === document.body) {
+    opener.focus({ preventScroll: true });
+  }
+  opener = null;
+};
+onBeforeUnmount(() => nextTick(restoreFocus));
 
 // Inline editing state
 const isEditing = ref(false);
@@ -262,47 +314,53 @@ const startEditing = () => {
 };
 
 const cancelEdit = () => {
+  if (!isEditing.value) return;
   isEditing.value = false;
   editingName.value = "";
+  nextTick(() => {
+    if (!props.modelValue || document.activeElement !== document.body) return;
+    const target = props.editable && !props.loading ? renameRef : closeRef;
+    target.value?.focus();
+  });
 };
+
+watch(
+  [() => props.name, () => props.editable, () => props.modelValue],
+  cancelEdit
+);
 
 const saveEdit = () => {
-  if (editingName.value.trim() && editingName.value !== props.name) {
-    emit("rename", editingName.value.trim());
+  const name = editingName.value.trim();
+  if (!name || !props.editable || props.loading) return;
+  if (name !== props.name) {
+    emit("rename", name);
   }
-  isEditing.value = false;
+  cancelEdit();
 };
 
-// Reset editing state when panel closes or name changes
-watch(
-  () => props.modelValue,
-  (newVal) => {
-    if (!newVal) {
-      isEditing.value = false;
-      editingName.value = "";
-    }
-  }
-);
+const handleEditEnter = (event: KeyboardEvent) => {
+  if (event.isComposing) return;
+  event.preventDefault();
+  saveEdit();
+};
 
 const handleClose = () => {
   emit("update:modelValue", false);
   emit("close");
 };
 
-// Close on Escape key (but not when editing)
-const handleKeydown = (e: KeyboardEvent) => {
-  if (e.key === "Escape" && props.modelValue && !isEditing.value) {
-    handleClose();
+const handleEscape = (event: KeyboardEvent) => {
+  if (!props.closeOnEscape || event.defaultPrevented || event.isComposing) {
+    return;
   }
+  if (isEditing.value) cancelEdit();
+  else handleClose();
 };
 
-onMounted(() => {
-  document.addEventListener("keydown", handleKeydown);
-});
-
-onUnmounted(() => {
-  document.removeEventListener("keydown", handleKeydown);
-});
+// 与 el-dialog 一致，允许鼠标进入挂载到 body 上的选择器弹层。
+const handleFocusOut = (event: CustomEvent) => {
+  if (event.detail?.focusReason === "pointer") event.preventDefault();
+};
 </script>
 
 <style scoped lang="scss">
@@ -627,7 +685,8 @@ onUnmounted(() => {
   font-weight: 600;
   line-height: 1.4;
   color: var(--text-primary, #1e293b);
-  word-break: break-all;
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 
 // Actions

@@ -49,6 +49,34 @@ describe("MessageBus", () => {
   });
 
   describe("registerPlugin / unregisterPlugin", () => {
+    it("only listens while a catalog frame exists and retains subscriptions on remount", () => {
+      const add = vi.spyOn(window, "addEventListener");
+      const remove = vi.spyOn(window, "removeEventListener");
+      const origin = "https://a.example.com";
+      const frame = createMockIframe(origin);
+      const handler = vi.fn();
+      try {
+        const channel = new MessageBus();
+        channel.onMessage(handler);
+        expect(add).not.toHaveBeenCalledWith("message", expect.anything());
+        channel.registerPlugin("a", frame, origin);
+        channel.registerPlugin("b", createMockIframe(origin), origin);
+        expect(add).toHaveBeenCalledTimes(1);
+        channel.unregisterPlugin("b");
+        expect(remove).not.toHaveBeenCalled();
+        channel.unregisterPlugin("a");
+        expect(remove).toHaveBeenCalledWith("message", add.mock.calls[0][1]);
+        channel.registerPlugin("a", frame, origin);
+        dispatchPluginMessage(frame, origin);
+        expect(handler).toHaveBeenCalledOnce();
+        channel.destroy();
+        expect(remove).toHaveBeenCalledTimes(2);
+      } finally {
+        add.mockRestore();
+        remove.mockRestore();
+      }
+    });
+
     it("should register a plugin connection", () => {
       const iframe = createMockIframe("https://a.example.com");
       bus.registerPlugin("pluginA", iframe, "https://a.example.com");

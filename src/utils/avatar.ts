@@ -1,30 +1,28 @@
-/**
- * 生成默认头像 URL
- * 当用户没有设置自定义头像时，使用 DiceBear API 根据 seed 生成唯一头像
- *
- * @param seed - 用于生成头像的种子值（通常是 username 或 id）
- * @param style - DiceBear 头像风格，默认 'bottts-neutral'
- * @returns DiceBear SVG 头像 URL
- */
+type AvatarStyle = "bottts-neutral" | "glass" | "icons" | "thumbs";
+
+// Only a hue derived locally from the seed reaches the SVG. Never send account
+// names to an image provider or interpolate free-form text into the markup.
 export function getDefaultAvatarUrl(
   seed: string | number,
-  style: "bottts-neutral" | "glass" | "icons" | "thumbs" = "bottts-neutral"
+  style: AvatarStyle = "bottts-neutral"
 ): string {
-  return `https://api.dicebear.com/9.x/${style}/svg?seed=${seed}`;
+  let hue = 0;
+  for (const char of String(seed)) {
+    hue = (hue * 31 + char.charCodeAt(0)) % 360;
+  }
+
+  const shape =
+    style === "thumbs"
+      ? '<path d="M8 18v4m6-10v16m6-21v26m6-19v12m6-9v6" stroke="currentColor" stroke-width="3" stroke-linecap="round" />'
+      : '<circle cx="20" cy="15" r="6"/><path d="M8 34a12 11 0 0 1 24 0Z"/>';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" color="hsl(${hue},24%,34%)"><path fill="hsl(${hue},29%,91%)" d="M0 0h40v40H0z"/><g fill="currentColor">${shape}</g></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
-/**
- * 获取用户头像 URL，无自定义头像时返回 DiceBear 默认头像
- *
- * @param avatarUrl - 用户自定义头像 URL（可能为空）
- * @param seed - 用于生成默认头像的种子值
- * @param style - DiceBear 头像风格
- * @returns 头像 URL
- */
 export function getUserAvatarUrl(
   avatarUrl: string | null | undefined,
   seed: string | number,
-  style: "bottts-neutral" | "glass" | "icons" | "thumbs" = "bottts-neutral"
+  style: AvatarStyle = "bottts-neutral"
 ): string {
-  return avatarUrl || getDefaultAvatarUrl(seed, style);
+  return avatarUrl?.trim() || getDefaultAvatarUrl(seed, style);
 }

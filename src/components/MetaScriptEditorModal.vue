@@ -9,7 +9,7 @@
     :before-close="handleClose"
     class="script-editor-modal"
   >
-    <div v-loading="loading" class="script-editor-content">
+    <div :aria-busy="blocked && !failed" class="script-editor-content">
       <el-card class="box-card">
         <template #header>
           <div v-if="meta" class="script-editor-modal-header">
@@ -25,7 +25,12 @@
             </div>
 
             <el-button-group>
-              <el-button type="primary" size="small" @click="save">
+              <el-button
+                type="primary"
+                size="small"
+                :disabled="blocked"
+                @click="save"
+              >
                 <font-awesome-icon class="icon" icon="save"></font-awesome-icon>
                 {{ $t("meta.script.save") }}
               </el-button>
@@ -39,7 +44,7 @@
               <el-main
                 style="position: relative; height: 70vh; padding: 0; margin: 0"
               >
-                <div class="fullscreen-controls">
+                <div v-if="!blocked" class="fullscreen-controls">
                   <el-button-group>
                     <el-button
                       class="fullscreen-btn"
@@ -73,6 +78,7 @@
                         size="small"
                         type="primary"
                         style="margin-right: 50px"
+                        :disabled="blocked"
                         @click="save"
                       >
                         <font-awesome-icon
@@ -116,7 +122,17 @@
                   </div>
                 </el-dialog>
 
+                <EditorLoadingOverlay
+                  :blocked="blocked"
+                  :failed="failed"
+                  :progress="progress"
+                  @retry="retry"
+                ></EditorLoadingOverlay>
                 <iframe
+                  v-if="available"
+                  :inert="blocked || undefined"
+                  :tabindex="blocked ? -1 : 0"
+                  :title="t('route.meta.scriptEditor')"
                   :key="editorFrameKey"
                   style="width: 100%; height: 100%; padding: 0; margin: 0"
                   id="editor"
@@ -127,6 +143,7 @@
             </el-tab-pane>
             <el-tab-pane
               :label="$t('verse.view.script.code') || 'Script Code'"
+              :disabled="blocked"
               name="script"
             >
               <el-card
@@ -198,14 +215,16 @@
 </template>
 
 <script setup lang="ts">
+import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
+import { useScriptSession } from "@/composables/useScriptSession";
+import vHighlight from "@/directive/highlight";
 import { CopyDocument, FullScreen, Aim } from "@element-plus/icons-vue";
 import { logger } from "@/utils/logger";
 import { ref, computed, watch } from "vue";
 import { getMeta, metaInfo, putMetaCode } from "@/api/v1/meta";
 import { Message } from "@/components/Dialog";
-import { getConfiguredGLTFLoader } from "@/lib/three/loaders";
-import { convertToHttps } from "@/assets/js/helper";
-import { buildMetaResourceIndex } from "@/components/Meta/useMetaResourceParser";
+import { loadScriptResources } from "@/components/Meta/scriptResources";
+import type { MetaResourceIndex } from "@/components/Meta/useMetaResourceParser";
 import {
   useScriptEditorBase,
   type EditorPostPayload,
@@ -251,10 +270,8 @@ const dialogTitle = computed(() => {
 });
 
 // Meta 专有状态
-const loading = ref(false);
 const meta = ref<metaInfo | null>(null);
-const loader = getConfiguredGLTFLoader();
-let metaLoadSequence = 0;
+let scriptResources: MetaResourceIndex;
 
 const sceneEditorLink = computed(() => {
   const editorLabel = t("route.meta.sceneEditor");
@@ -263,32 +280,6 @@ const sceneEditorLink = computed(() => {
     : editorLabel;
   return `/meta/scene?id=${props.metaId}&title=${encodeURIComponent(titleText)}`;
 });
-
-type EntityNode = {
-  parameters?: { resource?: string | number; animations?: string[] };
-  children?: { entities?: EntityNode[] };
-};
-
-const getResource = (m: metaInfo) => {
-  try {
-    return buildMetaResourceIndex(m);
-  } catch (e) {
-    logger.error("buildMetaResourceIndex error", e);
-    return {
-      action: [],
-      trigger: [],
-      polygen: [],
-      picture: [],
-      video: [],
-      voxel: [],
-      phototype: [],
-      text: [],
-      sound: [],
-      entity: [],
-      events: { inputs: [], outputs: [] },
-    };
-  }
-};
 
 const readSavedEditorSnapshot = () => {
   if (!meta.value) return null;
@@ -329,7 +320,7 @@ const initEditor = () => {
         style: ["base", "meta"],
         parameters: {
           index: meta.value.id,
-          resource: getResource(meta.value),
+          resource: scriptResources,
         },
         data: initState.data,
         code: initState.code,
@@ -387,6 +378,10 @@ const {
   codeDialogTitle,
   hasUnsavedChanges,
   editorFrameKey,
+  editorContentReady,
+  editorTransportReady,
+  editorInitFailed,
+  reloadEditorFrame,
   editor,
   src,
   isDark,
@@ -419,102 +414,38 @@ const {
   canSave: () => Boolean(meta.value?.editable),
 });
 
-const loadMetaData = async () => {
-  if (!props.metaId) return;
-  const requestedId = props.metaId;
-  const loadSequence = ++metaLoadSequence;
-
-  try {
-    loading.value = true;
-    const response = await getMeta(props.metaId, {
+async function loadSession(id: number, signal: AbortSignal) {
+  activeName.value = "blockly";
+  meta.value = null;
+  const { data } = await getMeta(
+    id,
+    {
       expand: "cyber,event,share,metaCode",
-    });
-    if (loadSequence !== metaLoadSequence || requestedId !== props.metaId)
-      return;
+    },
+    signal,
+    { skipErrorMessage: true }
+  );
+  if (signal.aborted) return;
+  if (data?.id !== id) throw new Error("Unexpected entity");
+  const catalog = await loadScriptResources(data, signal);
+  if (signal.aborted) return;
+  scriptResources = catalog.index;
+  if (catalog.partial) Message.warning(t("tools.partialAnimations"));
+  meta.value = data;
+  const snapshot = readSavedEditorSnapshot();
+  if (!snapshot) throw new Error("Missing script snapshot");
+  beginEditorSession(snapshot, `meta:${id}`);
+}
 
-    const assignAnimations = (
-      entities: EntityNode[],
-      modelId: number,
-      animationNames: string[]
-    ) => {
-      entities.forEach((item) => {
-        if (
-          item.parameters?.resource != null &&
-          item.parameters.resource.toString() === modelId.toString()
-        ) {
-          item.parameters.animations = animationNames;
-        }
-        if (item.children?.entities) {
-          assignAnimations(item.children.entities, modelId, animationNames);
-        }
-      });
-    };
-
-    if (response.data.resources.length > 0) {
-      try {
-        for (const model of response.data.resources) {
-          if (model.type !== "polygen") {
-            meta.value = response.data;
-            continue;
-          }
-          const modelUrl = convertToHttps(model.file.url);
-          const modelId = model.id;
-          await new Promise<void>((resolve, reject) => {
-            loader.load(
-              modelUrl,
-              (gltf) => {
-                const animationNames = gltf.animations.map((clip) => clip.name);
-                const data = response.data.data as {
-                  children?: { entities?: EntityNode[] };
-                };
-                if (data?.children?.entities) {
-                  assignAnimations(
-                    data.children.entities,
-                    modelId,
-                    animationNames
-                  );
-                }
-                response.data.data = data;
-                resolve();
-              },
-              undefined,
-              (error) => {
-                logger.error(
-                  "An error occurred while loading the model:",
-                  error
-                );
-                reject(error);
-              }
-            );
-          });
-          if (
-            loadSequence !== metaLoadSequence ||
-            requestedId !== props.metaId
-          ) {
-            return;
-          }
-        }
-      } catch (error) {
-        logger.warn("Failed to load model animations", error);
-      }
-    }
-
-    if (loadSequence !== metaLoadSequence || requestedId !== props.metaId)
-      return;
-    meta.value = response.data;
-    const savedSnapshot = readSavedEditorSnapshot();
-    if (savedSnapshot) {
-      beginEditorSession(savedSnapshot, `meta:${meta.value!.id}`);
-    }
-    initEditor();
-  } catch (error) {
-    Message.error(error instanceof Error ? error.message : String(error));
-  } finally {
-    if (loadSequence === metaLoadSequence) {
-      loading.value = false;
-    }
-  }
-};
+const { available, blocked, failed, progress, retry } = useScriptSession({
+  owner: () => (props.modelValue ? props.metaId : null),
+  read: loadSession,
+  frameKey: editorFrameKey,
+  connected: editorTransportReady,
+  ready: editorContentReady,
+  initFailed: editorInitFailed,
+  reload: reloadEditorFrame,
+});
 
 const handleClose = async () => {
   if (
@@ -541,23 +472,6 @@ watch(
     }
   },
   { flush: "sync" }
-);
-
-// Watch for modal open
-watch(
-  [() => props.modelValue, () => props.metaId],
-  ([newVal, nextMetaId], previous) => {
-    const previousVisible = previous?.[0];
-    const previousMetaId = previous?.[1];
-    if (
-      newVal &&
-      nextMetaId &&
-      (!previousVisible || nextMetaId !== previousMetaId)
-    ) {
-      void loadMetaData();
-    }
-  },
-  { immediate: true }
 );
 </script>
 

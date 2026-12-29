@@ -28,8 +28,8 @@
             <el-switch
               v-model="isDark"
               inline-prompt
-              active-icon="Moon"
-              inactive-icon="Sunny"
+              :active-icon="Moon"
+              :inactive-icon="Sunny"
               @change="toggleTheme"
             ></el-switch>
             <lang-select
@@ -94,8 +94,8 @@
             <el-switch
               v-model="isDark"
               inline-prompt
-              active-icon="Moon"
-              inactive-icon="Sunny"
+              :active-icon="Moon"
+              :inactive-icon="Sunny"
               @change="toggleTheme"
             ></el-switch>
             <lang-select
@@ -143,6 +143,7 @@
 </template>
 
 <script setup lang="ts">
+import { Moon, Sunny } from "@element-plus/icons-vue";
 import "@/assets/font/font.css";
 import { useRoute } from "vue-router";
 import { AppleIdToken } from "@/api/auth/model";

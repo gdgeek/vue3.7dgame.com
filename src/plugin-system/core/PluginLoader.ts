@@ -80,7 +80,7 @@ export class PluginLoader {
       cacheBust: options?.cacheBust ?? String(Date.now()),
     });
 
-    logger.info(`Loading plugin "${pluginId}" from ${iframeUrl}`);
+    logger.info(`Mounting plugin "${pluginId}"`);
 
     const iframe = document.createElement("iframe");
     iframe.setAttribute("sandbox", manifest.sandbox ?? DEFAULT_SANDBOX);
@@ -96,19 +96,23 @@ export class PluginLoader {
     // PLUGIN_READY before the host MessageBus knows this iframe.
     onIframeCreated?.(iframe);
 
-    iframe.src = iframeUrl;
-    container.appendChild(iframe);
-
     const record: LoadedPlugin = {
       pluginId,
       iframe,
       origin: manifest.allowedOrigin,
-      state: "active",
+      state: "loading",
       loadedAt: Date.now(),
     };
 
     this.loaded.set(pluginId, record);
-    logger.info(`Plugin "${pluginId}" loaded successfully`);
+    try {
+      iframe.src = iframeUrl;
+      container.appendChild(iframe);
+    } catch (error) {
+      this.loaded.delete(pluginId);
+      iframe.remove();
+      throw error;
+    }
 
     return record;
   }
@@ -145,12 +149,14 @@ export class PluginLoader {
     iframe: HTMLIFrameElement,
     manifest: PluginManifest,
     token?: string,
-    handshakeSession?: string
+    handshakeSession?: string,
+    requestId?: string
   ): void {
     const jwt = token ?? this.getToken();
     const message = {
       type: "INIT" as const,
       id: `init-${manifest.id}-${Date.now()}`,
+      ...(requestId && { requestId }),
       payload: {
         token: jwt,
         ...(handshakeSession ? { handshakeSession } : {}),
@@ -166,7 +172,9 @@ export class PluginLoader {
       },
     };
 
-    iframe.contentWindow?.postMessage(message, manifest.allowedOrigin);
+    const target = iframe.contentWindow;
+    if (!target) throw new Error("Plugin frame detached before INIT");
+    target.postMessage(message, manifest.allowedOrigin);
     logger.debug(`INIT message sent to plugin "${manifest.id}"`);
   }
 

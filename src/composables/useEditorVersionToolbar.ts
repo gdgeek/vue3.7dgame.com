@@ -1,6 +1,7 @@
 import { reactive, readonly } from "vue";
 
 export type EditorToolbarStatus = "saving" | "saved" | "autosaved" | "dirty";
+type StudioWriteAction = "save" | "publish";
 
 type EditorVersionToolbarState = {
   active: boolean;
@@ -8,7 +9,10 @@ type EditorVersionToolbarState = {
   status: EditorToolbarStatus;
   getLoadingState: (() => { loading: boolean; blocked: boolean }) | null;
   onRunPreview: (() => void) | null;
-  onSave: (() => void) | null;
+  onSave: (() => void | Promise<boolean>) | null;
+  onPublish: (() => Promise<void>) | null;
+  canStudioWrite: (() => boolean) | null;
+  pendingStudioWrite: StudioWriteAction | null;
   onOpen: (() => void) | null;
   onOpenScript: (() => void) | null;
   onOpenPublications: (() => void) | null;
@@ -21,18 +25,26 @@ const state = reactive<EditorVersionToolbarState>({
   getLoadingState: null,
   onRunPreview: null,
   onSave: null,
+  onPublish: null,
+  canStudioWrite: null,
+  pendingStudioWrite: null,
   onOpen: null,
   onOpenScript: null,
   onOpenPublications: null,
 });
+let toolbarRevision = 0;
 
 const resetState = () => {
+  toolbarRevision++;
   state.active = false;
   state.owner = null;
   state.status = "saved";
   state.getLoadingState = null;
   state.onRunPreview = null;
   state.onSave = null;
+  state.onPublish = null;
+  state.canStudioWrite = null;
+  state.pendingStudioWrite = null;
   state.onOpen = null;
   state.onOpenScript = null;
   state.onOpenPublications = null;
@@ -43,12 +55,16 @@ export const useEditorVersionToolbar = () => {
     owner: string,
     payload: Partial<EditorVersionToolbarState>
   ) => {
+    toolbarRevision++;
     state.active = true;
     state.owner = owner;
     state.status = payload.status || "saved";
     state.getLoadingState = payload.getLoadingState || null;
     state.onRunPreview = payload.onRunPreview || null;
     state.onSave = payload.onSave || null;
+    state.onPublish = payload.onPublish || null;
+    state.canStudioWrite = payload.canStudioWrite || null;
+    state.pendingStudioWrite = null;
     state.onOpen = payload.onOpen || null;
     state.onOpenScript = payload.onOpenScript || null;
     state.onOpenPublications = payload.onOpenPublications || null;
@@ -79,6 +95,24 @@ export const useEditorVersionToolbar = () => {
     state.onOpenScript?.();
   };
 
+  const canRunStudioWrite = () =>
+    state.canStudioWrite?.() === true &&
+    !state.getLoadingState?.().blocked &&
+    state.status !== "saving" &&
+    state.pendingStudioWrite === null;
+
+  const runStudioWrite = async (action: StudioWriteAction) => {
+    const handler = action === "save" ? state.onSave : state.onPublish;
+    if (!handler || !canRunStudioWrite()) return;
+    const revision = toolbarRevision;
+    state.pendingStudioWrite = action;
+    try {
+      await handler();
+    } finally {
+      if (revision === toolbarRevision) state.pendingStudioWrite = null;
+    }
+  };
+
   return {
     editorVersionToolbarState: readonly(state),
     registerToolbar,
@@ -87,6 +121,8 @@ export const useEditorVersionToolbar = () => {
     openDialog,
     runPreview,
     openScript,
+    canRunStudioWrite,
+    runStudioWrite,
     openPublications: () => state.onOpenPublications?.(),
   };
 };

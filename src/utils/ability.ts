@@ -1,5 +1,9 @@
 // src/utils/ability.ts
 import { defineAbility } from "@casl/ability";
+import {
+  canViewOrganizationScenes,
+  type OrganizationSceneUser,
+} from "./organizationSceneAccess";
 
 export class AbilityRouter {
   constructor(public path: string) {}
@@ -50,7 +54,11 @@ export function UpdateAbility(
   ability: { update: (rules: unknown[]) => void },
   roles: string[] | null,
   userId: number,
-  options: { voxelEnabled?: boolean } = {}
+  options: {
+    voxelEnabled?: boolean;
+    subtitleEnabled?: boolean;
+    organizations?: NonNullable<OrganizationSceneUser>["organizations"];
+  } = {}
 ) {
   const newAbility = defineAbility((can) => {
     if (!roles) {
@@ -97,12 +105,18 @@ export function UpdateAbility(
         edit.push("voxel");
         menu.push(/^\/resource\/voxel(\/|$)/);
       }
+      if (
+        options.subtitleEnabled === true &&
+        roles.some((role) => admin.includes(role))
+      ) {
+        menu.push(/^\/resource\/subtitle(\/|$)/);
+      }
 
       menu = menu.concat([
         "/site/logout",
         "/resource",
         /^\/home(\/|$)/,
-        /^\/verse(\/|$)/,
+        /^\/verse(?!\/(?:all|organization)(?:\/|$))(\/|$)/,
         /^\/meta(\/|$)/,
         /^\/resource\/polygen(\/|$)/,
         /^\/resource\/audio(\/|$)/,
@@ -119,6 +133,12 @@ export function UpdateAbility(
       // menu = menu.concat([/^\/phototype(\/|$)/]);
     }
 
+    if (
+      canViewOrganizationScenes({ roles, organizations: options.organizations })
+    ) {
+      menu.push(/^\/verse\/organization(\/|$)/);
+    }
+
     if (roles.some((role) => admin.includes(role))) {
       can("admin", "all");
       can("people", AbilityRole.name, { role: "manager" }); //管理员可以管理用户
@@ -131,7 +151,7 @@ export function UpdateAbility(
       can("root", "all");
       can("people", AbilityRole.name, { role: "admin" }); //超级管理员可以管理管理员
       can("phototype", "all");
-      menu = menu.concat([/^\/phototype(\/|$)/]);
+      menu = menu.concat([/^\/phototype(\/|$)/, /^\/verse\/all(\/|$)/]);
     }
 
     menu.forEach((item) => {

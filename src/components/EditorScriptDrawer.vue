@@ -14,7 +14,11 @@
   >
     <template #header="{ titleId, titleClass }">
       <h2 :id="titleId" :class="titleClass">
-        {{ $t(editorLabelKey) }}{{ title ? ` · ${title}` : "" }}
+        {{ $t(editorLabelKey)
+        }}<template v-if="title"
+          >{{ " · "
+          }}<slot name="title" :title="title">{{ title }}</slot></template
+        >
       </h2>
       <EditorActionGroup
         class="script-drawer-actions"

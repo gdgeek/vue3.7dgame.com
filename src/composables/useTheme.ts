@@ -4,8 +4,9 @@
  * 每个主题是独立的风格，不再区分日间/夜间模式
  */
 import { logger } from "@/utils/logger";
-import { computed, watch } from "vue";
+import { computed, effectScope, watch } from "vue";
 import { useStorage } from "@vueuse/core";
+import Color from "color";
 import {
   themes,
   defaultTheme,
@@ -19,22 +20,37 @@ import {
 } from "@/styles/themes";
 import { useSettingsStore } from "@/store/modules/settings";
 import { ThemeEnum } from "@/enums/ThemeEnum";
+import { currentThemeName } from "./themeState";
 
-// 当前主题名称（持久化到 localStorage）
-const currentThemeName = useStorage<string>(
-  "appTheme",
-  defaultTheme.name,
-  undefined,
-  { writeDefaults: false }
-);
+// 选择日间主色时保留文字、页面底色和状态色。浅色按钮用深色字，并在悬停时变亮。
+function withPrimaryColor(
+  base: ColorVariables,
+  primary: string
+): ColorVariables {
+  const custom = generateModernColors(primary);
+  const fill = Color(primary);
+  const darkText = fill.contrast(Color("#000")) > fill.contrast(Color("#fff"));
+  const hover = darkText
+    ? fill.mix(Color("#fff"), 0.16).hex()
+    : custom.primaryHover;
+  return {
+    ...base,
+    primary,
+    primaryHover: hover,
+    primaryDark: custom.primaryDark,
+    primaryLight: custom.primaryLight,
+    primaryGradient: `linear-gradient(135deg, ${primary}, ${hover})`,
+    borderColorActive: primary,
+    textInverse: darkText ? "#000000" : "#FFFFFF",
+  };
+}
 
-// 自定义主题色（仅用于日间模式）
-const customPrimaryColor = useStorage<string | null>(
-  "customPrimaryColor",
-  null
-);
+function createTheme() {
+  const customPrimaryColor = useStorage<string | null>(
+    "customPrimaryColor",
+    null
+  );
 
-export function useTheme() {
   // 当前主题
   const currentTheme = computed<Theme>(() => {
     return getTheme(currentThemeName.value) || defaultTheme;
@@ -43,9 +59,18 @@ export function useTheme() {
   // 当前是否为深色主题
   const isDarkTheme = computed(() => currentTheme.value.isDark);
 
-  // 当前颜色配置
+  const dayColor = computed(() => {
+    const value = customPrimaryColor.value;
+    return currentThemeName.value === "modern-blue" &&
+      value &&
+      /^#[0-9a-f]{6}$/i.test(value)
+      ? value
+      : null;
+  });
+
   const currentColors = computed<ColorVariables>(() => {
-    return currentTheme.value.colors;
+    const base = currentTheme.value.colors;
+    return dayColor.value ? withPrimaryColor(base, dayColor.value) : base;
   });
 
   // 当前风格配置
@@ -72,7 +97,6 @@ export function useTheme() {
     root.style.setProperty("--shadow-sm", style.shadowSmall);
     root.style.setProperty("--shadow-md", style.shadowMedium);
     root.style.setProperty("--shadow-lg", style.shadowLarge);
-    root.style.setProperty("--shadow-primary", style.shadowPrimary);
 
     // 间距
     root.style.setProperty("--spacing-xs", style.spacingXs);
@@ -124,8 +148,20 @@ export function useTheme() {
   /**
    * 应用颜色变量到 CSS
    */
-  function applyColorVariables(colors: ColorVariables) {
+  function applyColorVariables() {
     const root = document.documentElement;
+    // 先确定最终颜色，避免恢复自定义色时把整套默认色写入后再覆盖。
+    const custom = dayColor.value;
+    const colors = currentColors.value;
+    if (custom && Color(custom).contrast(Color(colors.bgActive)) < 4.5) {
+      root.style.setProperty("--primary-ink", colors.textPrimary);
+    } else {
+      root.style.removeProperty("--primary-ink");
+    }
+    root.style.setProperty(
+      "--shadow-primary",
+      custom ? generatePrimaryShadow(custom) : currentStyle.value.shadowPrimary
+    );
 
     // ============================================
     // 新变量系统
@@ -241,9 +277,10 @@ export function useTheme() {
   /**
    * 应用完整主题
    */
-  function applyTheme(theme: Theme) {
+  function initTheme() {
+    const theme = currentTheme.value;
     applyStyleVariables(theme.style);
-    applyColorVariables(theme.colors);
+    applyColorVariables();
 
     // 设置主题类名到 body
     document.body.setAttribute("data-theme", theme.name);
@@ -279,32 +316,28 @@ export function useTheme() {
    * 切换主题
    */
   function setTheme(themeName: string) {
-    const theme = getTheme(themeName);
-    if (theme) {
-      currentThemeName.value = themeName;
-      // 即使用户选择的正好是当前主题，也要记录为显式偏好，
-      // 避免下次启动时被域名默认值覆盖。
-      window.localStorage.setItem("appTheme", themeName);
-      // 切换主题时，如果是日间模式且有自定义主题色，应用自定义色
-      if (themeName === "modern-blue" && customPrimaryColor.value) {
-        applyTheme(theme);
-        const customColors = generateModernColors(customPrimaryColor.value);
-        applyColorVariables(customColors);
-        // 更新主色阴影
-        document.documentElement.style.setProperty(
-          "--shadow-primary",
-          generatePrimaryShadow(customPrimaryColor.value)
-        );
-      } else {
-        // 非日间模式，清除自定义主题色的应用
-        applyTheme(theme);
+    if (!getTheme(themeName)) return;
+
+    // 域名配置可能紧接着读取偏好，首次显式选择默认主题也需要同步保存。
+    try {
+      if (window.localStorage.getItem("appTheme") !== themeName) {
+        window.localStorage.setItem("appTheme", themeName);
       }
+    } catch {
+      logger.warn("浏览器无法保存主题偏好，本页仍会应用所选主题");
+    }
+
+    if (currentThemeName.value === themeName) {
+      // 同名的 URL 参数不会触发监听，启动时仍需要初始化 CSS。
+      initTheme();
+    } else {
+      currentThemeName.value = themeName;
     }
   }
 
   /**
    * 设置自定义主题色（仅日间模式有效）
-   * @param color HEX 颜色值，如 '#FF6B35'；传 null 重置为默认科技蓝
+   * @param color HEX 颜色值，如 '#FF6B35'，传 null 恢复日间默认色
    */
   function setCustomPrimaryColor(color: string | null) {
     if (currentThemeName.value !== "modern-blue") {
@@ -313,28 +346,6 @@ export function useTheme() {
     }
 
     customPrimaryColor.value = color;
-
-    if (color) {
-      // 应用自定义颜色
-      const customColors = generateModernColors(color);
-      applyColorVariables(customColors);
-      // 更新主色阴影
-      document.documentElement.style.setProperty(
-        "--shadow-primary",
-        generatePrimaryShadow(color)
-      );
-    } else {
-      // 重置为默认颜色
-      const theme = getTheme("modern-blue");
-      if (theme) {
-        applyColorVariables(theme.colors);
-        // 重置主色阴影
-        document.documentElement.style.setProperty(
-          "--shadow-primary",
-          "0 8px 20px -4px rgba(0, 186, 255, 0.3)"
-        );
-      }
-    }
   }
 
   /**
@@ -344,27 +355,15 @@ export function useTheme() {
     return customPrimaryColor.value;
   }
 
-  /**
-   * 初始化主题
-   */
-  function initTheme() {
-    applyTheme(currentTheme.value);
-    // 如果是日间模式且有自定义主题色，应用自定义色
-    if (currentThemeName.value === "modern-blue" && customPrimaryColor.value) {
-      const customColors = generateModernColors(customPrimaryColor.value);
-      applyColorVariables(customColors);
-      // 更新主色阴影
-      document.documentElement.style.setProperty(
-        "--shadow-primary",
-        generatePrimaryShadow(customPrimaryColor.value)
-      );
-    }
-  }
-
-  // 监听主题变化
-  watch(currentThemeName, () => {
-    applyTheme(currentTheme.value);
-  });
+  // 本页切换和跨标签同步走同一个入口，确保切换返回时 DOM 已更新。
+  watch(currentThemeName, initTheme, { flush: "sync" });
+  watch(
+    customPrimaryColor,
+    () => {
+      if (currentThemeName.value === "modern-blue") applyColorVariables();
+    },
+    { flush: "sync" }
+  );
 
   return {
     // 状态
@@ -384,4 +383,16 @@ export function useTheme() {
     // 预设色
     presetPrimaryColors,
   };
+}
+
+// 主题作用于整个文档，监听的生命周期独立于任意一个调用组件。
+const themeScope = effectScope(true);
+const theme = themeScope.run(createTheme)!;
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => themeScope.stop());
+}
+
+export function useTheme() {
+  return theme;
 }

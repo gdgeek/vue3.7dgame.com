@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   handleSortChange: vi.fn(),
   handlePageChange: vi.fn(),
   handleViewChange: vi.fn(),
+  loadScenes: vi.fn(async () => {}),
 }));
 
 vi.mock("vue-router", () => ({
@@ -56,11 +57,11 @@ vi.mock("@/components/Dialog", () => ({
   },
 }));
 
-vi.mock("@/components/StandardPage", () => {
+vi.mock("@/components/StandardPage", async () => {
   const stub = (name: string, template: string) =>
     defineComponent({
       name,
-      props: ["items", "modelValue"],
+      props: { items: Array, modelValue: Boolean },
       emits: ["close"],
       template,
     });
@@ -85,15 +86,14 @@ vi.mock("@/components/StandardPage", () => {
     ),
     DetailPanel: defineComponent({
       name: "DetailPanel",
-      props: ["modelValue"],
+      props: { modelValue: Boolean },
       emits: ["close"],
       template:
         "<div class='detail-panel-stub'><button data-test='detail-close' @click=\"$emit('close')\">close</button><slot name='preview' /></div>",
     }),
-    ResourceScopeFilter: stub(
-      "ResourceScopeFilter",
-      "<div class='resource-scope-filter-stub'></div>"
-    ),
+    ResourceScopeFilter: (
+      await import("@/components/StandardPage/ResourceScopeFilter.vue")
+    ).default,
   };
 });
 
@@ -132,6 +132,8 @@ vi.mock("@/api/v1/resources/index", () => ({
 
 vi.mock("@/composables/usePageData", () => ({
   usePageData: () => ({
+    loadFailed: ref(false),
+    filtered: ref(false),
     items: ref([]),
     loading: ref(false),
     pagination: reactive({ current: 1 }),
@@ -161,6 +163,7 @@ vi.mock("@/composables/useSelection", () => ({
 vi.mock("@/composables/useResourceScopeFilter", () => ({
   useResourceScopeFilter: () => ({
     isFilterActive: ref(false),
+    scopeFailed: ref(false),
     pagedResources: ref([]),
     localPage: ref(1),
     totalPages: ref(1),
@@ -173,6 +176,7 @@ vi.mock("@/composables/useResourceScopeFilter", () => ({
     loadingSceneDetail: ref(false),
     loadingEntityDetail: ref(false),
     scenes: ref([]),
+    loadScenes: mocks.loadScenes,
     entities: ref([]),
     handleScopedSearch: () => false,
     handleScopedSort: () => false,
@@ -236,6 +240,7 @@ describe("views/polygen/index.vue", () => {
     mockRouterReplace.mockReset();
     mockRouterPush.mockReset();
     mocks.getPolygen.mockReset();
+    mocks.loadScenes.mockClear();
     mocks.getPolygen.mockResolvedValue({
       data: {
         id: 5391,
@@ -267,44 +272,46 @@ describe("views/polygen/index.vue", () => {
     document.body.appendChild(el);
 
     const app = createApp(PolygenIndex);
+    app.component("ElSelect", { template: "<div><slot /></div>" });
+    app.component("ElOption", { template: "<span />" });
     app.config.globalProperties.$t = (key: string) => key;
     app.component(
-      "font-awesome-icon",
+      "FontAwesomeIcon",
       defineComponent({
         name: "FontAwesomeIcon",
         template: "<span class='fa-stub'></span>",
       })
     );
     app.component(
-      "el-button",
+      "ElButton",
       defineComponent({
         name: "ElButton",
         template: "<button><slot /></button>",
       })
     );
     app.component(
-      "el-checkbox",
+      "ElCheckbox",
       defineComponent({
         name: "ElCheckbox",
         template: "<label><slot /></label>",
       })
     );
     app.component(
-      "el-dropdown",
+      "ElDropdown",
       defineComponent({
         name: "ElDropdown",
         template: "<div><slot /><slot name='dropdown' /></div>",
       })
     );
     app.component(
-      "el-dropdown-menu",
+      "ElDropdownMenu",
       defineComponent({
         name: "ElDropdownMenu",
         template: "<div><slot /></div>",
       })
     );
     app.component(
-      "el-dropdown-item",
+      "ElDropdownItem",
       defineComponent({
         name: "ElDropdownItem",
         template: "<button><slot /></button>",
@@ -326,8 +333,24 @@ describe("views/polygen/index.vue", () => {
   it("auto-opens the requested resource detail from the route query", async () => {
     await mountView();
 
-    expect(mocks.getPolygen).toHaveBeenCalledWith(5391);
+    expect(mocks.getPolygen).toHaveBeenCalledWith(
+      5391,
+      undefined,
+      expect.any(AbortSignal)
+    );
   });
+
+  it.each(["focusin", "pointerdown"])(
+    "defers scene loading until %s on a nested filter control",
+    async (event) => {
+      const { el } = await mountView();
+      expect(mocks.loadScenes).not.toHaveBeenCalled();
+      const button = document.createElement("button");
+      el.querySelector(".resource-scope-filter")!.appendChild(button);
+      button.dispatchEvent(new Event(event, { bubbles: true }));
+      expect(mocks.loadScenes).toHaveBeenCalledOnce();
+    }
+  );
 
   it("clears resourceId and open from the URL when the detail panel closes", async () => {
     const { el } = await mountView();

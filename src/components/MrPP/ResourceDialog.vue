@@ -285,7 +285,7 @@
 
 <script setup lang="ts">
 import type { CardInfo, DataInput, DataOutput } from "@/utils/types";
-import { computed, ref } from "vue";
+import { computed, defineAsyncComponent, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
@@ -312,7 +312,9 @@ import {
   ViewContainer,
 } from "@/components/StandardPage";
 import type { ResourceInfo } from "@/api/v1/resources/model";
-import PolygenView from "@/components/PolygenView.vue";
+const PolygenView = defineAsyncComponent(
+  () => import("@/components/PolygenView.vue")
+);
 import { printVector2 } from "@/assets/js/helper";
 import { toHttps } from "@/utils/helper";
 import { logger } from "@/utils/logger";

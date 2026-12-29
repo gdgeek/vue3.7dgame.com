@@ -56,6 +56,11 @@ export default {
     success: "ログイン成功",
     error: "フォーム検証に失敗しました",
     invalidCredentials: "ユーザー名またはパスワードが正しくありません",
+    profileUnavailable: "アカウント情報を読み込めません",
+    retryProfileHint:
+      "接続が回復すると自動で再試行します。手動で再試行して、元のページに戻ることもできます。",
+    profileInvalid:
+      "アカウント情報を確認できません。もう一度ログインしてください。",
     loginFailed: "ログインに失敗しました。しばらくしてから再試行してください",
     createAccount: "アカウントを作成",
     repassword: "パスワードを確認",

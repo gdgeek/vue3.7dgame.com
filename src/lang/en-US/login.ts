@@ -53,6 +53,11 @@ export default {
     success: "Login Successful",
     error: "Form Validation Failed",
     invalidCredentials: "Incorrect username or password",
+    profileUnavailable: "Account details are unavailable",
+    retryProfileHint:
+      "We’ll retry when you’re back online. You can also retry now to continue to your page.",
+    profileInvalid:
+      "We couldn’t confirm your account details. Please sign in again.",
     loginFailed: "Login failed, please try again later",
     createAccount: "Create Account",
     repassword: "Confirm Password",

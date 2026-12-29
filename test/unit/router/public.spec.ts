@@ -13,8 +13,15 @@ describe("publicRoutes 路由模块", () => {
     expect(Array.isArray(publicRoutes)).toBe(true);
   });
 
-  it("publicRoutes 包含 7 个顶级路由配置", () => {
-    expect(publicRoutes).toHaveLength(7);
+  it("公共入口路径唯一，并包含独立的工作台及数据桥接路由", () => {
+    const paths = publicRoutes.map((route) => route.path);
+    expect(new Set(paths).size).toBe(paths.length);
+    for (const path of ["/studio/", "/internal/studio-data"]) {
+      expect(publicRoutes.find((route) => route.path === path)).toMatchObject({
+        meta: { hidden: true, private: true },
+        component: expect.any(Function),
+      });
+    }
   });
 
   // -------------------------------------------------------------------------

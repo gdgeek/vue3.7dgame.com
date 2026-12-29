@@ -52,6 +52,10 @@ export default {
     success: "登錄成功",
     error: "表單檢驗未通過",
     invalidCredentials: "用戶名或密碼錯誤",
+    profileUnavailable: "暫時無法載入帳號資料",
+    retryProfileHint:
+      "網路恢復後會自動重試。你也可以手動重試，繼續開啟原本的頁面。",
+    profileInvalid: "無法確認帳號資料，請重新登入。",
     loginFailed: "登錄失敗，請稍後重試",
     createAccount: "創建新賬號",
     repassword: "確認密碼",

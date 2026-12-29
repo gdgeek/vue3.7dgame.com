@@ -29,6 +29,9 @@
         :items="items"
         :view-mode="viewMode"
         :loading="loading"
+        :load-failed="loadFailed"
+        :filtered="filtered"
+        @retry="refresh"
         @row-click="(item) => edit(item.id)"
       >
         <template #grid-card="{ item }">
@@ -169,6 +172,7 @@ import {
 } from "@/api/v1/phototype";
 import type { PhototypeType } from "@/api/v1/phototype";
 import type { UpdatePhototypeRequest } from "@/api/v1/types/phototype";
+import { usePageRead } from "@/composables/usePageRead";
 import { usePageData } from "@/composables/usePageData";
 import { useSelection } from "@/composables/useSelection";
 import type { SelectableItem } from "@/composables/useSelection";
@@ -180,6 +184,8 @@ const router = useRouter();
 const {
   items,
   loading,
+  loadFailed,
+  filtered,
   pagination,
   viewMode,
   totalPages,
@@ -189,9 +195,16 @@ const {
   handlePageChange,
   handleViewChange,
 } = usePageData<PhototypeType>({
-  fetchFn: async (params) => {
-    return await getPhototypes(params.sort, params.search, params.page);
-  },
+  fetchFn: usePageRead((params, signal) =>
+    getPhototypes(
+      params.sort,
+      params.search,
+      params.page,
+      undefined,
+      undefined,
+      signal
+    )
+  ),
 });
 
 const {
@@ -204,6 +217,13 @@ const {
   selectItems,
   deselectItems,
 } = useSelection();
+watch(
+  loading,
+  (busy) => {
+    if (busy) clearSelection();
+  },
+  { flush: "sync" }
+);
 
 // Helper: filter items with valid id for selection operations
 const selectableItems = computed((): SelectableItem[] => {
@@ -224,6 +244,7 @@ const isPageSelected = computed(() => {
 });
 
 const handleSelectAllPage = () => {
+  if (loading.value || loadFailed.value) return;
   if (selectableItems.value.length > 0) {
     selectItems(selectableItems.value);
   }
@@ -329,6 +350,7 @@ const deletedWindow = async (item: PhototypeType, resetLoading: () => void) => {
 
 // Batch operations
 const handleBatchDelete = async () => {
+  if (loading.value || loadFailed.value) return;
   const selected = getSelectedItems(selectableItems.value);
   try {
     await MessageBox.confirm(

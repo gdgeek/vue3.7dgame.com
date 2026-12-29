@@ -11,9 +11,11 @@ import {
   RouteRecordRaw,
 } from "vue-router";
 import { Meta, RouteVO } from "@/api/menu/model";
+import { PROFILE_RECOVERY_PATH } from "@/services/auth/signInTarget";
+import { routeImport } from "./routeImport";
 
 // 布局组件
-export const Layout = () => import("@/layout/index.vue");
+export const Layout = routeImport(() => import("@/layout/index.vue"));
 
 // 导入路由模块
 import { publicRoutes } from "./modules/public";
@@ -124,6 +126,11 @@ const routes: RouteRecordRaw[] = [
 
   // 公共路由（Web 首页、登录、SSO 等）
   ...publicRoutes,
+  {
+    path: PROFILE_RECOVERY_PATH,
+    component: () => import("@/views/error-page/ProfileRecovery.vue"),
+    meta: { hidden: true, private: true },
+  },
 
   // 主布局下的路由
   {

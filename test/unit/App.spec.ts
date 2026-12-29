@@ -19,6 +19,7 @@ import {
 } from "vue";
 
 const mockRoute = reactive({
+  matched: [] as { name: string }[],
   fullPath:
     "/resource/polygen/index?lang=zh-CN&theme=edu-friendly&resourceId=5391&open=1",
   path: "/resource/polygen/index",
@@ -74,18 +75,23 @@ const mockUpdateRoutes = vi.fn();
 const mockFetchDomainInfo = vi.fn(async () => {});
 const mockGetUserInfo = vi.fn(async () => {});
 const mockUserStore = reactive({
-  userInfo: null as { id: number; roles: string[] } | null,
+  userInfo: null as {
+    id: number;
+    roles: string[];
+    organizations?: { id: number }[];
+  } | null,
   getUserInfo: mockGetUserInfo,
 });
 const mockDomainStore = reactive({
   voxelEnabled: false,
   fetchDomainInfo: mockFetchDomainInfo,
 });
-const mockDisposeKTX2Loader = vi.fn();
+const mockDisposeModelDecoders = vi.fn();
 const mockLoggerWarn = vi.fn();
 const mockLoggerError = vi.fn();
 const mockAuthClient = {
   clearToken: vi.fn(),
+  getSessionVersion: vi.fn(() => 0),
   getAccessToken: vi.fn(() => null),
   getTokenInfo: vi.fn(() => null),
   refresh: vi.fn(async () => ({})),
@@ -147,8 +153,8 @@ vi.mock("@/store/modules/token", () => ({
   },
 }));
 
-vi.mock("@/lib/three/loaders", () => ({
-  disposeKTX2Loader: mockDisposeKTX2Loader,
+vi.mock("@/lib/three/decoderPool", () => ({
+  disposeModelDecoders: mockDisposeModelDecoders,
 }));
 
 describe("App.vue route transition key", () => {
@@ -165,10 +171,11 @@ describe("App.vue route transition key", () => {
     mockUserStore.userInfo = null;
     mockDomainStore.voxelEnabled = false;
     mockGetUserInfo.mockClear();
-    mockDisposeKTX2Loader.mockReset();
+    mockDisposeModelDecoders.mockReset();
     mockLoggerWarn.mockReset();
     mockLoggerError.mockReset();
     mockAuthClient.clearToken.mockReset();
+    mockAuthClient.getSessionVersion.mockReturnValue(0);
     mockAuthClient.getAccessToken.mockReset();
     mockAuthClient.getAccessToken.mockReturnValue(null);
     mockAuthClient.getTokenInfo.mockReset();
@@ -187,6 +194,7 @@ describe("App.vue route transition key", () => {
     };
     mockRoute.hash = "";
     mockRoute.meta = {};
+    mockRoute.matched = [];
   });
 
   afterEach(() => {
@@ -222,6 +230,28 @@ describe("App.vue route transition key", () => {
 
     await flushAll();
   }
+
+  it("keeps the workspace shell mounted when navigating between pages and plugins", async () => {
+    mockRoute.matched = [{ name: "/" }];
+    await mountApp();
+    for (const path of [
+      "/plugins/ar-slam",
+      "/verse/index",
+      "/plugins/ar-slam",
+    ]) {
+      mockRoute.path = path;
+      mockRoute.fullPath = path;
+      const plugin = path.startsWith("/plugins/");
+      mockRoute.params = plugin ? { pluginId: "ar-slam" } : {};
+      await flushAll();
+      expect(!!document.querySelector(".global-version")).toBe(!plugin);
+    }
+    expect(probeStats).toEqual({ mounted: 1, unmounted: 0 });
+    mockRoute.matched = [{ name: "Login" }];
+    mockRoute.path = "/login";
+    await flushAll();
+    expect(probeStats).toEqual({ mounted: 2, unmounted: 1 });
+  });
 
   it("does not remount opted-in pages when only the query string changes", async () => {
     mockRoute.meta = {
@@ -415,6 +445,7 @@ describe("App.vue route transition key", () => {
 
     expect(mockUpdateAbility).toHaveBeenLastCalledWith({}, ["user"], 7, {
       voxelEnabled: false,
+      organizations: undefined,
     });
     expect(mockUpdateRoutes).toHaveBeenCalledTimes(1);
 
@@ -423,6 +454,7 @@ describe("App.vue route transition key", () => {
 
     expect(mockUpdateAbility).toHaveBeenLastCalledWith({}, ["user"], 7, {
       voxelEnabled: true,
+      organizations: undefined,
     });
     expect(mockUpdateRoutes).toHaveBeenCalledTimes(2);
 
@@ -431,6 +463,7 @@ describe("App.vue route transition key", () => {
 
     expect(mockUpdateAbility).toHaveBeenLastCalledWith({}, ["user"], 7, {
       voxelEnabled: false,
+      organizations: undefined,
     });
     expect(mockUpdateRoutes).toHaveBeenCalledTimes(3);
   });
@@ -441,6 +474,7 @@ describe("App.vue route transition key", () => {
 
     expect(mockUpdateAbility).toHaveBeenLastCalledWith({}, [], 0, {
       voxelEnabled: true,
+      organizations: undefined,
     });
 
     mockUserStore.userInfo = { id: 7, roles: ["user"] };
@@ -448,6 +482,7 @@ describe("App.vue route transition key", () => {
 
     expect(mockUpdateAbility).toHaveBeenLastCalledWith({}, ["user"], 7, {
       voxelEnabled: true,
+      organizations: undefined,
     });
 
     mockUserStore.userInfo = null;
@@ -455,9 +490,30 @@ describe("App.vue route transition key", () => {
 
     expect(mockUpdateAbility).toHaveBeenLastCalledWith({}, [], 0, {
       voxelEnabled: true,
+      organizations: undefined,
     });
     expect(mockUpdateRoutes).toHaveBeenCalledTimes(3);
   });
+
+  it.each(["manager", "admin"])(
+    "recomputes %s organization scene access when membership arrives or is removed",
+    async (role) => {
+      mockUserStore.userInfo = { id: 7, roles: [role], organizations: [] };
+      await mountApp();
+      mockUserStore.userInfo.organizations = [{ id: 3 }];
+      await flushAll();
+      expect(mockUpdateAbility).toHaveBeenLastCalledWith({}, [role], 7, {
+        voxelEnabled: false,
+        organizations: [{ id: 3 }],
+      });
+      mockUserStore.userInfo.organizations = [];
+      await flushAll();
+      expect(mockUpdateAbility).toHaveBeenLastCalledWith({}, [role], 7, {
+        voxelEnabled: false,
+        organizations: [],
+      });
+    }
+  );
 
   it("refreshes an expired access token before requesting user info", async () => {
     mockAuthClient.getAccessToken.mockReturnValue("access-token");
@@ -472,6 +528,41 @@ describe("App.vue route transition key", () => {
 
     expect(mockAuthClient.refresh).toHaveBeenCalledTimes(1);
     expect(mockGetUserInfo).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["refresh", "profile"])(
+    "ignores a late %s 401 after sign-in changed",
+    async (phase) => {
+      mockAuthClient.getAccessToken.mockReturnValue("previous-token");
+      const switchAccount = async () => {
+        mockAuthClient.getSessionVersion.mockReturnValue(1);
+        mockAuthClient.getAccessToken.mockReturnValue("new-token");
+        throw { response: { status: 401 } };
+      };
+      if (phase === "refresh") {
+        mockAuthClient.getTokenInfo.mockReturnValue({
+          expires: "2000-01-01T00:00:00Z",
+        });
+        mockAuthClient.refresh.mockImplementationOnce(switchAccount);
+      } else {
+        mockGetUserInfo.mockImplementationOnce(switchAccount);
+      }
+      await mountApp();
+      expect(mockAuthClient.getSessionVersion()).toBe(1);
+      expect(mockAuthClient.clearToken).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not rebuild routes on a profile update unrelated to permissions", async () => {
+    mockUserStore.userInfo = { id: 12, roles: ["user"] };
+    await mountApp();
+    mockUpdateRoutes.mockClear();
+    Object.assign(mockUserStore.userInfo, { nickname: "New" });
+    await nextTick();
+    expect(mockUpdateRoutes).not.toHaveBeenCalled();
+    mockUserStore.userInfo.roles.push("manager");
+    await nextTick();
+    expect(mockUpdateRoutes).toHaveBeenCalledTimes(1);
   });
 
   it("clears stale auth when startup user info is unauthorized", async () => {

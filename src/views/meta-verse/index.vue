@@ -1,8 +1,12 @@
 <template>
   <TransitionWrapper>
-    <div class="verse-index">
+    <div v-if="!isAllScenes || isRoot" class="verse-index">
       <PageActionBar
-        :title="t('verse.listPage.myScenes')"
+        :title="
+          t(
+            isAllScenes ? 'verse.listPage.allScenes' : 'verse.listPage.myScenes'
+          )
+        "
         :show-title="false"
         :search-placeholder="t('verse.listPage.searchScenes')"
         :show-tags="true"
@@ -11,20 +15,56 @@
         @view-change="handleViewChange"
       >
         <template #filters>
+          <el-input
+            v-if="isAllScenes && isRoot"
+            v-model="authorSearchInput"
+            class="scene-author-filter"
+            :placeholder="t('verse.listPage.searchAuthors')"
+            v-bind="{ 'aria-label': t('verse.listPage.searchAuthors') }"
+            :maxlength="255"
+            clearable
+            @keyup.enter="applyAuthorSearch"
+            @clear="applyAuthorSearch"
+          ></el-input>
+          <div v-if="isAllScenes && isRoot" class="scene-property-filter">
+            <el-select
+              v-model="globalPropertyId"
+              class="scene-property-filter__select"
+              filterable
+              clearable
+              :loading="globalPropertiesLoading"
+              :placeholder="t('verse.listPage.globalPropertyFilter')"
+              v-bind="{
+                'aria-label': t('verse.listPage.globalPropertyFilter'),
+              }"
+            >
+              <el-option
+                v-for="property in globalProperties"
+                :key="property.id"
+                :value="property.id"
+                :label="property.key"
+              ></el-option>
+            </el-select>
+            <el-button
+              v-if="globalPropertiesError"
+              @click="loadGlobalProperties"
+              >{{ t("verse.listPage.retryPropertyOptions") }}</el-button
+            >
+          </div>
           <TagsSelect
             v-if="canViewSceneFilter"
             @tags-change="handleTagsChange"
           ></TagsSelect>
         </template>
         <template #actions>
-          <el-button type="primary" @click="createWindow">
+          <el-button v-if="!isAllScenes" type="primary" @click="createWindow">
             <font-awesome-icon
               :icon="['fas', 'plus']"
               style="margin-right: 4px; font-size: 18px"
             ></font-awesome-icon>
             {{ t("verse.listPage.createScene") }}
           </el-button>
-          <el-button @click="openImportDialog">
+          <el-button v-if="!isAllScenes" @click="openImportDialog">
             <font-awesome-icon
               :icon="['fas', 'upload']"
               style="margin-right: 4px; font-size: 18px"
@@ -33,38 +73,52 @@
           </el-button>
         </template>
       </PageActionBar>
+      <p
+        v-if="isAllScenes && isRoot && globalPropertiesError"
+        class="scene-property-filter__error"
+        role="alert"
+      >
+        {{ globalPropertiesError }}
+      </p>
 
       <ViewContainer
         class="list-view"
         :items="items"
         :view-mode="viewMode"
         :loading="loading"
-        :breakpoints="denseResourceBreakpoints"
+        :load-failed="loadFailed"
+        :filtered="filtered || !!authorSearch || globalPropertyId !== undefined"
+        @retry="refresh"
         :card-gutter="denseResourceCardGutter"
+        :long-press-enabled="canEditScene"
         @row-click="openDetail"
+        @row-long-press="goToEditor"
       >
         <template #grid-card="{ item }">
           <StandardCard
+            v-long-press="
+              canEditScene(item) ? () => goToEditor(item) : undefined
+            "
             :image="item.image?.url"
             :title="item.name || t('verse.listPage.unnamed')"
             :description="item.description"
+            :meta="
+              isAllScenes
+                ? {
+                    author: item.author?.nickname || item.author?.username,
+                    date: formatItemDate(item.created_at),
+                  }
+                : undefined
+            "
             :type-icon="['fas', 'layer-group']"
             :placeholder-icon="['fas', 'layer-group']"
             :show-checkbox="false"
             @view="openDetail(item)"
           >
-            <template #actions>
-              <div class="single-card-actions">
-                <button
-                  class="single-card-action-btn"
-                  @click.stop="goToEditor(item)"
-                >
-                  <font-awesome-icon
-                    :icon="['fas', 'pen-to-square']"
-                  ></font-awesome-icon>
-                  {{ t("route.project.sceneEditor") }}
-                </button>
-              </div>
+            <template #title>
+              <SceneTitle
+                :name="item.name || t('verse.listPage.unnamed')"
+              ></SceneTitle>
             </template>
           </StandardCard>
         </template>
@@ -83,6 +137,8 @@
             <div class="item-thumb">
               <img
                 v-if="item.image?.url"
+                loading="lazy"
+                decoding="async"
                 :src="item.image.url"
                 :alt="item.name"
               />
@@ -92,14 +148,13 @@
                 ></font-awesome-icon>
               </div>
             </div>
-            <span class="item-name">{{ item.name || "—" }}</span>
-            <el-button
-              class="btn-hover-action"
-              type="primary"
-              @click.stop="goToEditor(item)"
+            <button
+              type="button"
+              class="item-name"
+              :aria-label="item.name || t('ui.unnamed')"
             >
-              {{ t("verse.listPage.enterEditor") }}
-            </el-button>
+              <SceneTitle :name="item.name || '—'"></SceneTitle>
+            </button>
           </div>
           <div class="col-author">
             {{ item.author?.nickname || item.author?.username || "—" }}
@@ -107,24 +162,32 @@
           <div class="col-date">{{ formatItemDate(item.created_at) }}</div>
           <div class="col-actions" @click.stop>
             <el-dropdown trigger="click">
-              <font-awesome-icon
-                :icon="['fas', 'ellipsis']"
+              <button
+                type="button"
                 class="actions-icon"
-              ></font-awesome-icon>
+                :aria-label="
+                  t('ui.moreActions') + ' ' + (item.name || t('ui.unnamed'))
+                "
+              >
+                <font-awesome-icon
+                  :icon="['fas', 'ellipsis']"
+                ></font-awesome-icon>
+              </button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item @click="openDetail(item)">{{
                     t("verse.listPage.viewDetail")
                   }}</el-dropdown-item>
-                  <el-dropdown-item @click="goToEditor(item)">{{
-                    t("verse.listPage.enterEditor")
-                  }}</el-dropdown-item>
-                  <el-dropdown-item @click="namedWindow(item)">{{
-                    t("verse.listPage.rename")
-                  }}</el-dropdown-item>
-                  <el-dropdown-item @click="deletedWindow(item)">{{
-                    t("verse.listPage.delete")
-                  }}</el-dropdown-item>
+                  <el-dropdown-item
+                    v-if="canEditScene(item)"
+                    @click="namedWindow(item)"
+                    >{{ t("verse.listPage.rename") }}</el-dropdown-item
+                  >
+                  <el-dropdown-item
+                    v-if="canEditScene(item)"
+                    @click="deletedWindow(item)"
+                    >{{ t("verse.listPage.delete") }}</el-dropdown-item
+                  >
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
@@ -135,7 +198,9 @@
           <EmptyState
             :icon="['fas', 'layer-group']"
             :text="t('verse.listPage.emptyText')"
-            :action-text="t('verse.listPage.createScene')"
+            :action-text="
+              isAllScenes ? undefined : t('verse.listPage.createScene')
+            "
             @action="createWindow"
           ></EmptyState>
         </template>
@@ -152,6 +217,7 @@
       <!-- Create Dialog -->
       <create
         ref="createdDialog"
+        :submitting="creating"
         :dialog-title="$t('verse.page.dialogTitle')"
         :dialog-submit="$t('verse.page.dialogSubmit')"
         @submit="submitCreate"
@@ -160,13 +226,15 @@
       <!-- Detail Panel -->
       <DetailPanel
         v-model="detailVisible"
+        :close-on-escape="!propertyDialogOpen"
         :title="t('verse.listPage.detailTitle')"
         :name="currentVerse?.name || ''"
         :loading="detailLoading"
         :properties="detailProperties"
         :placeholder-icon="['fas', 'image']"
         width="560px"
-        :show-delete="true"
+        :show-delete="canEditCurrentScene"
+        :editable="canEditCurrentMetadata"
         action-layout="grid"
         :download-text="t('ui.exportScene')"
         :download-icon="['fas', 'download']"
@@ -176,64 +244,48 @@
         @delete="handleDelete"
         @close="handlePanelClose"
       >
+        <template #name>
+          <SceneTitle :name="currentVerse?.name || ''"></SceneTitle>
+        </template>
         <template #actions>
-          <button
-            class="btn-pill-primary enter-edit-btn"
-            @click="handleGoToEditor"
-          >
-            <font-awesome-icon
-              :icon="['fas', 'pen-to-square']"
-            ></font-awesome-icon>
-            {{ t("route.project.sceneEditor") }}
-          </button>
-          <button
-            class="btn-pill-primary enter-edit-btn publish-scene-btn"
-            :disabled="isPublishingSnapshot"
-            @click="handlePublishSnapshot"
-          >
-            <font-awesome-icon
-              :icon="[
-                'fas',
-                isPublishingSnapshot ? 'spinner' : 'cloud-arrow-up',
-              ]"
-              :spin="isPublishingSnapshot"
-            ></font-awesome-icon>
-            {{ t("verse.view.sceneEditor.publishScene") }}
-          </button>
-          <div class="actions-row">
-            <button class="btn-pill-secondary" @click="handleExport">
-              <font-awesome-icon
-                :icon="['fas', 'download']"
-              ></font-awesome-icon>
-              {{ t("ui.exportScene") }}
-            </button>
-            <button class="btn-pill-danger" @click="handleDelete">
-              <font-awesome-icon
-                :icon="['fas', 'trash-can']"
-              ></font-awesome-icon>
-              {{ t("verse.listPage.deleteScene") }}
-            </button>
+          <div class="scene-detail-actions">
+            <template v-if="canEditCurrentScene">
+              <button
+                class="btn-pill-primary enter-edit-btn"
+                @click="handleGoToEditor"
+              >
+                <font-awesome-icon
+                  :icon="['fas', 'pen-to-square']"
+                ></font-awesome-icon>
+                {{ t("route.project.sceneEditor") }}
+              </button>
+              <div class="actions-row">
+                <button class="btn-pill-secondary" @click="handleExport">
+                  <font-awesome-icon
+                    :icon="['fas', 'download']"
+                  ></font-awesome-icon>
+                  {{ t("ui.exportScene") }}
+                </button>
+                <button class="btn-pill-danger" @click="handleDelete">
+                  <font-awesome-icon
+                    :icon="['fas', 'trash-can']"
+                  ></font-awesome-icon>
+                  {{ t("verse.listPage.deleteScene") }}
+                </button>
+              </div>
+            </template>
           </div>
         </template>
         <template #preview>
-          <div class="verse-preview" @click="triggerFileSelect">
-            <img
-              v-if="currentVerse?.image?.url"
-              :src="currentVerse.image.url"
-              :alt="currentVerse.name"
-            />
-            <div v-else class="preview-placeholder">
-              <font-awesome-icon :icon="['fas', 'image']"></font-awesome-icon>
-            </div>
-
-            <input
-              ref="fileInput"
-              type="file"
-              accept="image/png,image/jpeg,image/jpg"
-              class="hidden-input"
-              @change="handleCoverUpload"
-            />
-          </div>
+          <CoverPicker
+            :key="currentVerse?.id"
+            preview-class="verse-preview"
+            :image="currentVerse?.image?.url"
+            :name="currentVerse?.name || ''"
+            :editable="canEditCurrentMetadata"
+            @upload="handleCoverUpload"
+            @selected="onResourceSelected"
+          ></CoverPicker>
         </template>
         <template #info>
           <div class="verse-detail-info">
@@ -244,6 +296,7 @@
               </div>
               <el-input
                 v-model="editingDescription"
+                :readonly="!canEditCurrentMetadata"
                 type="textarea"
                 :rows="4"
                 :placeholder="t('verse.listPage.sceneIntroPlaceholder')"
@@ -252,7 +305,10 @@
             </div>
 
             <!-- Tags Section (Restricted) -->
-            <div v-if="canManage" class="info-section">
+            <div
+              v-if="canManage && canEditCurrentMetadata"
+              class="info-section"
+            >
               <div class="section-header">
                 {{ t("verse.listPage.sceneTags") }}
               </div>
@@ -287,39 +343,27 @@
               </el-select>
             </div>
 
-            <!-- Visibility Section (Restricted) -->
-            <div v-if="canManage" class="info-section">
-              <div class="section-header">
-                {{ t("verse.listPage.visibility") }}
-              </div>
-              <div class="visibility-group">
-                <button
-                  class="vis-btn"
-                  :class="{ active: !currentVerseIsPublic }"
-                  @click="handleVisibilityChange(false)"
-                >
-                  <font-awesome-icon
-                    :icon="['fas', 'lock']"
-                  ></font-awesome-icon>
-                  {{ t("verse.listPage.private") }}
-                </button>
-                <button
-                  class="vis-btn"
-                  :class="{ active: currentVerseIsPublic }"
-                  @click="handleVisibilityChange(true)"
-                >
-                  <font-awesome-icon
-                    :icon="['fas', 'globe']"
-                  ></font-awesome-icon>
-                  {{ t("verse.listPage.public") }}
-                </button>
-              </div>
-            </div>
+            <ScenePropertiesDialog
+              v-if="canManageProperties && currentVerse"
+              :key="currentVerse.id"
+              :scene-id="currentVerse.id"
+              :scene-name="currentVerse.name"
+              @open-change="propertyDialogOpen = $event"
+              @added="handleScenePropertyAdded"
+              @removed="handleScenePropertyRemoved"
+              @globally-deleted="handleScenePropertyGloballyDeleted"
+            ></ScenePropertiesDialog>
           </div>
         </template>
         <template #property-loaded-entities>
           <div class="loaded-entities-value">
-            <template v-if="loadedEntityOptions.length === 0">
+            <template
+              v-if="!canEditCurrentScene && loadedEntityOptions.length"
+              >{{
+                loadedEntityOptions.map((entity) => entity.name).join(", ")
+              }}</template
+            >
+            <template v-else-if="loadedEntityOptions.length === 0">
               {{ t("verse.listPage.noLoadedEntities") }}
             </template>
             <template v-else>
@@ -355,65 +399,21 @@
         </template>
       </DetailPanel>
     </div>
+    <el-empty v-else :description="t('errorPage.noPermission')"></el-empty>
+    <ImportDialog
+      v-if="!isAllScenes"
+      v-model="importDialogVisible"
+      @success="handleImportSuccess"
+    ></ImportDialog>
   </TransitionWrapper>
-
-  <!-- Selection Method Dialog -->
-  <el-dialog
-    v-model="imageSelectDialogVisible"
-    :title="$t('meta.metaEdit.selectImageMethod')"
-    width="500px"
-    align-center
-    :close-on-click-modal="false"
-    append-to-body
-  >
-    <div class="selection-container">
-      <div class="selection-card" @click="openResourceDialog">
-        <div class="card-icon">
-          <el-icon :size="32">
-            <FolderOpened></FolderOpened>
-          </el-icon>
-        </div>
-        <div class="card-title">
-          {{ $t("meta.metaEdit.selectFromResource") }}
-        </div>
-        <div class="card-description">
-          {{ $t("imageSelector.selectFromResourceDesc") }}
-        </div>
-      </div>
-
-      <div class="selection-card" @click="openLocalUpload">
-        <div class="card-icon">
-          <el-icon :size="32">
-            <Upload></Upload>
-          </el-icon>
-        </div>
-        <div class="card-title">{{ $t("meta.metaEdit.uploadLocal") }}</div>
-        <div class="card-description">
-          {{ $t("imageSelector.uploadLocalDesc") }}
-        </div>
-      </div>
-    </div>
-  </el-dialog>
-
-  <!-- Resource Dialog -->
-  <ResourceDialog
-    :multiple="false"
-    @selected="onResourceSelected"
-    ref="resourceDialogRef"
-  ></ResourceDialog>
-
-  <!-- Import Dialog -->
-  <ImportDialog
-    v-model="importDialogVisible"
-    @success="handleImportSuccess"
-  ></ImportDialog>
 </template>
 
 <script setup lang="ts">
-import { FolderOpened, Upload } from "@element-plus/icons-vue";
+import SceneTitle from "@/components/SceneTitle.vue";
+import { formatClonedSceneName } from "@/utils/sceneName";
+import { vLongPress } from "@/directive/longPress";
 import { logger } from "@/utils/logger";
-import { hasPublishableSceneContent } from "@/utils/versePublish";
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { Message, MessageBox } from "@/components/Dialog";
@@ -428,22 +428,25 @@ import {
 } from "@/components/StandardPage";
 import TagsSelect from "@/components/TagsSelect.vue";
 import Create from "@/components/MrPP/MrPPVerse/MrPPVerseWindowCreate.vue";
+import ScenePropertiesDialog from "@/components/MrPP/MrPPVerse/ScenePropertiesDialog.vue";
+import {
+  getGlobalScenePropertyOptions,
+  type SceneProperty,
+} from "@/api/v1/scene-properties";
 import ImportDialog from "@/components/ScenePackage/ImportDialog.vue";
 import TransitionWrapper from "@/components/TransitionWrapper.vue";
-import ResourceDialog from "@/components/MrPP/ResourceDialog.vue";
+import CoverPicker from "@/components/StandardPage/CoverPicker.vue";
 import {
   getVerses,
   getVerse,
+  getAllVerses,
+  getAllVerse,
   postVerse,
   putVerse,
   deleteVerse,
-  addPublic,
-  removePublic,
   addTag,
   removeTag,
-  takePhoto,
 } from "@/api/v1/verse";
-import { exportScene } from "@/services/scene-package/export-service";
 import { getPicture } from "@/api/v1/resources/index";
 import { useFileStore } from "@/store/modules/config";
 import { postFile } from "@/api/v1/files";
@@ -451,22 +454,63 @@ import type { UploadFileType } from "@/api/user/model";
 import { getTags } from "@/api/v1/tags";
 import type { PostVerseData, VerseData } from "@/api/v1/verse";
 import type { CardInfo } from "@/utils/types";
+import { usePageRead } from "@/composables/usePageRead";
 import { usePageData } from "@/composables/usePageData";
 import { convertToLocalTime } from "@/utils/utilityFunctions";
 import { useAbility } from "@casl/vue";
-import {
-  denseResourceBreakpoints,
-  denseResourceCardGutter,
-} from "@/utils/resourceGrid";
+import { denseResourceCardGutter } from "@/utils/resourceGrid";
 
 const { t } = useI18n();
+const props = withDefaults(defineProps<{ scope?: "mine" | "all" }>(), {
+  scope: "mine",
+});
+const isAllScenes = computed(() => props.scope === "all");
 const router = useRouter();
 const createdDialog = ref<InstanceType<typeof Create> | null>(null);
-const isPublishingSnapshot = ref(false);
+const ability = useAbility();
+const isRoot = computed(() => ability.can("root", "all"));
+const globalPropertyId = ref<number>();
+const globalProperties = ref<SceneProperty[]>([]);
+const globalPropertiesLoading = ref(false);
+const globalPropertiesError = ref("");
+const authorSearchInput = ref("");
+const authorSearch = ref("");
+let authorSearchTimer: ReturnType<typeof setTimeout> | undefined;
+function applyAuthorSearch() {
+  clearTimeout(authorSearchTimer);
+  if (!isAllScenes.value || !isRoot.value) return;
+  authorSearch.value = authorSearchInput.value.trim();
+}
+let globalCatalogVersion = 0;
+let detailRequestVersion = 0;
+const isGlobalScope = computed(() => isAllScenes.value && isRoot.value);
+async function loadGlobalProperties() {
+  if (!isAllScenes.value || !isRoot.value) return;
+  const version = ++globalCatalogVersion;
+  globalPropertiesLoading.value = true;
+  globalPropertiesError.value = "";
+  try {
+    const { data } = await getGlobalScenePropertyOptions();
+    if (version !== globalCatalogVersion || !isRoot.value) return;
+    globalProperties.value = data;
+    if (
+      globalPropertyId.value &&
+      !data.some((property) => property.id === globalPropertyId.value)
+    )
+      globalPropertyId.value = undefined;
+  } catch {
+    if (version === globalCatalogVersion && isRoot.value)
+      globalPropertiesError.value = t("verse.listPage.propertyOptionsFailed");
+  } finally {
+    if (version === globalCatalogVersion) globalPropertiesLoading.value = false;
+  }
+}
 
 const {
   items,
   loading,
+  loadFailed,
+  filtered,
   pagination,
   viewMode,
   totalPages,
@@ -477,29 +521,51 @@ const {
   handleViewChange,
   handleTagsChange,
 } = usePageData({
-  fetchFn: async (params) =>
-    await getVerses({
+  fetchFn: usePageRead(async (params, signal) => {
+    if (isAllScenes.value && !isRoot.value) return { data: [], headers: {} };
+    const query = {
       sort: params.sort,
       search: params.search,
       page: params.page,
       perPage: Number(params.pageSize) || 24,
       tags: params.tags,
-      expand: "image,author",
-    }),
+      expand: "image,author,public",
+    };
+    return isAllScenes.value
+      ? getAllVerses(
+          {
+            ...query,
+            authorSearch: authorSearch.value || undefined,
+            propertyId: globalPropertyId.value,
+          },
+          signal
+        )
+      : getVerses(query, signal);
+  }),
   pageSize: 24,
 });
 
 const detailVisible = ref(false);
+const propertyDialogOpen = ref(false);
 const detailLoading = ref(false);
 const currentVerse = ref<VerseData | null>(null);
-const ability = useAbility();
-
-const isPublicValue = (value: unknown) => {
-  return value === true || value === 1 || value === "1" || value === "true";
-};
-
-const currentVerseIsPublic = computed(() =>
-  isPublicValue(currentVerse.value?.public)
+const canEditScene = (item: { editable?: boolean }) =>
+  !isAllScenes.value || (isRoot.value && item.editable === true);
+const canEditCurrentScene = computed(
+  () => Boolean(currentVerse.value) && canEditScene(currentVerse.value!)
+);
+const canEditCurrentMetadata = computed(
+  () =>
+    Boolean(currentVerse.value) &&
+    ((isAllScenes.value && isRoot.value) || canEditCurrentScene.value)
+);
+const metadataRequestIsCurrent = (sceneId: number, request: number) =>
+  request === detailRequestVersion &&
+  detailVisible.value &&
+  currentVerse.value?.id === sceneId &&
+  canEditCurrentMetadata.value;
+const canManageProperties = computed(
+  () => ability.can("admin", "all") || ability.can("root", "all")
 );
 
 const syncVerseVisibility = (verseId: number, isPublic: boolean) => {
@@ -533,10 +599,6 @@ const fileStore = useFileStore();
 const allTags = ref<{ label: string; value: number }[]>([]);
 const selectedTag = ref<number | undefined>(undefined);
 
-// Image selection state
-const imageSelectDialogVisible = ref(false);
-const resourceDialogRef = ref<InstanceType<typeof ResourceDialog> | null>(null);
-const fileInput = ref<HTMLInputElement | null>(null);
 // Import dialog state
 const importDialogVisible = ref(false);
 
@@ -646,27 +708,16 @@ const detailProperties = computed(() => {
   ];
 });
 
-const triggerFileSelect = () => {
-  imageSelectDialogVisible.value = true;
-};
-
-const openLocalUpload = () => {
-  imageSelectDialogVisible.value = false;
-  fileInput.value?.click();
-};
-
-const openResourceDialog = () => {
-  imageSelectDialogVisible.value = false;
-  resourceDialogRef.value?.openIt({ type: "picture" });
-};
-
 const onResourceSelected = async (data: CardInfo) => {
+  const scene = currentVerse.value;
+  if (!canEditCurrentMetadata.value || !scene) return;
+  const request = detailRequestVersion;
   // data is CardInfo, but to be sure
   const imageId =
     (data.context as Record<string, unknown>)?.image_id ||
     data.image?.id ||
     data.id;
-  if (imageId && currentVerse.value) {
+  if (imageId) {
     detailLoading.value = true;
     try {
       // If the selected resource is a picture resource, we might need to get its file ID or image ID check
@@ -683,21 +734,30 @@ const onResourceSelected = async (data: CardInfo) => {
         finalImageId = response.data.image_id || response.data.file?.id;
       }
 
-      await putVerse(currentVerse.value.id, {
+      if (!metadataRequestIsCurrent(scene.id, request)) return;
+      if (!finalImageId) throw new Error(t("verse.listPage.selectImageFile"));
+      await putVerse(scene.id, {
         image_id: finalImageId as number | undefined,
       });
+      refresh();
+      if (!metadataRequestIsCurrent(scene.id, request)) return;
       Message.success(t("verse.view.image.updateSuccess"));
-      await openDetail(currentVerse.value);
+      await openDetail(scene);
     } catch (error) {
       logger.error("Failed to update verse image:", error);
-      Message.error(t("verse.view.image.updateError"));
+      if (metadataRequestIsCurrent(scene.id, request))
+        Message.error(t("verse.view.image.updateError"));
     } finally {
-      detailLoading.value = false;
+      if (metadataRequestIsCurrent(scene.id, request))
+        detailLoading.value = false;
     }
   }
 };
 
 const handleCoverUpload = async (event: Event) => {
+  const scene = currentVerse.value;
+  if (!canEditCurrentMetadata.value || !scene) return;
+  const request = detailRequestVersion;
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
   if (!file) return;
@@ -741,6 +801,7 @@ const handleCoverUpload = async (event: Event) => {
     }
 
     // 4. Register File
+    if (!metadataRequestIsCurrent(scene.id, request)) return;
     const fileData: UploadFileType = {
       filename: file.name,
       md5,
@@ -751,62 +812,102 @@ const handleCoverUpload = async (event: Event) => {
     const imageId = response.data.id;
 
     // 5. Update Verse
-    if (currentVerse.value) {
-      await putVerse(currentVerse.value.id, { image_id: imageId });
+    if (metadataRequestIsCurrent(scene.id, request)) {
+      await putVerse(scene.id, { image_id: imageId });
+      refresh();
+      if (!metadataRequestIsCurrent(scene.id, request)) return;
       Message.success(t("verse.view.image.updateSuccess"));
       // Refresh details
-      await openDetail(currentVerse.value);
+      await openDetail(scene);
     }
   } catch (error) {
     logger.error("Upload failed", error);
-    Message.error(t("verse.view.image.updateError"));
+    if (metadataRequestIsCurrent(scene.id, request))
+      Message.error(t("verse.view.image.updateError"));
   } finally {
-    detailLoading.value = false;
+    if (metadataRequestIsCurrent(scene.id, request))
+      detailLoading.value = false;
     // Reset input
     target.value = "";
   }
 };
 
-const openDetail = async (item: VerseData) => {
+const loadDetail = async (item: VerseData, preserveCurrent = false) => {
+  const request = ++detailRequestVersion;
+  const propertyId = isGlobalScope.value ? globalPropertyId.value : undefined;
+  const descriptionAtRequest = editingDescription.value;
+  const hadDescriptionDraft =
+    preserveCurrent && descriptionAtRequest !== (item.description || "");
   detailVisible.value = true;
   detailLoading.value = true;
-
+  if (!preserveCurrent) currentVerse.value = null;
+  const currentRequest = () =>
+    request === detailRequestVersion &&
+    detailVisible.value &&
+    (!currentVerse.value || currentVerse.value.id === item.id) &&
+    propertyId === (isGlobalScope.value ? globalPropertyId.value : undefined);
   try {
-    const response = await getVerse(item.id, "image,author,tags,metas");
+    const response = isAllScenes.value
+      ? await getAllVerse(item.id, "image,author,tags,metas,public")
+      : await getVerse(item.id, "image,author,tags,metas");
+    if (!currentRequest()) return;
     currentVerse.value = response.data;
-    editingDescription.value = response.data.description || "";
-
-    if (canManage.value) {
+    const index = (items.value ?? []).findIndex(
+      (verse) => verse.id === item.id
+    );
+    if (index >= 0)
+      items.value![index] = { ...items.value![index], ...response.data };
+    if (
+      !preserveCurrent ||
+      (!hadDescriptionDraft &&
+        editingDescription.value === descriptionAtRequest)
+    )
+      editingDescription.value = response.data.description || "";
+    if (!preserveCurrent && canManage.value && canEditCurrentMetadata.value) {
       const tagsRes = await getTags();
+      if (!currentRequest()) return;
       allTags.value = tagsRes.data.map((tag: { id: number; name: string }) => ({
         label: tag.name,
         value: tag.id,
       }));
     }
   } catch (err) {
-    Message.error(String(err));
+    if (currentRequest()) Message.error(String(err));
   } finally {
-    detailLoading.value = false;
+    if (currentRequest()) detailLoading.value = false;
   }
+};
+const openDetail = (item: VerseData) => loadDetail(item);
+const refreshSceneDetails = () => {
+  void refresh();
+  if (detailVisible.value && currentVerse.value)
+    void loadDetail(currentVerse.value, true);
 };
 
 const handleDescriptionBlur = async () => {
   if (
     !currentVerse.value ||
+    !canEditCurrentMetadata.value ||
     editingDescription.value === (currentVerse.value.description || "")
   )
     return;
 
+  const scene = currentVerse.value;
+  const request = detailRequestVersion;
+  const description = editingDescription.value;
   try {
-    await putVerse(currentVerse.value.id, {
-      description: editingDescription.value,
+    await putVerse(scene.id, {
+      description,
     });
-    currentVerse.value.description = editingDescription.value;
-    Message.success(t("verse.listPage.descriptionUpdated"));
     refresh();
+    if (!metadataRequestIsCurrent(scene.id, request)) return;
+    scene.description = description;
+    Message.success(t("verse.listPage.descriptionUpdated"));
   } catch (err) {
+    if (!metadataRequestIsCurrent(scene.id, request)) return;
     Message.error(t("verse.listPage.descriptionUpdateFailed"));
-    editingDescription.value = currentVerse.value.description || "";
+    if (editingDescription.value === description)
+      editingDescription.value = scene.description || "";
   }
 };
 
@@ -815,62 +916,134 @@ const isTagSelected = (tagId: number) => {
 };
 
 const handleAddTag = async (tagId: number | undefined) => {
-  if (tagId === undefined || !currentVerse.value) return;
+  if (
+    tagId === undefined ||
+    !currentVerse.value ||
+    !canEditCurrentMetadata.value ||
+    !canManage.value
+  )
+    return;
+  const scene = currentVerse.value;
+  const request = detailRequestVersion;
   try {
-    await addTag(currentVerse.value.id, tagId);
+    await addTag(scene.id, tagId);
+    refresh();
+    if (!metadataRequestIsCurrent(scene.id, request)) return;
     const tag = allTags.value.find((t) => t.value === tagId);
     if (tag) {
-      if (!currentVerse.value.tags) currentVerse.value.tags = [];
-      currentVerse.value.tags.push({ id: tag.value, name: tag.label });
+      if (!scene.tags) scene.tags = [];
+      scene.tags.push({ id: tag.value, name: tag.label });
     }
     selectedTag.value = undefined;
     Message.success(t("verse.listPage.tagAdded"));
-    refresh();
   } catch (err) {
-    Message.error(t("verse.listPage.tagAddFailed"));
+    if (metadataRequestIsCurrent(scene.id, request))
+      Message.error(t("verse.listPage.tagAddFailed"));
   }
 };
 
 const handleRemoveTag = async (tagId: number) => {
+  if (!canEditCurrentMetadata.value || !canManage.value) return;
   if (!currentVerse.value) return;
+  const scene = currentVerse.value;
+  const request = detailRequestVersion;
   try {
-    await removeTag(currentVerse.value.id, tagId);
-    currentVerse.value.tags =
-      currentVerse.value.tags?.filter((t) => t.id !== tagId) ?? [];
+    await removeTag(scene.id, tagId);
+    refresh();
+    if (!metadataRequestIsCurrent(scene.id, request)) return;
+    scene.tags = scene.tags?.filter((t) => t.id !== tagId) ?? [];
     Message.success(t("verse.listPage.tagRemoved"));
-    refresh();
   } catch (err) {
-    Message.error(t("verse.listPage.tagRemoveFailed"));
+    if (metadataRequestIsCurrent(scene.id, request))
+      Message.error(t("verse.listPage.tagRemoveFailed"));
   }
 };
 
-const handleVisibilityChange = async (isPublic: boolean) => {
-  if (!currentVerse.value || currentVerseIsPublic.value === isPublic) return;
-
-  try {
-    const verseId = currentVerse.value.id;
-    if (isPublic) {
-      await addPublic(verseId);
-    } else {
-      await removePublic(verseId);
-    }
-    syncVerseVisibility(verseId, isPublic);
-    Message.success(
-      isPublic
-        ? t("verse.view.public.addSuccess")
-        : t("verse.view.public.removeSuccess")
-    );
-    refresh();
-  } catch (err) {
-    Message.error(t("verse.listPage.visibilityUpdateFailed"));
+const handleScenePropertyAdded = (property: SceneProperty) => {
+  if (isAllScenes.value && isRoot.value) {
+    globalProperties.value = [
+      ...globalProperties.value.filter((item) => item.id !== property.id),
+      property,
+    ];
+    void loadGlobalProperties();
   }
+  if (property.key === "public" && currentVerse.value)
+    syncVerseVisibility(currentVerse.value.id, true);
+  refreshSceneDetails();
 };
-
+const handleScenePropertyRemoved = (property: SceneProperty) => {
+  if (property.key === "public" && currentVerse.value)
+    syncVerseVisibility(currentVerse.value.id, false);
+  if (isGlobalScope.value && globalPropertyId.value === property.id) {
+    const sceneId = currentVerse.value?.id;
+    items.value = (items.value ?? []).filter((item) => item.id !== sceneId);
+    handlePanelClose();
+    void refresh();
+  } else refreshSceneDetails();
+};
+const handleScenePropertyGloballyDeleted = (property: SceneProperty) => {
+  if (property.key === "public" && currentVerse.value)
+    syncVerseVisibility(currentVerse.value.id, false);
+  ++globalCatalogVersion;
+  globalPropertiesLoading.value = false;
+  globalProperties.value = globalProperties.value.filter(
+    (item) => item.id !== property.id
+  );
+  if (globalPropertyId.value === property.id)
+    globalPropertyId.value = undefined;
+  else refreshSceneDetails();
+  if (isRoot.value) void loadGlobalProperties();
+};
 const handlePanelClose = () => {
+  ++detailRequestVersion;
+  detailVisible.value = false;
+  detailLoading.value = false;
+  propertyDialogOpen.value = false;
   currentVerse.value = null;
 };
-
+watch(
+  [globalPropertyId, authorSearch],
+  () => {
+    handlePanelClose();
+    items.value = [];
+    pagination.current = 1;
+    void refresh();
+  },
+  { flush: "sync" }
+);
+watch(authorSearchInput, (value) => {
+  clearTimeout(authorSearchTimer);
+  if (!value.trim()) applyAuthorSearch();
+  else authorSearchTimer = setTimeout(applyAuthorSearch, 300);
+});
+watch(
+  isRoot,
+  (root) => {
+    ++globalCatalogVersion;
+    globalProperties.value = [];
+    globalPropertiesLoading.value = false;
+    globalPropertiesError.value = "";
+    if (!root) {
+      handlePanelClose();
+      if (isAllScenes.value) {
+        authorSearchInput.value = "";
+        authorSearch.value = "";
+        items.value = [];
+        void refresh();
+      }
+      if (globalPropertyId.value !== undefined)
+        globalPropertyId.value = undefined;
+    } else void loadGlobalProperties();
+  },
+  { immediate: true, flush: "sync" }
+);
+onBeforeUnmount(() => {
+  ++globalCatalogVersion;
+  ++detailRequestVersion;
+  clearTimeout(authorSearchTimer);
+});
 const goToEditor = (item: VerseData) => {
+  if (!canEditScene(item)) return;
   const title = encodeURIComponent(
     t("verse.listPage.editorTitle", {
       name: item.name || t("verse.listPage.unnamed"),
@@ -895,7 +1068,8 @@ const handleGoToEditor = () => {
 };
 
 const handleEnterSelectedEntity = () => {
-  if (selectedLoadedEntityId.value === null) return;
+  if (selectedLoadedEntityId.value === null || !canEditCurrentScene.value)
+    return;
   const selectedEntity = loadedEntityOptions.value.find(
     (entity) => entity.id === selectedLoadedEntityId.value
   );
@@ -926,7 +1100,10 @@ const _handleCopy = async () => {
       {
         confirmButtonText: t("common.confirm"),
         cancelButtonText: t("common.cancel"),
-        defaultValue: `${currentVerse.value.name}${t("verse.listPage.copySuffix")}`,
+        defaultValue: formatClonedSceneName(
+          currentVerse.value.name,
+          t("verse.listPage.copySuffix")
+        ),
       }
     )) as { value: string };
 
@@ -945,9 +1122,14 @@ const _handleCopy = async () => {
 };
 
 const handleExport = async () => {
-  if (!currentVerse.value) return;
+  const id = currentVerse.value?.id;
+  if (!id) return;
   try {
-    await exportScene(currentVerse.value.id);
+    const { exportScene } = await import(
+      "@/services/scene-package/export-service"
+    );
+    if (currentVerse.value?.id !== id || !detailVisible.value) return;
+    await exportScene(id);
     Message.success(t("ui.exportSuccess"));
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : t("ui.unknownError");
@@ -955,45 +1137,24 @@ const handleExport = async () => {
   }
 };
 
-const handlePublishSnapshot = async () => {
-  if (!currentVerse.value || isPublishingSnapshot.value) return;
-
-  if (!hasPublishableSceneContent(currentVerse.value)) {
-    Message.warning(t("verse.view.sceneEditor.emptySceneCannotPublish"));
-    return;
-  }
-
-  isPublishingSnapshot.value = true;
-  try {
-    await takePhoto(currentVerse.value.id);
-    const response = await getVerse(
-      currentVerse.value.id,
-      "image,author,tags,metas"
-    );
-    currentVerse.value = response.data;
-    await refresh();
-    Message.success(t("verse.view.sceneEditor.publishSuccess"));
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
-    Message.error(message || t("verse.view.sceneEditor.error1"));
-  } finally {
-    isPublishingSnapshot.value = false;
-  }
-};
-
 const handleRename = async (newName: string) => {
+  if (!canEditCurrentMetadata.value) return;
   if (!currentVerse.value) return;
+  const scene = currentVerse.value;
+  const request = detailRequestVersion;
   try {
-    await putVerse(currentVerse.value.id, { name: newName });
-    currentVerse.value.name = newName;
+    await putVerse(scene.id, { name: newName });
     refresh();
+    if (!metadataRequestIsCurrent(scene.id, request)) return;
+    scene.name = newName;
     Message.success(t("verse.listPage.renameSuccess") + newName);
   } catch (err) {
-    Message.error(String(err));
+    if (metadataRequestIsCurrent(scene.id, request)) Message.error(String(err));
   }
 };
 
 const handleDelete = async () => {
+  if (!canEditCurrentScene.value) return;
   if (!currentVerse.value) return;
   try {
     await MessageBox.confirm(
@@ -1014,6 +1175,7 @@ const handleDelete = async () => {
   }
 };
 
+const creating = ref(false);
 const createWindow = () => {
   createdDialog.value?.show();
 };
@@ -1022,27 +1184,35 @@ const submitCreate = async (
   form: Record<string, string>,
   imageId: number | null
 ) => {
+  if (creating.value || isAllScenes.value) return;
   const data: PostVerseData = {
     name: form.name,
     description: form.description,
     uuid: uuidv4(),
   };
   if (imageId !== null) data.image_id = imageId;
+  creating.value = true;
+  const dialog = createdDialog.value;
   try {
     const response = await postVerse(data);
+    if (!dialog || createdDialog.value !== dialog) return;
+    dialog.hide();
     const title = encodeURIComponent(
       t("verse.listPage.editorTitle", { name: form.name })
     );
-    router.push({
+    await router.push({
       path: "/verse/scene",
       query: { id: response.data.id, title },
     });
   } catch (error) {
     logger.error(error);
+  } finally {
+    creating.value = false;
   }
 };
 
 const namedWindow = async (item: VerseData) => {
+  if (!canEditScene(item)) return;
   try {
     const { value } = (await MessageBox.prompt(
       t("meta.prompt2.message1"),
@@ -1062,6 +1232,7 @@ const namedWindow = async (item: VerseData) => {
 };
 
 const deletedWindow = async (item: VerseData) => {
+  if (!canEditScene(item)) return;
   try {
     await MessageBox.confirm(
       t("verse.listPage.deleteConfirmMessage"),
@@ -1090,6 +1261,70 @@ const formatItemDate = (dateStr?: string) => {
 <style scoped lang="scss">
 .verse-index {
   padding: 12px;
+}
+
+.scene-detail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md, 16px);
+  width: 100%;
+  min-width: 0;
+
+  .actions-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+:deep(.page-action-bar .controls-left) {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.scene-property-filter {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+
+  &__select {
+    width: 240px;
+  }
+
+  &__error {
+    color: var(--el-color-danger);
+  }
+}
+
+.scene-author-filter {
+  width: 240px;
+  max-width: 100%;
+}
+
+@media (width <= 767px) {
+  :deep(.controls-left),
+  :deep(.controls-right) {
+    flex-wrap: wrap;
+    width: 100%;
+    min-width: 0;
+  }
+
+  :deep(.controls-right) {
+    flex-shrink: 1;
+    gap: 10px;
+  }
+
+  :deep(.controls-right > .el-button) {
+    margin-left: 0;
+  }
+
+  :deep(.search-box) {
+    width: 100%;
+  }
+
+  .scene-property-filter__select {
+    width: 190px;
+  }
 }
 
 .col-name {
@@ -1152,12 +1387,17 @@ const formatItemDate = (dateStr?: string) => {
 }
 
 .item-name {
+  padding: 0;
   overflow: hidden;
   font-size: var(--font-size-md, 14px);
   font-weight: var(--font-weight-medium, 500);
   color: var(--text-primary, #1e293b);
+  text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
 }
 
 .actions-icon {
@@ -1165,6 +1405,8 @@ const formatItemDate = (dateStr?: string) => {
   font-size: 22px;
   color: var(--text-secondary, #64748b);
   cursor: pointer;
+  background: transparent;
+  border: 0;
   border-radius: var(--radius-sm, 12px);
   opacity: 0.6;
   transition: all var(--transition-fast, 0.15s ease);
@@ -1174,66 +1416,6 @@ const formatItemDate = (dateStr?: string) => {
     background: var(--bg-active, #e2e8f0);
     opacity: 1;
   }
-}
-
-.verse-preview {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  cursor: pointer;
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    border-radius: var(--radius-lg, 16px);
-    transition: filter 0.3s;
-  }
-
-  .upload-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    color: white;
-    background: rgb(0 0 0 / 40%);
-    border-radius: var(--radius-lg, 16px);
-    opacity: 0;
-    transition: opacity 0.3s;
-
-    .svg-inline--fa {
-      margin-bottom: 8px;
-      font-size: 48px;
-    }
-
-    .overlay-text {
-      font-size: 14px;
-      font-weight: 500;
-    }
-  }
-
-  &:hover {
-    .upload-overlay {
-      opacity: 1;
-    }
-
-    img {
-      filter: blur(2px);
-    }
-  }
-}
-
-.hidden-input {
-  display: none;
 }
 
 .loaded-entities-value {
@@ -1330,69 +1512,6 @@ const formatItemDate = (dateStr?: string) => {
   background: transparent !important;
 }
 
-.preview-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  color: var(--text-muted, #94a3b8);
-  background: #f1f5f9;
-  border-radius: var(--radius-lg, 16px);
-
-  .svg-inline--fa {
-    font-size: 64px;
-  }
-}
-
-.selection-container {
-  display: flex;
-  gap: 15px;
-  padding: 5px;
-}
-
-.selection-card {
-  flex: 1;
-  padding: 20px 15px;
-  text-align: center;
-  cursor: pointer;
-  background: var(--bg-card, #fff);
-  border: 2px solid var(--border-color, #e4e7ed);
-  border-radius: 12px;
-  transition: all 0.3s ease;
-
-  &:hover {
-    background: var(--bg-hover, #f8fafc);
-    border-color: var(--primary-color, #0ea5e9);
-    box-shadow: 0 8px 16px rgb(14 165 233 / 20%);
-    transform: translateY(-5px);
-
-    .card-icon {
-      color: var(--primary-color, #0ea5e9);
-      transform: scale(1.1);
-    }
-  }
-}
-
-.card-icon {
-  margin-bottom: 15px;
-  color: var(--primary-color, #409eff);
-  transition: transform 0.3s ease;
-}
-
-.card-title {
-  margin-bottom: 8px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary, #303133);
-}
-
-.card-description {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-secondary, #909399);
-}
-
 .verse-detail-info {
   display: flex;
   flex-direction: column;
@@ -1427,44 +1546,6 @@ const formatItemDate = (dateStr?: string) => {
   width: 100%;
 }
 
-.visibility-group {
-  display: flex;
-  gap: 12px;
-}
-
-.vis-btn {
-  display: flex;
-  flex: 1;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-  height: 44px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-secondary, #64748b);
-  cursor: pointer;
-  background: var(--bg-card, #fff);
-  border: 1.5px solid var(--border-color, #e2e8f0);
-  border-radius: 22px;
-  transition: all 0.2s ease;
-
-  .svg-inline--fa {
-    font-size: 20px;
-  }
-
-  &:hover {
-    color: var(--primary-color, #03a9f4);
-    border-color: var(--primary-color, #03a9f4);
-  }
-
-  &.active {
-    font-weight: 600;
-    color: var(--primary-color, #03a9f4);
-    background: var(--primary-light, rgb(3 169 244 / 10%));
-    border-color: var(--primary-color, #03a9f4);
-  }
-}
-
 :deep(.el-textarea__inner) {
   padding: 12px 16px;
   background: var(--bg-secondary, #f8fafc);
@@ -1480,42 +1561,6 @@ const formatItemDate = (dateStr?: string) => {
 }
 
 .list-view {
-  :deep(.single-card-actions) {
-    display: flex;
-    background: var(--resource-card-action-surface-bg, var(--bg-card, #fff));
-    border-top: var(--border-width, 1px) solid var(--border-color, #e2e8f0);
-  }
-
-  :deep(.single-card-action-btn) {
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 44px;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text-secondary, #64748b);
-    cursor: pointer;
-    background: var(--resource-card-action-btn-bg, var(--bg-hover, #f8fafc));
-    border: 1px solid
-      var(--resource-card-action-btn-border, var(--border-color, #e2e8f0));
-    transition: all 0.2s ease;
-  }
-
-  :deep(.single-card-action-btn:hover) {
-    color: var(--primary-color, #03a9f4);
-    background: var(
-      --resource-card-action-btn-hover-bg,
-      var(--bg-active, #e2e8f0)
-    );
-  }
-
-  :deep(.standard-card .card-content) {
-    gap: 4px;
-    padding: 10px 14px;
-  }
-
   :deep(.col-checkbox) {
     width: 40px;
   }
@@ -1535,40 +1580,6 @@ const formatItemDate = (dateStr?: string) => {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  .btn-hover-action {
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 84px;
-    height: 28px;
-    padding: 0;
-    margin-left: 8px;
-    font-size: 12px;
-    font-weight: 500;
-    color: white;
-    visibility: hidden;
-    background: var(--primary-color, #03a9f4);
-    border: none;
-    border-radius: 14px;
-    box-shadow: 0 4px 12px rgb(3 169 244 / 30%);
-    opacity: 0;
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-
-    &:hover {
-      background: var(--primary-hover, #039be5);
-      box-shadow: 0 6px 16px rgb(3 169 244 / 40%);
-      transform: scale(1.05);
-    }
-  }
-
-  :deep(.list-row:hover) {
-    .btn-hover-action {
-      visibility: visible;
-      opacity: 1;
-    }
-  }
 }
 
 .enter-edit-btn {
@@ -1586,16 +1597,6 @@ const formatItemDate = (dateStr?: string) => {
     --standard-page-max-radius,
     calc(var(--radius-lg, 24px) / 3)
   ) !important;
-}
-
-.publish-scene-btn {
-  margin-top: 10px;
-}
-
-.publish-scene-btn:disabled {
-  cursor: not-allowed !important;
-  opacity: 0.65;
-  transform: none !important;
 }
 
 :deep(.panel-actions .dual-primary-btn) {

@@ -31,10 +31,35 @@ describe("PluginRegistry", () => {
   });
 
   describe("register", () => {
+    it.each([
+      "https://other.example.test/path",
+      "https://name:pass@test.example.com/path",
+      "data:text/plain,test",
+      "/missing-origin",
+    ])("rejects a URL that cannot use the registered origin (%s)", (url) => {
+      expect(
+        registry.validateManifest(createValidManifest({ url })).valid
+      ).toBe(false);
+    });
     it("should register a valid plugin", () => {
       const manifest = createValidManifest();
       registry.register(manifest);
       expect(registry.get("test-plugin")).toEqual(manifest);
+    });
+
+    it.each([
+      ".",
+      "..",
+      "a/b",
+      "a?admin=1",
+      "a#b",
+      "a%2fb",
+      "__proto__",
+      "constructor",
+    ])("rejects an ambiguous route ID %s", (id) => {
+      expect(() => registry.register(createValidManifest({ id }))).toThrow(
+        "route segment"
+      );
     });
 
     it("should throw when registering an invalid manifest", () => {

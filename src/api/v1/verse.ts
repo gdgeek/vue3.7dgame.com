@@ -8,6 +8,8 @@ import type {
   VerseCode,
   PostVerseData,
   PutVerseData,
+  VersesParams,
+  AllVersesParams,
 } from "./types/verse";
 
 import type { JsonValue } from "./types/common";
@@ -19,6 +21,8 @@ export type {
   VerseCode,
   PostVerseData,
   PutVerseData,
+  VersesParams,
+  AllVersesParams,
 } from "./types/verse";
 
 export type meta = {
@@ -124,16 +128,7 @@ export const getVerseMetasWithJsCode = (
     method: "get",
   });
 };*/
-export interface VersesParams {
-  sort?: string;
-  search?: string;
-  page?: number;
-  perPage?: number;
-  expand?: string;
-  tags?: number[]; // 假设tags是数字ID数组，如果是其他类型可以相应调整
-}
-
-const createQueryParams = ({
+export const createVerseQueryParams = ({
   sort,
   search,
   page,
@@ -160,19 +155,72 @@ const createQueryParams = ({
   return query;
 };
 
-export const getPublic = (params: VersesParams) => {
-  const query = createQueryParams(params);
+export const getPublic = (params: VersesParams, signal?: AbortSignal) => {
+  const query = createVerseQueryParams(params);
 
   //expand = "id,name,description,data,metas,resources,code,uuid,code",
   return request<VerseData[]>({
     url: `/v1/verses/public${qs.stringify(query, true)}`,
     method: "get",
+    ...(signal && { signal }),
   });
 };
-export const getVerses = (params: VersesParams) => {
-  const query = createQueryParams(params);
+
+/** Read-only scenes created by members of the manager's or admin's organizations. */
+export const getOrganizationVerses = (
+  params: VersesParams,
+  signal?: AbortSignal
+) => {
+  return request<VerseData[]>({
+    url: `/v1/verses/organization${qs.stringify(createVerseQueryParams(params), true)}`,
+    method: "get",
+    ...(signal && { signal }),
+  });
+};
+
+export const getOrganizationVerse = (
+  id: number,
+  expand = "image,author,tags"
+) => {
+  return request<VerseData>({
+    url: `/v1/verses/organization/${id}${qs.stringify({ expand }, true)}`,
+    method: "get",
+  });
+};
+export const getVerses = (params: VersesParams, signal?: AbortSignal) => {
+  const query = createVerseQueryParams(params);
   return request<VerseData[]>({
     url: `/v1/verses${qs.stringify(query, true)}`,
+    method: "get",
+    ...(signal && { signal }),
+  });
+};
+
+/** Root-only list of all scenes, including private scenes. */
+export const getAllVerses = (params: AllVersesParams, signal?: AbortSignal) => {
+  const query = createVerseQueryParams(params);
+  if (params.authorSearch) query.authorSearch = params.authorSearch;
+  if (params.authorId !== undefined) query.authorId = params.authorId;
+  if (params.propertyId !== undefined) query.propertyId = params.propertyId;
+  if (params.public !== undefined) query.public = params.public;
+  return request<VerseData[]>({
+    url: `/v1/verses/all${qs.stringify(query, true)}`,
+    method: "get",
+    ...(signal && { signal }),
+  });
+};
+
+/** Root detail scope for the all-scenes list; visibility must be expanded. */
+export const getAllVerse = (id: number, expand = "metas,share") => {
+  const fields = new Set(
+    expand
+      .split(",")
+      .map((field) => field.trim())
+      .filter(Boolean)
+  );
+  fields.add("public");
+  return request<VerseData>({
+    url: `/v1/verses/all/${id}${qs.stringify({ expand: [...fields].join(","), cl: "lua" }, true)}`,
     method: "get",
   });
 };
@@ -202,28 +250,6 @@ export const putVerse = (
 export const deleteVerse = (id: number | string) => {
   return request({
     url: `/v1/verses/${id}`,
-    method: "delete",
-  });
-};
-
-/**
- * 将 verse 设为公开
- * POST /v1/verse/{id}/public
- */
-export const addPublic = (id: number | string) => {
-  return request({
-    url: `/v1/verses/${id}/public`,
-    method: "post",
-  });
-};
-
-/**
- * 取消 verse 公开状态
- * DELETE /v1/verse/{id}/public
- */
-export const removePublic = (id: number | string) => {
-  return request({
-    url: `/v1/verses/${id}/public`,
     method: "delete",
   });
 };

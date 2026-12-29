@@ -130,8 +130,6 @@ const DRAFT_SETTINGS_VERSION = 2;
 const SAVE_WARNING_PREVIEW_LENGTH = 160;
 const SAVE_NOT_ALLOWED_ERROR = "current script cannot be saved";
 const SNAPSHOT_CHANGED_ERROR = "script changed while save was pending";
-const EDITOR_INIT_RETRY_INTERVAL_MS = 1000;
-const EDITOR_INIT_RETRY_LIMIT = 15;
 
 // ---------- composable 主体 ----------
 
@@ -175,10 +173,8 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
     () => settingsStore.theme === ThemeEnum.DARK
   );
 
-  let ready = false;
-  let editorInitRetryTimer: number | null = null;
-  let editorInitKickoffTimer: number | null = null;
-  let editorInitRetryAttempts = 0;
+  const editorTransportReady = ref(false);
+  const editorInitFailed = ref(false);
   let saveResolve: (() => void) | null = null;
   let saveReject: ((reason?: unknown) => void) | null = null;
   let saveTimer: number | null = null;
@@ -380,16 +376,10 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
   };
 
   const resetEditorSessionState = (payload: ScriptEditorSavedSnapshot) => {
-    snapshotRevision += 1;
-    clearPendingSaveSession(new Error(SNAPSHOT_CHANGED_ERROR));
     pendingRestorePayload = null;
     unsavedBlocklyData.value = null;
     LuaCode.value = "";
     JavaScriptCode.value = "";
-    editorContentReady.value = false;
-    latestWorkspaceRevision = -1;
-    sessionProtocolConfirmed = false;
-    hostSessionId = genSessionId();
     lastSavedSignature = buildSnapshotSignature(payload);
     latestEditorSignature = lastSavedSignature;
     latestEditorPayload = {
@@ -414,10 +404,7 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
   ) => {
     resetEditorSessionState(payload);
     initializedSavedSnapshotKey = snapshotKey;
-    // resetEditorSessionState rotates hostSessionId. Always rebuild the iframe
-    // URL in the same operation so Blockly's repeated PLUGIN_READY token and
-    // the INIT session token cannot diverge during the first page load or a
-    // KeepAlive session restart.
+    // Rotate the session and frame URL together, once per new baseline.
     reloadEditorFrame();
   };
 
@@ -737,69 +724,17 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
     }
   };
 
-  const clearEditorInitRetry = () => {
-    if (editorInitKickoffTimer !== null) {
-      window.clearTimeout(editorInitKickoffTimer);
-      editorInitKickoffTimer = null;
-    }
-    if (editorInitRetryTimer !== null) {
-      window.clearInterval(editorInitRetryTimer);
-      editorInitRetryTimer = null;
-    }
-  };
-
-  const tryEditorInitialization = () => {
-    if (
-      editorContentReady.value ||
-      editorInitRetryAttempts >= EDITOR_INIT_RETRY_LIMIT
-    ) {
-      clearEditorInitRetry();
-      return;
-    }
-    editorInitRetryAttempts += 1;
-    if (!editor.value?.contentWindow) return;
-
-    // INIT remains origin-scoped by postMessage(). Repeating it here only
-    // makes delivery lossless when a cached iframe misses the READY event or
-    // finishes installing its listener after the host's first attempt.
-    ready = true;
-    options.onReady();
-  };
-
-  const scheduleEditorInitialization = () => {
-    clearEditorInitRetry();
-    editorInitRetryAttempts = 0;
-    editorInitKickoffTimer = window.setTimeout(() => {
-      editorInitKickoffTimer = null;
-      tryEditorInitialization();
-    }, 0);
-    editorInitRetryTimer = window.setInterval(
-      tryEditorInitialization,
-      EDITOR_INIT_RETRY_INTERVAL_MS
-    );
-  };
-
   const reloadEditorFrame = () => {
     snapshotRevision += 1;
     clearPendingSaveSession(new Error(SNAPSHOT_CHANGED_ERROR));
-    ready = false;
+    editorTransportReady.value = false;
+    editorInitFailed.value = false;
     editorContentReady.value = false;
     latestWorkspaceRevision = -1;
     sessionProtocolConfirmed = false;
     hostSessionId = genSessionId();
     src.value = buildEditorSrc(appStore.language);
     editorFrameKey.value += 1;
-    scheduleEditorInitialization();
-  };
-
-  const handleEditorFrameLoad = () => {
-    if (ready) return;
-    // The iframe load event is emitted only by the exact element rendered from
-    // the trusted Blockly URL. Treat it as a lossless local READY fallback in
-    // case the cross-window PLUGIN_READY event is missed by the host runtime.
-    ready = true;
-    options.onReady();
-    scheduleEditorInitialization();
   };
 
   const restartAutoSaveTimer = () => {
@@ -1187,17 +1122,20 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
         return;
       }
 
-      const isSessionBoundReady =
-        msg.type === "PLUGIN_READY" &&
-        typeof payload.hostSessionId === "string" &&
-        payload.hostSessionId === hostSessionId;
+      // A frame may retry READY until it receives INIT. Re-sending INIT
+      // resets Blockly, including any work created during a slow startup.
       if (
         !isDirectUnitTestCall &&
-        (!currentEditorWindow || e.source !== currentEditorWindow) &&
-        !isSessionBoundReady
-      ) {
+        (!currentEditorWindow ||
+          e.source !== currentEditorWindow ||
+          (msg.type !== "PLUGIN_READY" && !editorTransportReady.value))
+      )
         return;
-      }
+      if (
+        msg.payload !== undefined &&
+        (!isRecord(msg.payload) || Array.isArray(msg.payload))
+      )
+        return;
 
       const incomingSessionId = payload.hostSessionId;
       if (typeof incomingSessionId === "string") {
@@ -1211,8 +1149,8 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
       }
 
       if (msg.type === "PLUGIN_READY") {
-        if (ready) return;
-        ready = true;
+        if (editorTransportReady.value) return;
+        editorTransportReady.value = true;
         options.onReady();
       } else if (msg.type === "RESPONSE") {
         const isLegacyDirectSave =
@@ -1475,7 +1413,7 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
           if (workspaceRevision !== null) {
             latestWorkspaceRevision = workspaceRevision;
           }
-          clearEditorInitRetry();
+          editorInitFailed.value = false;
           editorContentReady.value = true;
           const updateData: EditorUpdatePayload = {
             lua: payload.lua as string,
@@ -1505,6 +1443,7 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
             markCurrentPayloadAsSaved(updateData);
           }
         } else if (payload.event === "error") {
+          if (!editorContentReady.value) editorInitFailed.value = true;
           // --- 错误通知 ---
           const errorMessage =
             typeof payload.message === "string"
@@ -1548,14 +1487,15 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
   };
 
   // ---- 获取 ready 状态（供 initEditor 检查） ----
-  const isReady = () => ready;
+  const isReady = () => editorTransportReady.value;
   const setReady = (v: boolean) => {
-    ready = v;
+    editorTransportReady.value = v;
   };
 
   // ---- Watchers ----
   watch(isDark, (newValue) => {
     loadHighlightStyle(newValue);
+    if (!editorTransportReady.value) return;
     postMessage("THEME_CHANGE", {
       theme: newValue ? "dark" : "light",
       dark: newValue,
@@ -1564,11 +1504,10 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
 
   watch(
     () => appStore.language,
-    (newValue) => {
+    () => {
       // Preserve the current draft, but rotate the iframe/session boundary.
       // INIT must wait for PLUGIN_READY from the newly loaded frame.
       reloadEditorFrame();
-      src.value = buildEditorSrc(newValue);
     }
   );
 
@@ -1622,9 +1561,8 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
 
   // ---- onBeforeUnmount：注销事件监听 ----
   onBeforeUnmount(() => {
-    postMessage("DESTROY");
+    if (editor.value?.contentWindow) postMessage("DESTROY");
     clearAutoSaveTimer();
-    clearEditorInitRetry();
     window.removeEventListener("message", handleMessage);
     window.removeEventListener("beforeunload", handleBeforeUnload);
     document.removeEventListener("keydown", handleDocumentKeydown);
@@ -1674,7 +1612,8 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
     restoreDraftVersion,
     clearDraftHistory,
     reloadEditorFrame,
-    handleEditorFrameLoad,
+    editorTransportReady,
+    editorInitFailed,
     handleBeforeUnload,
     handleMessage,
     decompressBlockly,

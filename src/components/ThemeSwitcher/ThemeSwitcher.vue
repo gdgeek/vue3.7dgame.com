@@ -10,11 +10,19 @@
         <button
           v-for="theme in availableThemes"
           :key="theme.name"
+          type="button"
+          :aria-pressed="currentThemeName === theme.name"
           class="theme-card"
           :class="{ active: currentThemeName === theme.name }"
           @click="setTheme(theme.name)"
         >
-          <div class="theme-preview" :class="theme.name">
+          <img
+            v-if="theme.name !== 'standard'"
+            class="theme-preview"
+            :src="`/media/themes/${theme.name}-small.webp`"
+            alt=""
+          />
+          <div v-else class="theme-preview standard">
             <div class="preview-sidebar"></div>
             <div class="preview-content">
               <div class="preview-header"></div>
@@ -51,6 +59,9 @@
             class="color-btn"
             :class="{ active: currentPrimaryColor === preset.color }"
             :style="{ '--preset-color': preset.color }"
+            type="button"
+            :aria-pressed="currentPrimaryColor === preset.color"
+            :aria-label="preset.name"
             :title="preset.name"
             @click="handleColorSelect(preset.color)"
           >
@@ -92,6 +103,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { defaultTheme } from "@/styles/themes";
 import { useTheme } from "@/composables/useTheme";
 
 const {
@@ -106,12 +118,12 @@ const {
 // 当前主题色
 const customPrimaryColor = computed(() => getCustomPrimaryColor());
 const currentPrimaryColor = computed(
-  () => customPrimaryColor.value || "#00BAFF"
+  () => customPrimaryColor.value || defaultTheme.colors.primary
 );
 
 // 选择预设颜色
 function handleColorSelect(color: string) {
-  if (color === "#00BAFF") {
+  if (color === defaultTheme.colors.primary) {
     setCustomPrimaryColor(null);
   } else {
     setCustomPrimaryColor(color);
@@ -191,6 +203,8 @@ function handleResetColor() {
   width: 80px;
   height: 56px;
   overflow: hidden;
+  object-fit: cover;
+  object-position: 73% center;
   border: 1px solid rgb(0 0 0 / 10%);
   border-radius: 8px;
 
@@ -227,156 +241,12 @@ function handleResetColor() {
     border-radius: 4px;
   }
 
-  // 日间模式预览 (modern-blue)
-  &.modern-blue {
-    .preview-sidebar {
-      background: #fff;
-      border-right: 1px solid #e2e8f0;
-    }
-
-    .preview-content {
-      background: #f0f4f8;
-    }
-
-    .preview-card {
-      border-color: #e2e8f0;
-      border-radius: 6px;
-      box-shadow: 0 1px 2px rgb(0 0 0 / 5%);
-    }
-  }
-
-  // 夜间模式预览 (deep-space)
-  &.deep-space {
-    .preview-sidebar {
-      background: #080a0f;
-      border-right: 1px solid #21262d;
-    }
-
-    .preview-content {
-      background: #0b0e14;
-    }
-
-    .preview-header {
-      background: #151921;
-      border-radius: 2px;
-    }
-
-    .preview-card {
-      background: #151921;
-      border-color: #21262d;
-      border-radius: 4px;
-    }
-
-    // 蓝色高亮点缀
-    &::after {
-      position: absolute;
-      top: 8px;
-      left: 20px;
-      width: 4px;
-      height: 4px;
-      content: "";
-      background: #2d68ff;
-      border-radius: 50%;
-      box-shadow: 0 0 6px #2d68ff;
-    }
-  }
-
-  // 赛博科技预览 - 深色背景、霓虹边框
-  &.cyber-tech {
-    .preview-sidebar {
-      background: #080a0f;
-      border-right: 1px solid #00f2ff;
-      box-shadow: 0 0 8px rgb(0 242 255 / 30%);
-    }
-
-    .preview-content {
-      background: #0b0e14;
-      background-image:
-        linear-gradient(rgb(0 242 255 / 3%) 1px, transparent 1px),
-        linear-gradient(90deg, rgb(0 242 255 / 3%) 1px, transparent 1px);
-      background-size: 8px 8px;
-    }
-
-    .preview-header {
-      background: rgb(18 24 32 / 85%);
-      border-radius: 2px;
-    }
-
-    .preview-card {
-      background: rgb(18 24 32 / 85%);
-      border-color: rgb(0 242 255 / 20%);
-      border-radius: 3px;
-      box-shadow: 0 0 4px rgb(0 242 255 / 20%);
-    }
-  }
-
-  // 教育友好预览 - 温暖色调、大圆角
-  &.edu-friendly {
-    .preview-sidebar {
-      background: linear-gradient(180deg, #ff6b35 0%, #ffb347 100%);
-    }
-
-    .preview-content {
-      background: #fff8f5;
-    }
-
-    .preview-header {
-      background: #fff;
-      border-radius: 4px;
-    }
-
-    .preview-card {
-      border-color: #ffe4db;
-      border-width: 2px;
-      border-radius: 8px;
-    }
-
-    // 波浪装饰
-    &::after {
-      position: absolute;
-      right: 0;
-      bottom: 0;
-      left: 16px;
-      height: 8px;
-      content: "";
-      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10'%3E%3Cpath fill='%23FF6B35' fill-opacity='0.15' d='M0,5 Q25,0 50,5 T100,5 L100,10 L0,10 Z'/%3E%3C/svg%3E");
-      background-size: cover;
-    }
-  }
-
-  // 新粗犷主义预览 - 粗边框、硬阴影
-  &.neo-brutalism {
-    border-radius: 4px;
+  &.standard {
+    border-color: #ddd;
 
     .preview-sidebar {
-      background: #fff;
-      border-right: 2px solid #000;
-    }
-
-    .preview-content {
-      background: #fafaf8;
-    }
-
-    .preview-header {
-      background: #fff000;
-      border: 1px solid #000;
-      border-radius: 2px;
-    }
-
-    .preview-card {
-      border: 2px solid #000;
-      border-radius: 2px;
-      box-shadow: 2px 2px 0 #000;
-    }
-  }
-
-  // 极简纯净预览 - 无圆角、纯黑白
-  &.minimal-pure {
-    border-radius: 0;
-
-    .preview-sidebar {
-      background: #fafafa;
-      border-right: 1px solid #e0e0e0;
+      background: #f8f8f8;
+      border-right: 1px solid #e5e5e5;
     }
 
     .preview-content {
@@ -384,15 +254,14 @@ function handleResetColor() {
     }
 
     .preview-header {
-      background: #fafafa;
-      border-bottom: 1px solid #e0e0e0;
-      border-radius: 0;
+      width: 50%;
+      height: 5px;
+      margin-block: 3px;
+      background: #202020;
     }
 
     .preview-card {
-      border-color: #e0e0e0;
-      border-radius: 0;
-      box-shadow: none;
+      border-color: #ddd;
     }
   }
 }

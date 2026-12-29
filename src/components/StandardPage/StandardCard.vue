@@ -2,23 +2,28 @@
   <div
     class="standard-card"
     :class="{ 'is-selected': isSelected, 'selection-mode': selectionMode }"
+    @click="openCard"
     @mouseenter="isHovered = true"
     @mouseleave="isHovered = false"
   >
     <!-- Selection Checkbox -->
-    <div
+    <button
       v-if="showCheckbox"
+      type="button"
+      role="checkbox"
+      :aria-label="t('ui.selectItem', { name: title })"
+      :aria-checked="isSelected"
       class="card-checkbox"
       :class="{ visible: selectionMode || isHovered || isSelected }"
       @click.stop="toggleSelect"
     >
-      <div class="checkbox-inner" :class="{ checked: isSelected }">
+      <span class="checkbox-inner" :class="{ checked: isSelected }">
         <font-awesome-icon
           v-if="isSelected"
           :icon="['fas', 'check']"
         ></font-awesome-icon>
-      </div>
-    </div>
+      </span>
+    </button>
 
     <!-- Type Icon -->
     <div
@@ -30,7 +35,7 @@
     </div>
 
     <!-- Thumbnail Area -->
-    <div class="card-thumbnail" :style="thumbnailStyle" @click="$emit('view')">
+    <div class="card-thumbnail" :style="thumbnailStyle">
       <div class="thumbnail-inner">
         <div v-if="thumbnailVariant === 'audio'" class="audio-thumbnail">
           <div class="audio-thumbnail-badge">
@@ -40,23 +45,19 @@
           </div>
         </div>
         <img
-          v-else-if="image"
+          v-else-if="image && !imageFailed"
+          :key="image"
+          loading="lazy"
+          decoding="async"
+          @error="imageFailed = true"
           :src="image"
-          :alt="title"
+          alt=""
           :style="thumbnailImageStyle"
           @load="handleImageLoad"
         />
         <div v-else class="thumbnail-placeholder">
           <font-awesome-icon :icon="placeholderIcon"></font-awesome-icon>
         </div>
-      </div>
-
-      <!-- Hover Overlay -->
-      <div class="thumbnail-overlay">
-        <button class="overlay-btn" @click.stop="$emit('view')">
-          <font-awesome-icon :icon="['fas', 'circle-info']"></font-awesome-icon>
-          <span>{{ t("ui.viewInfo") }}</span>
-        </button>
       </div>
 
       <!-- Tags on thumbnail -->
@@ -72,36 +73,49 @@
 
     <!-- Content Area -->
     <div class="card-content">
-      <h3 class="card-title" :title="title">{{ title }}</h3>
+      <h3 class="card-title" :title="title">
+        <button
+          type="button"
+          ref="openButton"
+          class="card-open"
+          :aria-label="title"
+        >
+          <slot name="title">{{ title }}</slot>
+        </button>
+      </h3>
       <p v-if="description" class="card-description">{{ description }}</p>
       <div v-if="meta" class="card-meta">
-        <span v-if="meta.author" class="meta-item">
+        <span v-if="meta.author" class="meta-item" :title="meta.author">
           <font-awesome-icon
             :icon="['fas', 'user']"
             class="meta-icon"
           ></font-awesome-icon>
-          {{ meta.author }}
+          <span class="meta-text">{{ meta.author }}</span>
         </span>
-        <span v-if="meta.date" class="meta-item">
+        <span v-if="meta.date" class="meta-item" :title="meta.date">
           <font-awesome-icon
             :icon="['fas', 'clock']"
             class="meta-icon"
           ></font-awesome-icon>
-          {{ meta.date }}
+          <span class="meta-text">{{ meta.date }}</span>
         </span>
       </div>
     </div>
 
     <!-- Action Footer -->
-    <div v-if="$slots.actions || actionText" class="card-action-group">
+    <div
+      v-if="$slots.actions || actionText"
+      class="card-action-group"
+      @click.stop
+    >
       <slot name="actions">
-        <div class="card-action" @click.stop="$emit('action')">
+        <button type="button" class="card-action" @click.stop="$emit('action')">
           <font-awesome-icon
             :icon="actionIcon"
             class="action-icon"
           ></font-awesome-icon>
           <span class="action-text">{{ actionText }}</span>
-        </div>
+        </button>
       </slot>
     </div>
   </div>
@@ -109,10 +123,10 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
+
 import { useI18n } from "vue-i18n";
 
 const { t } = useI18n();
-
 interface CardMeta {
   author?: string;
   date?: string;
@@ -158,6 +172,12 @@ const emit = defineEmits<{
   (e: "select", selected: boolean): void;
 }>();
 
+const openButton = ref<HTMLButtonElement>();
+const openCard = () => {
+  openButton.value?.focus({ preventScroll: true });
+  emit("view");
+};
+const imageFailed = ref(false);
 const isHovered = ref(false);
 const isSelected = computed(() => props.selected);
 const fallbackAspectRatio = "1 / 1";
@@ -192,6 +212,7 @@ watch(
 watch(
   () => props.image,
   () => {
+    imageFailed.value = false;
     if (!props.aspectRatio) {
       resolvedAspectRatio.value = fallbackAspectRatio;
     }
@@ -216,10 +237,12 @@ const toggleSelect = () => {
 
 <style scoped lang="scss">
 .standard-card {
+  container: resource-card / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  cursor: pointer;
   background: var(--bg-card, #fff);
   border: var(--border-width, 1px) solid var(--border-color, #e2e8f0);
   border-radius: var(
@@ -227,6 +250,16 @@ const toggleSelect = () => {
     calc(var(--radius-lg, 24px) / 3)
   );
   transition: all var(--transition-normal, 0.2s ease);
+
+  &.supports-long-press {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+
+  &:has(.card-open:focus-visible) {
+    outline: 2px solid var(--primary-color, #00baff);
+    outline-offset: 2px;
+  }
 
   &:hover {
     box-shadow: var(--shadow-lg);
@@ -239,15 +272,36 @@ const toggleSelect = () => {
   }
 }
 
+.card-open,
+.card-checkbox,
+.card-action {
+  display: block;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  overflow-wrap: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.card-open:focus-visible {
+  outline: none;
+}
+
 // ===== Checkbox =====
 .card-checkbox {
   position: absolute;
   top: 12px;
   left: 12px;
   z-index: 10;
+  width: auto;
   opacity: 0;
   transition: opacity var(--transition-fast, 0.15s ease);
 
+  &:focus-visible,
   &.visible {
     opacity: 1;
   }
@@ -328,8 +382,8 @@ const toggleSelect = () => {
     box-sizing: border-box;
     width: 100%;
     height: 100%;
-    background: transparent;
     object-position: center;
+    background: transparent;
     transition: transform var(--transition-slow, 0.3s ease);
   }
 }
@@ -381,56 +435,6 @@ const toggleSelect = () => {
   }
 }
 
-// ===== Hover Overlay =====
-.thumbnail-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-overlay, rgb(0 0 0 / 50%));
-  backdrop-filter: blur(2px);
-  opacity: 0;
-  transition: opacity var(--transition-normal, 0.2s ease);
-}
-
-.standard-card:hover .thumbnail-overlay {
-  opacity: 1;
-}
-
-.overlay-btn {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 12px 24px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary, #1e293b);
-  cursor: pointer;
-  background: var(--bg-card, #fff);
-  border: none;
-  border-radius: var(
-    --standard-page-max-radius,
-    calc(var(--radius-lg, 24px) / 3)
-  );
-  box-shadow: var(--shadow-md, 0 4px 12px rgb(0 0 0 / 15%));
-  transition: all var(--transition-fast, 0.15s ease);
-  transform: translateY(10px);
-
-  .svg-inline--fa {
-    font-size: 20px;
-  }
-
-  &:hover {
-    background: var(--bg-hover, #f8fafc);
-    transform: translateY(0) scale(1.05);
-  }
-}
-
-.standard-card:hover .overlay-btn {
-  transform: translateY(0);
-}
-
 // ===== Tags on Thumbnail =====
 .thumbnail-tags {
   position: absolute;
@@ -472,35 +476,34 @@ const toggleSelect = () => {
   flex: 1;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
   padding: 16px;
 }
 
 .card-title {
   margin: 0;
-  overflow: hidden;
   font-size: 16px;
   font-weight: 600;
   line-height: 1.4;
   color: var(--text-primary, #1e293b);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .card-description {
-  display: -webkit-box;
   margin: 0;
-  overflow: hidden;
   font-size: 13px;
   line-height: 1.5;
   color: var(--text-secondary, #64748b);
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .card-meta {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
+  min-width: 0;
   margin-top: auto;
 }
 
@@ -508,12 +511,29 @@ const toggleSelect = () => {
   display: flex;
   gap: 4px;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   font-size: 12px;
   color: var(--text-muted, #94a3b8);
 }
 
+.meta-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .meta-icon {
+  flex-shrink: 0;
   font-size: 14px;
+}
+
+@container resource-card (width <= 260px) {
+  .card-meta {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
 }
 
 // ===== Action Footer =====

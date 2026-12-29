@@ -29,6 +29,9 @@
         :items="items"
         :view-mode="viewMode"
         :loading="loading"
+        :load-failed="loadFailed"
+        :filtered="filtered"
+        @retry="refresh"
         @row-click="(item) => router.push(url(item.id))"
       >
         <template #grid-card="{ item }">
@@ -119,6 +122,7 @@ import {
 import TransitionWrapper from "@/components/TransitionWrapper.vue";
 import { getPrefabs, deletePrefab, postPrefab } from "@/api/v1/prefab";
 import { useUserStore } from "@/store/modules/user";
+import { usePageRead } from "@/composables/usePageRead";
 import { usePageData } from "@/composables/usePageData";
 import { useSelection } from "@/composables/useSelection";
 import { toHttps } from "@/utils/helper";
@@ -134,6 +138,8 @@ const isRoot = computed(() => userStore.getRole() === userStore.RoleEnum.Root);
 const {
   items,
   loading,
+  loadFailed,
+  filtered,
   pagination,
   viewMode,
   totalPages,
@@ -143,9 +149,9 @@ const {
   handlePageChange,
   handleViewChange,
 } = usePageData<PrefabData>({
-  fetchFn: async (params) => {
-    return await getPrefabs(params.sort, params.search, params.page);
-  },
+  fetchFn: usePageRead((params, signal) =>
+    getPrefabs(params.sort, params.search, params.page, undefined, signal)
+  ),
 });
 
 const {
@@ -158,6 +164,13 @@ const {
   selectItems,
   deselectItems,
 } = useSelection();
+watch(
+  loading,
+  (busy) => {
+    if (busy) clearSelection();
+  },
+  { flush: "sync" }
+);
 
 const isPageSelected = computed(() => {
   if (!items.value || items.value.length === 0) return false;
@@ -165,6 +178,7 @@ const isPageSelected = computed(() => {
 });
 
 const handleSelectAllPage = () => {
+  if (loading.value || loadFailed.value) return;
   if (items.value && items.value.length > 0) {
     selectItems(items.value);
   }
@@ -235,6 +249,7 @@ const del = async (id: number) => {
 };
 
 const handleBatchDelete = async () => {
+  if (loading.value || loadFailed.value) return;
   const selected = getSelectedItems(items.value || []);
   try {
     await MessageBox.confirm(

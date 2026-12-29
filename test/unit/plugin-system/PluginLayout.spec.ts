@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, nextTick, reactive, ref } from "vue";
+import zhCN from "@/lang/zh-CN/common";
 import type { PluginMessage } from "@/plugin-system/types";
 
 const mockRoute = reactive({
@@ -13,6 +14,7 @@ const mockRoute = reactive({
 const mockActivatePlugin = vi.fn();
 const mockDeactivatePlugin = vi.fn();
 const mockInit = vi.fn();
+const mockRefreshConfig = vi.fn();
 const mockEnsurePluginAccess = vi.fn();
 const mockBroadcastThemeChange = vi.fn();
 const mockBroadcastLangChange = vi.fn();
@@ -69,10 +71,15 @@ vi.mock("vue-router", () => ({
 vi.mock("@/store/modules/plugin-system", () => ({
   usePluginSystemStore: vi.fn(() => ({
     init: mockInit,
+    refreshConfig: mockRefreshConfig,
     ensurePluginAccess: mockEnsurePluginAccess,
     activatePlugin: mockActivatePlugin,
     deactivatePlugin: mockDeactivatePlugin,
     plugins: mockPlugins,
+    currentTokenPluginAccessStates: {
+      "ai-3d-generator-v3": "visible",
+      "plugin-b": "visible",
+    },
   })),
 }));
 
@@ -107,19 +114,11 @@ async function mountView() {
   document.body.appendChild(el);
 
   const app = createApp(PluginLayout);
-  app.component("el-icon", {
-    template: "<div><slot /></div>",
-  });
-  app.component("el-button", {
+  app.config.globalProperties.$t = (key: string) =>
+    zhCN.tools[key.split(".")[1] as keyof typeof zhCN.tools] ?? key;
+  app.component("ElButton", {
     emits: ["click"],
     template: "<button @click=\"$emit('click')\"><slot /></button>",
-  });
-  app.component("el-result", {
-    props: ["title", "subTitle"],
-    template: "<div>{{ title }}{{ subTitle }}<slot name='extra' /></div>",
-  });
-  app.component("el-empty", {
-    template: "<div></div>",
   });
   app.mount(el);
 
@@ -221,6 +220,7 @@ describe("plugin-system/views/PluginLayout.vue", () => {
 
     expect(mockActivatePlugin).not.toHaveBeenCalled();
     expect(el.textContent).toContain("无权限访问插件");
+    expect(el.textContent).toContain("root");
   });
 
   it("shows a stable unavailable state for an unregistered plugin route", async () => {
@@ -234,6 +234,11 @@ describe("plugin-system/views/PluginLayout.vue", () => {
     expect(mockActivatePlugin).not.toHaveBeenCalled();
     expect(el.textContent).toContain("插件不可用");
     expect(el.querySelector(".plugin-page__iframe")?.childElementCount).toBe(0);
+    const retry = el.querySelector("button");
+    expect(retry).not.toBeNull();
+    retry!.click();
+    await nextTick();
+    expect(mockRefreshConfig).toHaveBeenCalledOnce();
   });
 
   it("does not replace host-expiry handling with local plugin error text on 401", async () => {
@@ -247,6 +252,9 @@ describe("plugin-system/views/PluginLayout.vue", () => {
     expect(mockActivatePlugin).not.toHaveBeenCalled();
     expect(el.textContent).not.toContain("加载插件失败");
     expect(el.textContent).not.toContain("host expired");
+    expect(el.querySelector(".plugin-page")?.getAttribute("aria-busy")).toBe(
+      "false"
+    );
   });
 
   it("retries degraded access by checking access again before activation", async () => {
@@ -350,7 +358,10 @@ describe("plugin-system/views/PluginLayout.vue", () => {
     mockRoute.params.pluginId = undefined;
     app.unmount();
 
-    expect(mockDeactivatePlugin).toHaveBeenCalledWith("ai-3d-generator-v3");
+    expect(mockDeactivatePlugin).toHaveBeenCalledWith(
+      "ai-3d-generator-v3",
+      expect.any(HTMLDivElement)
+    );
   });
 
   it("ignores host events from stale plugin ids during route switches", async () => {
@@ -524,7 +535,10 @@ describe("plugin-system/views/PluginLayout.vue", () => {
     await Promise.resolve();
 
     expect(mockDeactivatePlugin).toHaveBeenCalledOnce();
-    expect(mockDeactivatePlugin).toHaveBeenCalledWith("ai-3d-generator-v3");
+    expect(mockDeactivatePlugin).toHaveBeenCalledWith(
+      "ai-3d-generator-v3",
+      expect.any(HTMLDivElement)
+    );
     expect(mockActivatePlugin).toHaveBeenCalledOnce();
     expect(mockActivatePlugin).toHaveBeenCalledWith(
       "ai-3d-generator-v3",
@@ -572,7 +586,8 @@ describe("plugin-system/views/PluginLayout.vue", () => {
     await Promise.resolve();
     await nextTick();
 
-    expect(mockDeactivatePlugin).toHaveBeenCalledTimes(2);
+    // The second URL arrived before mounting. No second teardown is needed.
+    expect(mockDeactivatePlugin).toHaveBeenCalledTimes(1);
     expect(mockActivatePlugin).toHaveBeenCalledTimes(1);
     expect(mockActivatePlugin).toHaveBeenCalledWith(
       "ai-3d-generator-v3",
@@ -589,5 +604,97 @@ describe("plugin-system/views/PluginLayout.vue", () => {
     app.unmount();
 
     expect(mockUnsubscribePluginEvent).toHaveBeenCalledOnce();
+  });
+  it.each(["loading", "unknown"])(
+    "does not start a frame before a positive decision (%s)",
+    async (status) => {
+      mockEnsurePluginAccess.mockResolvedValueOnce({ status });
+      const { el } = await mountView();
+      expect(mockActivatePlugin).not.toHaveBeenCalled();
+      expect(el.textContent).toContain("插件暂时不可用");
+    }
+  );
+
+  it("stays busy until handshake and provides an actionable timeout", async () => {
+    const mount = createDeferred<string>();
+    mockActivatePlugin.mockReturnValueOnce(mount.promise);
+    const { el } = await mountView();
+    expect(el.querySelector(".plugin-page__loading")?.textContent).toContain(
+      "正在连接插件"
+    );
+    expect(
+      el.querySelector(".plugin-page__iframe")?.hasAttribute("inert")
+    ).toBe(true);
+    mount.resolve("timeout");
+    await Promise.resolve();
+    await nextTick();
+    expect(el.textContent).toContain("插件没有响应");
+    expect(el.querySelector("button")?.textContent).toContain("重试");
+  });
+
+  it("a stale A completion cannot unload the replacement A after switching A/B/A", async () => {
+    const waiting = createDeferred<string>();
+    mockActivatePlugin.mockReturnValueOnce(waiting.promise);
+    const { el } = await mountView();
+    mockRoute.params.pluginId = "plugin-b";
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    mockRoute.params.pluginId = "ai-3d-generator-v3";
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockActivatePlugin).toHaveBeenCalledTimes(3);
+    mockDeactivatePlugin.mockClear();
+    waiting.resolve("timeout");
+    await Promise.resolve();
+    await nextTick();
+    expect(mockDeactivatePlugin).not.toHaveBeenCalled();
+    expect(el.querySelector(".plugin-page__error")).toBeNull();
+  });
+
+  it("cancels a pending host update when the plugin quickly returns to its original page", async () => {
+    mockRoute.query = { pluginUrl: "/", lang: "zh-CN" };
+    const leaving = createDeferred<void>();
+    mockRouterReplace.mockReturnValueOnce(leaving.promise);
+    await mountView();
+    const send = (pluginUrl: string) =>
+      pluginEventHandler?.("ai-3d-generator-v3", {
+        type: "EVENT",
+        id: "rapid-url",
+        payload: { event: "plugin-url-changed", pluginUrl },
+      });
+    send("/history");
+    send("/history");
+    send("/");
+    expect(mockRouterReplace.mock.calls.map(([to]) => to.query)).toEqual([
+      { pluginUrl: "/history", lang: "zh-CN" },
+      { pluginUrl: "/", lang: "zh-CN" },
+    ]);
+    leaving.resolve();
+    await nextTick();
+    expect(mockDeactivatePlugin).not.toHaveBeenCalled();
+  });
+
+  it("does not let the first A erase the last A's echo during rapid A-B-A events", async () => {
+    const first = createDeferred<void>();
+    const last = createDeferred<void>();
+    mockRouterReplace
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValueOnce(last.promise);
+    await mountView();
+    for (const pluginUrl of ["/admin", "/history", "/admin"]) {
+      pluginEventHandler?.("ai-3d-generator-v3", {
+        type: "EVENT",
+        id: "rapid-url",
+        payload: { event: "plugin-url-changed", pluginUrl },
+      });
+    }
+    first.resolve();
+    await Promise.resolve();
+    await nextTick();
+    mockRoute.query = { pluginUrl: "/admin" };
+    await nextTick();
+    last.resolve();
+    expect(mockRouterReplace).toHaveBeenCalledTimes(3);
+    expect(mockDeactivatePlugin).not.toHaveBeenCalled();
+    expect(mockActivatePlugin).toHaveBeenCalledOnce();
   });
 });

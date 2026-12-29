@@ -15,6 +15,8 @@ export default {
     },
     listPage: {
       myScenes: "ฉากของฉัน",
+      allScenes: "ฉากทั้งหมด",
+      searchAuthors: "ค้นหาชื่อผู้ใช้หรือชื่อเล่น",
       createScene: "สร้างฉาก",
       emptyText: "ยังไม่มีฉาก",
       searchScenes: "ค้นหาฉาก...",
@@ -63,6 +65,11 @@ export default {
       deleteConfirmTitle: "ลบฉาก",
       cancelInfo: "ยกเลิกแล้ว",
       unnamed: "ไม่มีชื่อ",
+    },
+    organizationPage: {
+      subtitle:
+        "ดูฉากทั้งหมดที่สมาชิกในองค์กรของคุณสร้าง รวมถึงฉากส่วนตัว ดูได้อย่างเดียว",
+      viewScene: "ดูฉาก",
     },
     publicPage: {
       examplesTitle: "ตัวอย่างฉาก",

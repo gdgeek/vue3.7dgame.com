@@ -27,3 +27,11 @@ export function getPageTransitionKey(
     stableEntries(route.query, excludedQueryKeys),
   ]);
 }
+
+// The main layout owns the sidebar, menu recovery and keyboard focus.
+// Only the nested content should follow workspace page identity changes.
+export function getLayoutTransitionKey(route: RouteLocationNormalizedLoaded) {
+  return route.matched?.[0]?.name === "/"
+    ? "workspace"
+    : getPageTransitionKey(route);
+}

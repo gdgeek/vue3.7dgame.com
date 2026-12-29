@@ -1,5 +1,4 @@
 import { logger } from "@/utils/logger";
-import COS from 'cos-js-sdk-v5';
 import { token, store, cloud } from '@/api/v1/tencent-cloud';
 import { fileMD5, fileOpen, sleep } from './base';
 import path from "path-browserify";
@@ -48,40 +47,33 @@ const rawHandler = async (): Promise<FileHandler> => {
 
 // 创建文件处理程序
 const fileHandler = async (bucket: string, region: string): Promise<FileHandler> => {
-  return new Promise<FileHandler>(async (resolve, reject) => {
-    try {
-      const cos = new COS({
-        // 获取授权信息
-        getAuthorization: async (options, callback) => {
-          try {
-            const response = await token(bucket, region);
-            const data = response.data;
-            const credentials = data?.Credentials;
-
-            if (!data || !credentials) {
-              reject('credentials invalid');
-              return;
-            }
-
-            // 调用回调函数，传递授权信息
-            callback({
-              TmpSecretId: credentials.TmpSecretId,
-              TmpSecretKey: credentials.TmpSecretKey,
-              SecurityToken: credentials.Token,
-              StartTime: data.StartTime,
-              ExpiredTime: data.ExpiredTime,
-            });
-          } catch (error) {
-            reject(error);
-          }
-        },
-      });
-
-      resolve({ cos, bucket, region });
-    } catch (error) {
-      reject(error);
-    }
+  const { default: COS } = await import("cos-js-sdk-v5");
+  const cos = new COS({
+    // 获取授权信息
+    getAuthorization: async (options, callback) => {
+      try {
+        const response = await token(bucket, region, options.Key);
+        const data = response.data;
+        const credentials = data?.Credentials;
+        if (!data || !credentials) {
+          callback('');
+          return;
+        }
+        // 调用回调函数，传递授权信息
+        callback({
+          TmpSecretId: credentials.TmpSecretId,
+          TmpSecretKey: credentials.TmpSecretKey,
+          SecurityToken: credentials.Token,
+          StartTime: data.StartTime,
+          ExpiredTime: data.ExpiredTime,
+          ScopeLimit: options.Key?.startsWith('subtitles/') === true,
+        });
+      } catch {
+        callback('');
+      }
+    },
   });
+  return { cos, bucket, region };
 };
 
 // 文件处理逻辑，包括检查、下载和处理超时
@@ -216,7 +208,7 @@ const getUrl = (info: FileInfo, file: { md5: string; ext: string }, handler: Fil
 };
 
 // 文件 URL
-const fileUrl = (md5: string, extension: string, handler: FileHandler, dir = ''): string => {
+const fileUrl = (md5: string, extension: string, handler: FileHandler, dir = '', signed = true): string => {
   if (!handler.cos) return '';
   const ext = extension.startsWith('.') ? extension : `.${extension}`;
   const filename = path.join(dir, md5 + ext);
@@ -227,7 +219,7 @@ const fileUrl = (md5: string, extension: string, handler: FileHandler, dir = '')
       Region: handler.region!,
       Key: filename,
       Expires: 60,
-      Sign: true,
+      Sign: signed,
     },
     (_err, data) => {
       logger.log(data?.Url);

@@ -15,6 +15,8 @@ export default {
     },
     listPage: {
       myScenes: "我的場景",
+      allScenes: "所有場景",
+      searchAuthors: "搜尋使用者名稱或暱稱",
       createScene: "創建場景",
       emptyText: "暫無場景",
       searchScenes: "搜尋場景...",
@@ -63,6 +65,11 @@ export default {
       deleteConfirmTitle: "刪除場景",
       cancelInfo: "已取消",
       unnamed: "未命名",
+    },
+    organizationPage: {
+      subtitle:
+        "查看所屬組織成員建立的所有場景，包括私人場景。此入口僅供檢視。",
+      viewScene: "查看場景",
     },
     publicPage: {
       examplesTitle: "場景示例",

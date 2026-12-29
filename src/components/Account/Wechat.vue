@@ -83,7 +83,8 @@ import { getQrcode, refresh } from "@/api/auth/wechat";
 import { useSettingsStore } from "@/store/modules/settings";
 import { useDomainStore } from "@/store/modules/domain";
 import { ThemeEnum } from "@/enums/ThemeEnum";
-import { useRouter, LocationQuery, useRoute } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
+import { afterSignIn } from "@/services/auth/signInTarget";
 import { useI18n } from "vue-i18n";
 import env from "@/environment";
 
@@ -116,23 +117,6 @@ const qrOptions = computed(() => ({
     light: "#ffffff00", // 透明背景
   },
 }));
-
-const parseRedirect = (): {
-  path: string;
-  queryParams: Record<string, string>;
-} => {
-  const query: LocationQuery = route.query;
-  const redirect = (query.redirect as string) ?? "/home/index";
-  const url = new URL(redirect, window.location.origin);
-  const path = url.pathname;
-  const queryParams: Record<string, string> = {};
-
-  url.searchParams.forEach((value, key) => {
-    queryParams[key] = value;
-  });
-
-  return { path, queryParams };
-};
 
 const clearPollingTimers = () => {
   if (intervalId) {
@@ -177,10 +161,11 @@ const fetchRefresh = async () => {
           });
         } else if (response.data.message === "signin") {
           await userStore.loginByWechat({ token: response.data.token });
-          await userStore.getUserInfo();
-
-          const { path, queryParams } = parseRedirect();
-          await router.push({ path: path, query: queryParams });
+          const target = await afterSignIn(route.query.redirect, () =>
+            userStore.getUserInfo()
+          );
+          if (target) await router.push(target);
+          else ElMessage.error(t("login.profileInvalid"));
         }
       } catch (error) {
         logger.error("微信登录处理错误:", error);

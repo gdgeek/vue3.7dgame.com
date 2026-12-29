@@ -10,12 +10,17 @@
     save-label-key="verse.view.script.save"
     @closed="$emit('closed')"
     @saved="$emit('saved', $event)"
-  ></EditorScriptDrawer>
+  >
+    <template #title="{ title: sceneTitle }">
+      <SceneTitle :name="sceneTitle"></SceneTitle>
+    </template>
+  </EditorScriptDrawer>
 </template>
 
 <script setup lang="ts">
 import { defineAsyncComponent, ref } from "vue";
 import EditorScriptDrawer from "./EditorScriptDrawer.vue";
+import SceneTitle from "./SceneTitle.vue";
 import type { ScriptDrawerHandle } from "./script-drawer-types";
 
 const VerseScriptEditor = defineAsyncComponent(() =>

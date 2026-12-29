@@ -16,6 +16,8 @@ export default {
     },
     listPage: {
       myScenes: "マイシーン",
+      allScenes: "すべてのシーン",
+      searchAuthors: "ユーザー名またはニックネームを検索",
       createScene: "シーンを作成",
       emptyText: "シーンがありません",
       searchScenes: "シーンを検索...",
@@ -64,6 +66,11 @@ export default {
       deleteConfirmTitle: "シーンを削除",
       cancelInfo: "キャンセルしました",
       unnamed: "無題",
+    },
+    organizationPage: {
+      subtitle:
+        "所属組織のメンバーが作成したすべてのシーンを、非公開のものも含めて閲覧できます。閲覧専用です。",
+      viewScene: "シーンを見る",
     },
     publicPage: {
       examplesTitle: "シーン例",

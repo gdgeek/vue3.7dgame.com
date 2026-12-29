@@ -37,7 +37,7 @@ const DEFAULT_CONFIG_KEYS = new Set([
   "style",
   "features",
 ]);
-const FEATURE_CONFIG_KEYS = new Set(["voxel", "legacyCompatibility"]);
+const FEATURE_CONFIG_KEYS = new Set(["voxel", "subtitle", "legacyCompatibility"]);
 const LOCALIZED_CONFIG_KEYS = new Set([
   "author",
   "description",
@@ -72,6 +72,7 @@ export interface StaticDomainDefaultConfig {
   blog?: string;
   features?: {
     voxel?: boolean;
+    subtitle?: boolean;
     legacyCompatibility?: boolean;
   };
 }
@@ -222,6 +223,9 @@ function canonicalizeDefaultConfig(
               : {}),
             ...(typeof value.features.voxel === "boolean"
               ? { voxel: value.features.voxel }
+              : {}),
+            ...(typeof value.features.subtitle === "boolean"
+              ? { subtitle: value.features.subtitle }
               : {}),
           },
         }

@@ -1,12 +1,29 @@
 <template>
-  <div class="view-container">
-    <!-- Grid Mode: Waterfall layout -->
-    <div v-if="viewMode === 'grid'" class="grid-view">
+  <div class="view-container" :aria-busy="loading">
+    <div v-if="loadFailed && !loading" role="alert">
+      <EmptyState
+        :icon="['fas', 'arrows-rotate']"
+        :text="$t('tools.listFailed')"
+        :hint="$t('tools.listHint')"
+        :action-text="$t('tools.retry')"
+        @action="emit('retry')"
+      ></EmptyState>
+    </div>
+    <!-- Grid Mode -->
+    <div
+      v-else-if="viewMode === 'grid'"
+      class="grid-view"
+      :inert="loading || undefined"
+      @load.capture="refreshWaterfall"
+    >
       <Waterfall
         v-if="items && items.length > 0"
+        ref="waterfallRef"
         :list="items"
+        :width="cardWidth"
         :breakpoints="breakpoints"
         :gutter="cardGutter"
+        :has-around-gutter="false"
         backgroundColor="transparent"
       >
         <template #default="{ item }">
@@ -16,15 +33,19 @@
     </div>
 
     <!-- List Mode: Modern card-based rows -->
-    <div v-else-if="viewMode === 'list'" class="list-view">
+    <div
+      v-else-if="viewMode === 'list'"
+      class="list-view"
+      :inert="loading || undefined"
+    >
       <div v-if="items && items.length > 0" class="list-container">
         <!-- List Header -->
         <div class="list-header">
           <slot name="list-header">
             <div class="col-checkbox"></div>
-            <div class="col-name">名称</div>
-            <div class="col-size">大小</div>
-            <div class="col-date">修改日期</div>
+            <div class="col-name">{{ $t("common.name") }}</div>
+            <div class="col-size">{{ $t("ui.size") }}</div>
+            <div class="col-date">{{ $t("verse.listPage.modifiedDate") }}</div>
             <div class="col-actions"></div>
           </slot>
         </div>
@@ -33,8 +54,16 @@
           <div
             v-for="(item, index) in items"
             :key="item.id || index"
+            v-long-press="
+              !loading &&
+              (typeof longPressEnabled === 'function'
+                ? longPressEnabled(item)
+                : longPressEnabled)
+                ? () => emit('row-long-press', item)
+                : undefined
+            "
             class="list-row"
-            @click="emit('row-click', item)"
+            @click="!loading && emit('row-click', item)"
           >
             <slot name="list-item" :item="item" :index="index">
               <!-- Default list row fallback -->
@@ -46,6 +75,8 @@
                   <img
                     v-if="item.image?.url"
                     :src="toHttps(item.image.url)"
+                    loading="lazy"
+                    decoding="async"
                     :alt="item.name || item.title"
                   />
                   <div v-else class="thumb-placeholder">
@@ -78,16 +109,37 @@
 
     <!-- Empty state -->
     <div
-      v-if="!loading && showEmpty && (!items || items.length === 0)"
+      v-if="!loading && !loadFailed && showEmpty && !items?.length"
       class="empty-state"
+      role="status"
     >
-      <slot name="empty">
-        <el-empty :description="emptyText || '暂无数据'"></el-empty>
+      <EmptyState
+        v-if="filtered"
+        :icon="['fas', 'magnifying-glass']"
+        :text="$t('tools.noResults')"
+        :hint="$t('tools.noResultsHint')"
+      ></EmptyState>
+      <slot v-else name="empty">
+        <el-empty :description="emptyText || $t('common.noData')"></el-empty>
       </slot>
     </div>
 
     <!-- Loading skeleton -->
-    <el-skeleton v-if="loading" :rows="8" animated></el-skeleton>
+    <div
+      v-if="loading"
+      role="status"
+      class="list-loading"
+      :aria-label="$t('tools.loading')"
+    >
+      <span v-if="items?.length" class="refresh-label">{{
+        $t("tools.loading")
+      }}</span>
+      <el-skeleton
+        v-else
+        :rows="8"
+        :animated="motion !== 'reduce'"
+      ></el-skeleton>
+    </div>
   </div>
 </template>
 
@@ -106,21 +158,27 @@
     } = Record<string, unknown>
   "
 >
-import { computed } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
+import { usePreferredReducedMotion } from "@vueuse/core";
+import EmptyState from "./EmptyState.vue";
 import { Waterfall } from "vue-waterfall-plugin-next";
 import "vue-waterfall-plugin-next/dist/style.css";
 import type { ViewMode } from "./types";
 import { toHttps } from "@/utils/helper";
+import { vLongPress } from "@/directive/longPress";
 
 interface Props {
   items: T[] | null;
   viewMode?: ViewMode;
   loading?: boolean;
+  loadFailed?: boolean;
+  filtered?: boolean;
   showEmpty?: boolean;
   emptyText?: string;
   cardWidth?: number;
   cardGutter?: number;
   breakpoints?: Record<number, { rowPerView: number }>;
+  longPressEnabled?: boolean | ((item: NoInfer<T>) => boolean);
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -128,24 +186,43 @@ const props = withDefaults(defineProps<Props>(), {
   loading: false,
   showEmpty: true,
   emptyText: "",
-  cardWidth: 320,
+  cardWidth: 208,
   cardGutter: 20,
+  longPressEnabled: false,
 });
 
 const emit = defineEmits<{
+  (e: "retry"): void;
   (e: "row-click", item: T): void;
+  (e: "row-long-press", item: T): void;
 }>();
 
-const defaultBreakpoints = {
-  1800: { rowPerView: 6 },
-  1400: { rowPerView: 5 },
-  1100: { rowPerView: 4 },
-  800: { rowPerView: 3 },
-  500: { rowPerView: 2 },
-  300: { rowPerView: 1 },
+const waterfallRef = ref<{ renderer: () => void } | null>(null);
+const motion = usePreferredReducedMotion();
+let frame: number | undefined;
+const refreshWaterfall = () => {
+  if (frame !== undefined) return;
+  const owner = waterfallRef.value;
+  frame = requestAnimationFrame(() => {
+    frame = undefined;
+    if (owner === waterfallRef.value) owner?.renderer();
+  });
 };
+onBeforeUnmount(() => {
+  if (frame !== undefined) cancelAnimationFrame(frame);
+});
 
-const breakpoints = computed(() => props.breakpoints || defaultBreakpoints);
+const breakpoints = computed(() => {
+  if (props.breakpoints) return props.breakpoints;
+  const result: Record<number, { rowPerView: number }> = {};
+  for (let columns = 1; columns < 6; columns++) {
+    const nextWidth =
+      (columns + 1) * props.cardWidth + columns * props.cardGutter;
+    result[nextWidth - 1] = { rowPerView: columns };
+  }
+  result[Number.MAX_SAFE_INTEGER] = { rowPerView: 6 };
+  return result;
+});
 
 const formatSize = (bytes?: number) => {
   if (!bytes) return "—";
@@ -157,6 +234,7 @@ const formatSize = (bytes?: number) => {
 const formatDate = (dateStr?: string) => {
   if (!dateStr) return "—";
   const d = new Date(dateStr);
+  if (!Number.isFinite(d.getTime())) return "—";
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
@@ -166,7 +244,36 @@ const formatDate = (dateStr?: string) => {
 
 <style scoped lang="scss">
 .view-container {
-  min-height: 300px;
+  position: relative;
+  container: resource-collection / inline-size;
+  min-width: 0;
+  min-height: min(300px, 45dvh);
+}
+
+.grid-view[inert],
+.list-view[inert] {
+  pointer-events: none;
+  opacity: 0.42;
+}
+
+.list-loading {
+  position: absolute;
+  inset: 0;
+  padding: 16px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.refresh-label {
+  position: sticky;
+  top: calc(var(--app-navbar-height, 60px) + 12px);
+  display: inline-flex;
+  padding: 6px 12px;
+  font-size: var(--font-size-sm, 13px);
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
 }
 
 .grid-view {
@@ -209,7 +316,12 @@ const formatDate = (dateStr?: string) => {
   cursor: pointer;
   background: var(--bg-card, #fff);
   border-bottom: var(--border-width, 1px) solid var(--border-color, #e2e8f0);
-  transition: all var(--transition-fast, 0.15s ease);
+  transition: background-color var(--transition-fast, 0.15s ease);
+
+  &.supports-long-press {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
 
   &:last-child {
     border-bottom: none;
@@ -329,10 +441,6 @@ const formatDate = (dateStr?: string) => {
   }
 }
 
-.empty-state {
-  padding: 60px 0;
-}
-
 // Responsive adjustments
 @media (width <= 768px) {
   .list-header,
@@ -352,6 +460,84 @@ const formatDate = (dateStr?: string) => {
   .item-thumb {
     width: 44px;
     height: 44px;
+  }
+}
+
+@container resource-collection (width <= 640px) {
+  .list-header {
+    display: none;
+  }
+
+  .list-view .list-row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) 32px;
+    gap: var(--spacing-sm, 8px) 12px;
+    padding: var(--spacing-md, 16px);
+
+    &:has(> .col-checkbox:empty) {
+      grid-template-columns: 0 minmax(0, 1fr) 32px;
+      column-gap: 0;
+
+      :deep(.col-checkbox) {
+        display: none;
+      }
+    }
+
+    :deep(.col-checkbox) {
+      grid-row: 1;
+      grid-column: 1;
+      width: auto;
+      min-width: 0;
+    }
+
+    :deep(.col-name) {
+      grid-row: 1;
+      grid-column: 2;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    :deep(.col-actions) {
+      grid-row: 1;
+      grid-column: 3;
+      width: auto;
+      min-width: 0;
+    }
+
+    :deep(.actions-icon) {
+      opacity: 1;
+    }
+
+    :deep(.col-size),
+    :deep(.col-date),
+    :deep(.col-author),
+    :deep(.col-resources) {
+      display: block;
+      grid-column: 2 / -1;
+      width: auto;
+      min-width: 0;
+      padding: 0;
+      overflow: hidden;
+      text-align: left;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    :deep(.item-thumb) {
+      width: 44px;
+      height: 44px;
+    }
+
+    :deep(.item-name) {
+      display: -webkit-box;
+      min-width: 0;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      white-space: normal;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
   }
 }
 </style>

@@ -4,6 +4,31 @@ import type { PluginManifest, ValidationResult } from "@/plugin-system/types";
 
 const logger = createLogger("PluginRegistry");
 
+// Manifest values come from JSON. Object key order may differ between
+// catalog replicas. Array order, omitted fields and all values still matter.
+export function sameManifest(left: PluginManifest, right: PluginManifest) {
+  const pending: [unknown, unknown][] = [[left, right]];
+  while (pending.length) {
+    const [a, b] = pending.pop()!;
+    if (a === b) continue;
+    if (
+      !a ||
+      !b ||
+      typeof a !== "object" ||
+      typeof b !== "object" ||
+      Array.isArray(a) !== Array.isArray(b)
+    )
+      return false;
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const key of keys) {
+      if (!Object.hasOwn(b, key)) return false;
+      pending.push([Reflect.get(a, key), Reflect.get(b, key)]);
+    }
+  }
+  return true;
+}
+
 /** 插件清单必需字段及其期望类型 */
 const REQUIRED_FIELDS: ReadonlyArray<{
   key: keyof PluginManifest;
@@ -21,16 +46,93 @@ const REQUIRED_FIELDS: ReadonlyArray<{
   { key: "order", type: "number" },
 ];
 
-function isExactHttpOrigin(value: string): boolean {
+export function pluginOrigin(value: string): string | null {
   try {
+    if (typeof value !== "string") return null;
     const parsed = new URL(value);
-    return (
-      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      parsed.origin === value
-    );
+    if (
+      !["http:", "https:"].includes(parsed.protocol) ||
+      parsed.username ||
+      parsed.password
+    )
+      return null;
+    return parsed.origin;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function validatePluginManifest(
+  manifest: PluginManifest
+): ValidationResult {
+  const errors: string[] = [];
+
+  for (const { key, type } of REQUIRED_FIELDS) {
+    const value = manifest[key];
+
+    if (value === undefined || value === null) {
+      errors.push(`Missing required field: "${key}"`);
+    } else if (typeof value !== type) {
+      errors.push(
+        `Field "${key}" must be of type "${type}", got "${typeof value}"`
+      );
+    } else if (type === "string" && (value as string).trim() === "") {
+      errors.push(`Field "${key}" must not be empty`);
+    }
+  }
+
+  // IDs are used as route segments and as keys in the permission store.
+  if (
+    typeof manifest.id === "string" &&
+    (/[\s/\\?#%]/u.test(manifest.id) ||
+      manifest.id === "." ||
+      manifest.id === ".." ||
+      Object.hasOwn(Object.prototype, manifest.id))
+  ) {
+    errors.push('Field "id" must be a usable route segment');
+  }
+  if (
+    manifest.accessScope !== undefined &&
+    !["auth-only", "manager-only", "admin-only", "root-only"].includes(
+      manifest.accessScope
+    )
+  ) {
+    errors.push("Unsupported plugin access scope");
+  }
+  if (manifest.allowedHostOrigins !== undefined) {
+    if (!Array.isArray(manifest.allowedHostOrigins)) {
+      errors.push('Field "allowedHostOrigins" must be an array');
+    } else {
+      manifest.allowedHostOrigins.forEach((origin, index) => {
+        if (typeof origin !== "string" || origin.trim() === "") {
+          errors.push(
+            `Field "allowedHostOrigins[${index}]" must be a non-empty string`
+          );
+        } else if (pluginOrigin(origin) !== origin) {
+          errors.push(
+            `Field "allowedHostOrigins[${index}]" must be an exact HTTP(S) origin`
+          );
+        }
+      });
+    }
+  }
+
+  if (
+    typeof manifest.allowedOrigin === "string" &&
+    manifest.allowedOrigin.trim() !== "" &&
+    pluginOrigin(manifest.allowedOrigin) !== manifest.allowedOrigin
+  ) {
+    errors.push('Field "allowedOrigin" must be an exact HTTP(S) origin');
+  }
+  if (
+    typeof manifest.url === "string" &&
+    manifest.url.trim() &&
+    pluginOrigin(manifest.url) !== manifest.allowedOrigin
+  ) {
+    errors.push('Field "url" must match the registered HTTP(S) origin');
+  }
+
+  return { valid: errors.length === 0, errors };
 }
 
 /**
@@ -82,49 +184,7 @@ export class PluginRegistry {
 
   /** 验证清单格式 */
   validateManifest(manifest: PluginManifest): ValidationResult {
-    const errors: string[] = [];
-
-    for (const { key, type } of REQUIRED_FIELDS) {
-      const value = manifest[key];
-
-      if (value === undefined || value === null) {
-        errors.push(`Missing required field: "${key}"`);
-      } else if (typeof value !== type) {
-        errors.push(
-          `Field "${key}" must be of type "${type}", got "${typeof value}"`
-        );
-      } else if (type === "string" && (value as string).trim() === "") {
-        errors.push(`Field "${key}" must not be empty`);
-      }
-    }
-
-    if (manifest.allowedHostOrigins !== undefined) {
-      if (!Array.isArray(manifest.allowedHostOrigins)) {
-        errors.push('Field "allowedHostOrigins" must be an array');
-      } else {
-        manifest.allowedHostOrigins.forEach((origin, index) => {
-          if (typeof origin !== "string" || origin.trim() === "") {
-            errors.push(
-              `Field "allowedHostOrigins[${index}]" must be a non-empty string`
-            );
-          } else if (!isExactHttpOrigin(origin)) {
-            errors.push(
-              `Field "allowedHostOrigins[${index}]" must be an exact HTTP(S) origin`
-            );
-          }
-        });
-      }
-    }
-
-    if (
-      typeof manifest.allowedOrigin === "string" &&
-      manifest.allowedOrigin.trim() !== "" &&
-      !isExactHttpOrigin(manifest.allowedOrigin)
-    ) {
-      errors.push('Field "allowedOrigin" must be an exact HTTP(S) origin');
-    }
-
-    return { valid: errors.length === 0, errors };
+    return validatePluginManifest(manifest);
   }
 }
 

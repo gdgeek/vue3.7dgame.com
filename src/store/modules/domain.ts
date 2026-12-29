@@ -106,6 +106,7 @@ export const useDomainStore = defineStore("domain", {
     icon: (state) => state.defaultInfo?.icon || "",
     /** 体素功能必须由当前白牌显式开启。 */
     voxelEnabled: (state) => state.defaultInfo?.features?.voxel === true,
+    subtitleEnabled: (state) => state.defaultInfo?.features?.subtitle === true,
     legacyCompatibilityEnabled: (state) =>
       state.defaultInfo?.features?.legacyCompatibility === true,
     isLoaded: (state) =>

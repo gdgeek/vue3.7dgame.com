@@ -2,7 +2,7 @@
 
 ## 部署管理入口
 
-主前端由 <https://port.voxel.cn/> 管理；双后端分别由 <https://port.xrteeth.com/> 和 <https://port.tmrpp.com/> 管理；插件由 <https://port.7dgame.com/> 管理。`port.*` 是 Portainer 管理入口，不是主站、API 或 iframe 业务地址。超级项目中的统一索引见 [部署拓扑](../../docs/deployment-topology.md)。
+主前端由 <https://port.f.01xr.com/> 管理；双后端分别由 <https://port.b0.01xr.com/> 和 <https://port.b1.01xr.com/> 管理；插件由 <https://port.7dgame.com/> 管理。`port.*` 是 Portainer 管理入口，不是主站、API 或 iframe 业务地址。超级项目中的统一索引见 [部署拓扑](../../docs/deployment-topology.md)。
 
 ## 架构概览
 
@@ -221,7 +221,7 @@ docker logs vue3-prod -f
 
 ## 6. 发布后验证与常见误判
 
-发布主前端时，CI/CD 全绿只代表代码通过检查并且 Docker 镜像构建推送成功，不代表 `www.bujiaban.com` 已经切换到新容器。应先在 `port.voxel.cn` 核对实际镜像摘要/提交，再对照业务站点的入口 JS hash、页面版本与运行时配置；HTML 的 `Last-Modified` 仅作辅助证据。下面的域名是已有白牌站点示例，实际验证使用目标 stack 对应的业务域名。
+发布主前端时，CI/CD 全绿只代表代码通过检查并且 Docker 镜像构建推送成功，不代表 `www.bujiaban.com` 已经切换到新容器。应先在 `port.f.01xr.com` 核对实际镜像摘要/提交，再对照业务站点的入口 JS hash、页面版本与运行时配置；HTML 的 `Last-Modified` 仅作辅助证据。下面的域名是已有白牌站点示例，实际验证使用目标 stack 对应的业务域名。
 
 ```bash
 curl -I 'https://www.bujiaban.com/?lang=zh-CN'

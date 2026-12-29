@@ -27,6 +27,31 @@ export const verseRoutes: RouteRecordRaw = {
       },
     },
     {
+      path: "/verse/all",
+      component: () => import("@/views/meta-verse/index.vue"),
+      props: { scope: "all" },
+      name: "VerseAll",
+      meta: {
+        title: "project.allScenes",
+        icon: "cascader",
+        hidden: true,
+        roles: ["root"],
+      },
+    },
+    {
+      path: "/verse/organization",
+      component: () => import("@/views/meta-verse/public.vue"),
+      props: { scope: "organization" },
+      name: "VerseOrganization",
+      meta: {
+        title: "project.organizationScenes",
+        icon: "cascader",
+        hidden: true,
+        roles: ["manager", "admin"],
+        requiresOrganization: true,
+      },
+    },
+    {
       path: "/verse/public",
       component: () => import("@/views/meta-verse/public.vue"),
       name: "VersePublic",

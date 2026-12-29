@@ -21,6 +21,7 @@
             :loading-entity-detail="false"
             :scenes="scenes"
             :entities="[]"
+            @request-scenes="loadSceneOptions"
             @scene-change="handleSceneChange"
           >
           </ResourceScopeFilter>
@@ -40,35 +41,27 @@
         class="list-view"
         :items="displayItems"
         :view-mode="viewMode"
-        :loading="loading"
-        :show-empty="!loadingSceneDetail"
-        :breakpoints="denseResourceBreakpoints"
+        :loading="isSceneFilterActive ? loadingSceneDetail : loading"
+        :load-failed="isSceneFilterActive ? sceneFailed : loadFailed"
+        :filtered="isSceneFilterActive || filtered"
+        @retry="
+          isSceneFilterActive ? handleSceneChange(selectedSceneId) : refresh()
+        "
         :card-gutter="denseResourceCardGutter"
+        long-press-enabled
         @row-click="openDetail"
+        @row-long-press="goToEditor"
       >
         <template #grid-card="{ item }">
           <StandardCard
+            v-long-press="() => goToEditor(item)"
             :image="item.image?.url"
             :title="item.title || item.name || t('meta.list.unnamed')"
             :type-icon="['fas', 'puzzle-piece']"
             :placeholder-icon="['fas', 'puzzle-piece']"
             :show-checkbox="false"
             @view="openDetail(item)"
-          >
-            <template #actions>
-              <div class="single-card-actions">
-                <button
-                  class="single-card-action-btn"
-                  @click.stop="goToEditor(item)"
-                >
-                  <font-awesome-icon
-                    :icon="['fas', 'pen-to-square']"
-                  ></font-awesome-icon>
-                  {{ t("route.meta.sceneEditor") }}
-                </button>
-              </div>
-            </template>
-          </StandardCard>
+          ></StandardCard>
         </template>
 
         <template #list-header>
@@ -87,6 +80,8 @@
             <div class="item-thumb">
               <img
                 v-if="item.image?.url"
+                loading="lazy"
+                decoding="async"
                 :src="item.image.url"
                 :alt="item.title"
               />
@@ -96,14 +91,9 @@
                 ></font-awesome-icon>
               </div>
             </div>
-            <span class="item-name">{{ item.title || item.name || "—" }}</span>
-            <el-button
-              class="btn-hover-action"
-              type="primary"
-              @click.stop="goToEditor(item)"
-            >
-              {{ t("meta.list.enterEditor") }}
-            </el-button>
+            <button type="button" class="item-name">
+              {{ item.title || item.name || "—" }}
+            </button>
           </div>
           <div class="col-author">
             {{ item.author?.nickname || item.author?.username || "—" }}
@@ -111,17 +101,23 @@
           <div class="col-resources">{{ getResourceCount(item) }}</div>
           <div class="col-actions" @click.stop>
             <el-dropdown trigger="click">
-              <font-awesome-icon
-                :icon="['fas', 'ellipsis']"
+              <button
+                type="button"
                 class="actions-icon"
-              ></font-awesome-icon>
+                :aria-label="
+                  t('ui.moreActions') +
+                  ' ' +
+                  (item.title || item.name || t('ui.unnamed'))
+                "
+              >
+                <font-awesome-icon
+                  :icon="['fas', 'ellipsis']"
+                ></font-awesome-icon>
+              </button>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item @click="openDetail(item)">{{
                     t("meta.list.viewDetail")
-                  }}</el-dropdown-item>
-                  <el-dropdown-item @click="goToEditor(item)">{{
-                    t("meta.list.enterEditor")
                   }}</el-dropdown-item>
                   <el-dropdown-item @click="copyWindow(item)">{{
                     t("meta.copy")
@@ -199,26 +195,15 @@
           </div>
         </template>
         <template #preview>
-          <div class="meta-preview" @click="triggerFileSelect">
-            <img
-              v-if="currentMeta?.image?.url"
-              :src="currentMeta.image.url"
-              :alt="currentMeta.title"
-            />
-            <div v-else class="preview-placeholder">
-              <font-awesome-icon
-                :icon="['fas', 'th-large']"
-              ></font-awesome-icon>
-            </div>
-
-            <input
-              ref="fileInput"
-              type="file"
-              accept="image/png,image/jpeg,image/jpg"
-              class="hidden-input"
-              @change="handleCoverUpload"
-            />
-          </div>
+          <CoverPicker
+            :key="currentMeta?.id"
+            preview-class="meta-preview"
+            :image="currentMeta?.image?.url"
+            :name="currentMeta?.title || ''"
+            :editable="Boolean(currentMeta)"
+            @upload="handleCoverUpload"
+            @selected="onResourceSelected"
+          ></CoverPicker>
         </template>
         <template #info>
           <SignalInfoPanel
@@ -261,57 +246,13 @@
         </template>
       </DetailPanel>
     </div>
-
-    <!-- Selection Method Dialog -->
-    <el-dialog
-      v-model="imageSelectDialogVisible"
-      :title="$t('meta.metaEdit.selectImageMethod')"
-      width="500px"
-      align-center
-      :close-on-click-modal="false"
-      append-to-body
-    >
-      <div class="selection-container">
-        <div class="selection-card" @click="openResourceDialog">
-          <div class="card-icon">
-            <el-icon :size="32">
-              <FolderOpened></FolderOpened>
-            </el-icon>
-          </div>
-          <div class="card-title">
-            {{ $t("meta.metaEdit.selectFromResource") }}
-          </div>
-          <div class="card-description">
-            {{ $t("imageSelector.selectFromResourceDesc") }}
-          </div>
-        </div>
-
-        <div class="selection-card" @click="openLocalUpload">
-          <div class="card-icon">
-            <el-icon :size="32">
-              <Upload></Upload>
-            </el-icon>
-          </div>
-          <div class="card-title">{{ $t("meta.metaEdit.uploadLocal") }}</div>
-          <div class="card-description">
-            {{ $t("imageSelector.uploadLocalDesc") }}
-          </div>
-        </div>
-      </div>
-    </el-dialog>
-
-    <!-- Resource Dialog -->
-    <ResourceDialog
-      :multiple="false"
-      @selected="onResourceSelected"
-      ref="resourceDialogRef"
-    ></ResourceDialog>
   </TransitionWrapper>
 </template>
 
 <script setup lang="ts">
+import { vLongPress } from "@/directive/longPress";
 import { logger } from "@/utils/logger";
-import { ref, computed, watch, onMounted } from "vue";
+import { ref, shallowRef, computed, watch, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 // import { ElMessage, ElMessageBox } from "element-plus";
@@ -335,23 +276,25 @@ import {
   getMeta,
   putMetaCode,
 } from "@/api/v1/meta";
-import { getVerses, getVerse, type VerseData } from "@/api/v1/verse";
+import {
+  useSceneOptions,
+  type SceneOption,
+} from "@/composables/useSceneOptions";
+import { getVerse } from "@/api/v1/verse";
 import type { metaInfo } from "@/api/v1/meta";
+import { usePageRead } from "@/composables/usePageRead";
 import { usePageData } from "@/composables/usePageData";
 import { useFileStore } from "@/store/modules/config";
 import { postFile } from "@/api/v1/files";
 import { getPicture } from "@/api/v1/resources/index";
 import type { UploadFileType } from "@/api/user/model";
-import ResourceDialog from "@/components/MrPP/ResourceDialog.vue";
+import CoverPicker from "@/components/StandardPage/CoverPicker.vue";
 import SignalInfoPanel from "@/components/Meta/SignalInfoPanel.vue";
-import { FolderOpened, Upload } from "@element-plus/icons-vue";
 import type { CardInfo } from "@/utils/types";
-import {
-  denseResourceBreakpoints,
-  denseResourceCardGutter,
-} from "@/utils/resourceGrid";
+import { denseResourceCardGutter } from "@/utils/resourceGrid";
 import { compareMultilingualText } from "@/utils/multilingualSort";
 import { convertToLocalTime } from "@/utils/utilityFunctions";
+import { formatClonedSceneName, formatSceneName } from "@/utils/sceneName";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -369,6 +312,7 @@ type MetaListItem = {
   image?: {
     url?: string;
   } | null;
+  image_id?: number | null;
   resource_count?: number;
   resources_count?: number;
   resources?: unknown[];
@@ -377,42 +321,51 @@ type MetaListItem = {
 const {
   items,
   loading,
+  loadFailed,
+  filtered,
   pagination,
   viewMode,
   totalPages,
   refresh,
+  refreshAfterRemoval,
   handleSearch,
   handleSortChange,
   handlePageChange,
   handleViewChange,
 } = usePageData<MetaListItem>({
-  fetchFn: async (params) => {
-    const response = await getMetas(
+  fetchFn: usePageRead((params, signal) =>
+    getMetas(
       params.sort,
       params.search,
       params.page,
       "image,author",
       "id,title,name,created_at,updated_at,image,author,resource_count,resources_count",
-      Number(params.pageSize) || 24
-    );
-    return response;
-  },
+      Number(params.pageSize) || 24,
+      signal
+    )
+  ),
   pageSize: 24,
 });
 
-type SceneOption = {
-  id: number;
-  name: string;
-};
+type MetaCachePatch = Partial<
+  Pick<metaInfo, "title" | "image" | "image_id" | "updated_at">
+>;
 
 const selectedSceneId = ref<number | null>(null);
-const scenes = ref<SceneOption[]>([]);
-const loadingScenes = ref(false);
+const { scenes, loadingScenes, loadScenes } = useSceneOptions();
+const loadSceneOptions = () =>
+  !loadingScenes.value &&
+  loadScenes().catch(() => Message.error(t("tools.listHint")));
+const sceneFailed = ref(false);
 const loadingSceneDetail = ref(false);
 const scopedMetas = ref<MetaListItem[]>([]);
 const scopedSearch = ref("");
 const scopedSort = ref("-created_at");
 const scopedPage = ref(1);
+let sceneRequestVersion = 0;
+let sceneReadController: AbortController | null = null;
+// A scene read that started before a completed write must retain that write.
+let pendingSceneMutations = new Map<number, MetaCachePatch | null>();
 
 const isSceneFilterActive = computed(() => selectedSceneId.value !== null);
 
@@ -542,57 +495,51 @@ const dedupeMetas = (metas: MetaListItem[]) => {
   return Array.from(map.values());
 };
 
-const toSceneName = (scene: VerseData) =>
-  String(scene.name || `Scene-${scene.id}`).trim();
-
-const loadScenes = async () => {
-  loadingScenes.value = true;
-  try {
-    const allScenes: VerseData[] = [];
-    let page = 1;
-    let pageCount = 1;
-
-    do {
-      const response = await getVerses({
-        sort: "-updated_at",
-        page,
-        perPage: 100,
-      });
-      allScenes.push(...response.data);
-      pageCount = parseInt(
-        String(response.headers["x-pagination-page-count"] || "1")
-      );
-      page += 1;
-    } while (page <= pageCount);
-
-    scenes.value = allScenes.map((scene) => ({
-      id: scene.id,
-      name: toSceneName(scene),
-    }));
-  } finally {
-    loadingScenes.value = false;
-  }
-};
-
 const handleSceneChange = async (sceneId: number | null) => {
+  sceneFailed.value = false;
+  const request = ++sceneRequestVersion;
+  sceneReadController?.abort();
+  sceneReadController = null;
+  pendingSceneMutations = new Map();
   selectedSceneId.value = sceneId;
+  scopedMetas.value = [];
+  loadingSceneDetail.value = false;
   resetScopedState();
 
   if (sceneId == null) {
-    scopedMetas.value = [];
     handleSearch("");
     return;
   }
 
+  const controller = new AbortController();
+  sceneReadController = controller;
+  const mutations = pendingSceneMutations;
   loadingSceneDetail.value = true;
   try {
-    const response = await getVerse(sceneId, "metas");
+    const response = await getVerse(
+      sceneId,
+      "metas",
+      "lua",
+      controller.signal,
+      { skipErrorMessage: true }
+    );
+    if (request !== sceneRequestVersion) return;
     const verseMetas = Array.isArray(response.data?.metas)
       ? (response.data.metas as unknown as MetaListItem[])
       : [];
-    scopedMetas.value = dedupeMetas(verseMetas);
+    scopedMetas.value = dedupeMetas(verseMetas)
+      .filter((meta) => mutations.get(meta.id) !== null)
+      .map((meta) => ({ ...meta, ...mutations.get(meta.id) }));
+  } catch {
+    if (request === sceneRequestVersion && !controller.signal.aborted) {
+      sceneFailed.value = true;
+    }
   } finally {
-    loadingSceneDetail.value = false;
+    if (request === sceneRequestVersion) {
+      loadingSceneDetail.value = false;
+      sceneReadController = null;
+      pendingSceneMutations.clear();
+    }
   }
 };
 
@@ -622,33 +569,48 @@ const handlePageChangeWithScope = (page: number) => {
   handlePageChange(page);
 };
 
-onMounted(async () => {
-  await loadScenes();
-});
-
 const detailVisible = ref(false);
 const detailLoading = ref(false);
-const currentMeta = ref<metaInfo | null>(null);
+const currentMeta = shallowRef<metaInfo | null>(null);
+let detailRequestVersion = 0;
+let detailReadController: AbortController | null = null;
+let detailOwnerId: number | null = null;
+let pendingDetailPatch: MetaCachePatch = {};
 
-// Image selection state
-const imageSelectDialogVisible = ref(false);
-const resourceDialogRef = ref<InstanceType<typeof ResourceDialog> | null>(null);
-const fileInput = ref<HTMLInputElement | null>(null);
+const isCurrentDetail = (ownerId: number, request: number) =>
+  request === detailRequestVersion &&
+  detailVisible.value &&
+  currentMeta.value?.id === ownerId;
+
+const updateMetaCaches = (ownerId: number, patch: MetaCachePatch) => {
+  if (loadingSceneDetail.value && pendingSceneMutations.get(ownerId) !== null) {
+    pendingSceneMutations.set(ownerId, {
+      ...pendingSceneMutations.get(ownerId),
+      ...patch,
+    });
+  }
+  if (detailOwnerId === ownerId) {
+    Object.assign(pendingDetailPatch, patch);
+  }
+  const update = (list: MetaListItem[]) =>
+    list.map((meta) => (meta.id === ownerId ? { ...meta, ...patch } : meta));
+  if (items.value) items.value = update(items.value);
+  scopedMetas.value = update(scopedMetas.value);
+  if (currentMeta.value?.id === ownerId) {
+    currentMeta.value = { ...currentMeta.value, ...patch };
+  }
+};
+
+const removeMetaFromCaches = (ownerId: number) => {
+  if (loadingSceneDetail.value) pendingSceneMutations.set(ownerId, null);
+  if (items.value) {
+    items.value = items.value.filter((meta) => meta.id !== ownerId);
+  }
+  scopedMetas.value = scopedMetas.value.filter((meta) => meta.id !== ownerId);
+  if (detailOwnerId === ownerId) handlePanelClose();
+};
+
 const fileStore = useFileStore();
-
-const triggerFileSelect = () => {
-  imageSelectDialogVisible.value = true;
-};
-
-const openLocalUpload = () => {
-  imageSelectDialogVisible.value = false;
-  fileInput.value?.click();
-};
-
-const openResourceDialog = () => {
-  imageSelectDialogVisible.value = false;
-  resourceDialogRef.value?.openIt({ type: "picture" });
-};
 
 const onResourceSelected = async (data: CardInfo) => {
   const context =
@@ -656,7 +618,9 @@ const onResourceSelected = async (data: CardInfo) => {
       ? (data.context as { image_id?: number })
       : undefined;
   const imageId = context?.image_id || data.image?.id || data.id;
-  if (imageId && currentMeta.value) {
+  const ownerId = currentMeta.value?.id;
+  const request = detailRequestVersion;
+  if (imageId && ownerId !== undefined) {
     detailLoading.value = true;
     try {
       let finalImageId = imageId;
@@ -664,19 +628,20 @@ const onResourceSelected = async (data: CardInfo) => {
         const response = await getPicture(data.id);
         finalImageId = response.data.image_id || response.data.file?.id;
       }
-      await putMeta(String(currentMeta.value.id), { image_id: finalImageId });
+      if (!finalImageId) throw new Error(t("meta.metaEdit.image.updateError"));
+      await putMeta(String(ownerId), { image_id: finalImageId });
       Message.success(t("meta.metaEdit.image.updateSuccess"));
-      // Refresh details
-      const response = await getMeta(currentMeta.value.id, {
-        expand: "image,author",
+      const response = await getMeta(ownerId, { expand: "image,author" });
+      updateMetaCaches(ownerId, {
+        image: response.data.image,
+        image_id: response.data.image_id,
       });
-      currentMeta.value = response.data;
       refresh();
     } catch (error) {
       logger.error("Failed to update meta image:", error);
       Message.error(t("meta.metaEdit.image.updateError"));
     } finally {
-      detailLoading.value = false;
+      if (isCurrentDetail(ownerId, request)) detailLoading.value = false;
     }
   }
 };
@@ -684,7 +649,9 @@ const onResourceSelected = async (data: CardInfo) => {
 const handleCoverUpload = async (event: Event) => {
   const target = event.target as HTMLInputElement;
   const file = target.files?.[0];
-  if (!file) return;
+  const ownerId = currentMeta.value?.id;
+  const request = detailRequestVersion;
+  if (!file || ownerId === undefined) return;
 
   if (!file.type.startsWith("image/")) {
     Message.error(t("meta.list.selectImageFile"));
@@ -721,20 +688,19 @@ const handleCoverUpload = async (event: Event) => {
     const response = await postFile(fileData);
     const imageId = response.data.id;
 
-    if (currentMeta.value) {
-      await putMeta(String(currentMeta.value.id), { image_id: imageId });
-      Message.success(t("meta.metaEdit.image.updateSuccess"));
-      const res = await getMeta(currentMeta.value.id, {
-        expand: "image,author",
-      });
-      currentMeta.value = res.data;
-      refresh();
-    }
+    await putMeta(String(ownerId), { image_id: imageId });
+    Message.success(t("meta.metaEdit.image.updateSuccess"));
+    const res = await getMeta(ownerId, { expand: "image,author" });
+    updateMetaCaches(ownerId, {
+      image: res.data.image,
+      image_id: res.data.image_id,
+    });
+    refresh();
   } catch (error) {
     logger.error("Upload failed", error);
     Message.error(t("meta.metaEdit.image.updateError"));
   } finally {
-    detailLoading.value = false;
+    if (isCurrentDetail(ownerId, request)) detailLoading.value = false;
     target.value = "";
   }
 };
@@ -875,24 +841,53 @@ const eventOutputs = computed(() =>
 );
 
 const openDetail = async (item: { id: number }) => {
+  const request = ++detailRequestVersion;
+  detailReadController?.abort();
+  const controller = new AbortController();
+  detailReadController = controller;
+  detailOwnerId = item.id;
+  pendingDetailPatch = {};
+  currentMeta.value = null;
   detailVisible.value = true;
   detailLoading.value = true;
 
   try {
-    const response = await getMeta(item.id, {
-      expand: "image,author,resources,verseMetas",
-    });
-    currentMeta.value = response.data;
+    const response = await getMeta(
+      item.id,
+      { expand: "image,author,resources,verseMetas" },
+      controller.signal,
+      { skipErrorMessage: true }
+    );
+    if (request !== detailRequestVersion || !detailVisible.value) return;
+    currentMeta.value = { ...response.data, ...pendingDetailPatch };
   } catch (err) {
-    Message.error(String(err));
+    if (request === detailRequestVersion && !controller.signal.aborted) {
+      Message.error(String(err));
+    }
   } finally {
-    detailLoading.value = false;
+    if (request === detailRequestVersion) {
+      detailLoading.value = false;
+      detailReadController = null;
+    }
   }
 };
 
 const handlePanelClose = () => {
+  ++detailRequestVersion;
+  detailReadController?.abort();
+  detailReadController = null;
+  detailOwnerId = null;
+  pendingDetailPatch = {};
+  detailVisible.value = false;
+  detailLoading.value = false;
   currentMeta.value = null;
 };
+
+onBeforeUnmount(() => {
+  ++sceneRequestVersion;
+  sceneReadController?.abort();
+  handlePanelClose();
+});
 
 const goToEditor = (item: { id: number; title?: string; name?: string }) => {
   const title = encodeURIComponent(
@@ -942,7 +937,8 @@ const handleUsedScenesDropdownVisible = (visible: boolean) => {
 };
 
 const handleCopy = async () => {
-  if (!currentMeta.value) return;
+  const owner = currentMeta.value;
+  if (!owner) return;
   try {
     const { value } = (await MessageBox.prompt(
       t("meta.prompt.message1"),
@@ -950,10 +946,13 @@ const handleCopy = async () => {
       {
         confirmButtonText: t("meta.prompt.confirm"),
         cancelButtonText: t("meta.prompt.cancel"),
-        defaultValue: `${currentMeta.value.title}${t("meta.list.copySuffix")}`,
+        defaultValue: formatClonedSceneName(
+          owner.title,
+          t("meta.list.copySuffix")
+        ),
       }
     )) as { value: string };
-    await copy(currentMeta.value.id, value);
+    await copy(owner.id, value);
     Message.success(t("meta.prompt.success") + value);
   } catch {
     Message.info(t("meta.prompt.info"));
@@ -983,12 +982,39 @@ const copy = async (id: number, newTitle: string) => {
   }
 };
 
+const syncRenamedMeta = async (
+  ownerId: number,
+  title: string,
+  confirmed: unknown
+) => {
+  const data =
+    confirmed && typeof confirmed === "object"
+      ? (confirmed as Record<string, unknown>)
+      : {};
+  updateMetaCaches(ownerId, {
+    title: typeof data.title === "string" ? data.title : title,
+  });
+  let updatedAt = data.updated_at;
+  if (typeof updatedAt !== "string") {
+    try {
+      const latest = await getMeta(ownerId, { fields: "id,updated_at" });
+      updatedAt = latest.data.updated_at;
+    } catch (error) {
+      logger.warn("Failed to reload renamed meta timestamp:", error);
+    }
+  }
+  if (typeof updatedAt === "string") {
+    updateMetaCaches(ownerId, { updated_at: updatedAt });
+  }
+  await refreshAfterRemoval();
+};
+
 const handleRename = async (newName: string) => {
-  if (!currentMeta.value) return;
+  const ownerId = currentMeta.value?.id;
+  if (ownerId === undefined) return;
   try {
-    await putMeta(String(currentMeta.value.id), { title: newName });
-    currentMeta.value.title = newName;
-    refresh();
+    const response = await putMeta(String(ownerId), { title: newName });
+    await syncRenamedMeta(ownerId, newName, response.data);
     Message.success(t("meta.prompt.success") + newName);
   } catch (err) {
     Message.error(String(err));
@@ -996,7 +1022,8 @@ const handleRename = async (newName: string) => {
 };
 
 const handleDelete = async () => {
-  if (!currentMeta.value) return;
+  const ownerId = currentMeta.value?.id;
+  if (ownerId === undefined) return;
   try {
     await MessageBox.confirm(
       t("meta.confirm.message1"),
@@ -1007,9 +1034,9 @@ const handleDelete = async () => {
         type: "warning",
       }
     );
-    await deleteMeta(String(currentMeta.value.id));
-    detailVisible.value = false;
-    refresh();
+    await deleteMeta(String(ownerId));
+    removeMetaFromCaches(ownerId);
+    await refreshAfterRemoval();
     Message.success(t("meta.confirm.success"));
   } catch {
     Message.info(t("meta.confirm.info"));
@@ -1017,10 +1044,7 @@ const handleDelete = async () => {
 };
 
 const generateDefaultName = (prefix: string) => {
-  const now = new Date();
-  const dateStr = now.toISOString().slice(0, 10);
-  const timeStr = now.toTimeString().slice(0, 8).replace(/:/g, "-");
-  return `${prefix}_${dateStr}_${timeStr}`;
+  return formatSceneName(prefix);
 };
 
 const addMeta = async () => {
@@ -1052,7 +1076,10 @@ const copyWindow = async (item: { id: number; title?: string }) => {
       {
         confirmButtonText: t("meta.prompt.confirm"),
         cancelButtonText: t("meta.prompt.cancel"),
-        defaultValue: `${item.title}${t("meta.list.copySuffix")}`,
+        defaultValue: formatClonedSceneName(
+          item.title || t("meta.list.unnamed"),
+          t("meta.list.copySuffix")
+        ),
       }
     )) as { value: string };
     await copy(item.id, value);
@@ -1073,8 +1100,8 @@ const namedWindow = async (item: { id: number; title?: string }) => {
         defaultValue: item.title,
       }
     )) as { value: string };
-    await putMeta(String(item.id), { title: value });
-    refresh();
+    const response = await putMeta(String(item.id), { title: value });
+    await syncRenamedMeta(item.id, value, response.data);
     Message.success(t("meta.prompt.success") + value);
   } catch {
     Message.info(t("meta.prompt.info"));
@@ -1096,7 +1123,8 @@ const deletedWindow = async (
       }
     );
     await deleteMeta(String(item.id));
-    refresh();
+    removeMetaFromCaches(item.id);
+    await refreshAfterRemoval();
     Message.success(t("meta.confirm.success"));
   } catch {
     Message.info(t("meta.confirm.info"));
@@ -1171,12 +1199,17 @@ const deletedWindow = async (
 }
 
 .item-name {
+  padding: 0;
   overflow: hidden;
   font-size: var(--font-size-md, 14px);
   font-weight: var(--font-weight-medium, 500);
   color: var(--text-primary, #1e293b);
+  text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
 }
 
 .actions-icon {
@@ -1184,6 +1217,8 @@ const deletedWindow = async (
   font-size: 22px;
   color: var(--text-secondary, #64748b);
   cursor: pointer;
+  background: transparent;
+  border: 0;
   border-radius: var(--radius-sm, 12px);
   opacity: 0.6;
   transition: all var(--transition-fast, 0.15s ease);
@@ -1193,64 +1228,6 @@ const deletedWindow = async (
   color: var(--text-primary, #1e293b);
   background: var(--bg-active, #e2e8f0);
   opacity: 1;
-}
-
-.meta-preview {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
-
-  img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    border-radius: var(--radius-lg, 16px);
-    transition: filter 0.3s;
-  }
-
-  .upload-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    color: white;
-    background: rgb(0 0 0 / 40%);
-    border-radius: var(--radius-lg, 16px);
-    opacity: 0;
-    transition: opacity 0.3s;
-
-    .svg-inline--fa {
-      margin-bottom: 8px;
-      font-size: 48px;
-    }
-
-    .overlay-text {
-      font-size: 14px;
-      font-weight: 500;
-    }
-  }
-
-  &:hover {
-    .upload-overlay {
-      opacity: 1;
-    }
-
-    img {
-      filter: blur(2px);
-    }
-  }
-}
-
-.hidden-input {
-  display: none;
 }
 
 .events-section {
@@ -1466,102 +1443,7 @@ const deletedWindow = async (
   background: transparent !important;
 }
 
-.selection-container {
-  display: flex;
-  gap: 15px;
-  padding: 5px;
-}
-
-.selection-card {
-  flex: 1;
-  padding: 20px 15px;
-  text-align: center;
-  cursor: pointer;
-  background: var(--bg-card, #fff);
-  border: 2px solid var(--border-color, #e4e7ed);
-  border-radius: 12px;
-  transition: all 0.3s ease;
-
-  &:hover {
-    background: var(--bg-hover, #f8fafc);
-    border-color: var(--primary-color, #0ea5e9);
-    box-shadow: 0 8px 16px rgb(14 165 233 / 20%); // Keep specific shadow color or use var if available
-    transform: translateY(-5px);
-
-    .card-icon {
-      color: var(--primary-color, #0ea5e9);
-      transform: scale(1.1);
-    }
-  }
-}
-
-.card-icon {
-  margin-bottom: 15px;
-  color: var(--primary-color, #409eff);
-  transition: transform 0.3s ease;
-}
-
-.card-title {
-  margin-bottom: 8px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary, #303133);
-}
-
-.card-description {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-secondary, #909399);
-}
-
-.preview-placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted, #94a3b8);
-
-  .svg-inline--fa {
-    font-size: 64px;
-  }
-}
-
 .list-view {
-  :deep(.single-card-actions) {
-    display: flex;
-    background: var(--resource-card-action-surface-bg, var(--bg-card, #fff));
-    border-top: var(--border-width, 1px) solid var(--border-color, #e2e8f0);
-  }
-
-  :deep(.single-card-action-btn) {
-    display: inline-flex;
-    gap: 6px;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 44px;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text-secondary, #64748b);
-    cursor: pointer;
-    background: var(--resource-card-action-btn-bg, var(--bg-hover, #f8fafc));
-    border: 1px solid
-      var(--resource-card-action-btn-border, var(--border-color, #e2e8f0));
-    transition: all 0.2s ease;
-  }
-
-  :deep(.single-card-action-btn:hover) {
-    color: var(--primary-color, #03a9f4);
-    background: var(
-      --resource-card-action-btn-hover-bg,
-      var(--bg-active, #e2e8f0)
-    );
-  }
-
-  :deep(.standard-card .card-content) {
-    gap: 4px;
-    padding: 10px 14px;
-  }
-
   :deep(.col-checkbox) {
     width: 40px;
   }
@@ -1580,40 +1462,6 @@ const deletedWindow = async (
     text-align: right;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .btn-hover-action {
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 84px;
-    height: 28px;
-    padding: 0;
-    margin-left: 8px;
-    font-size: 12px;
-    font-weight: 500;
-    color: white;
-    visibility: hidden;
-    background: var(--primary-color, #03a9f4);
-    border: none;
-    border-radius: 14px;
-    box-shadow: 0 4px 12px rgb(3 169 244 / 30%);
-    opacity: 0;
-    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-
-    &:hover {
-      background: var(--primary-hover, #039be5);
-      box-shadow: 0 6px 16px rgb(3 169 244 / 40%);
-      transform: scale(1.05);
-    }
-  }
-
-  :deep(.list-row:hover) {
-    .btn-hover-action {
-      visibility: visible;
-      opacity: 1;
-    }
   }
 }
 

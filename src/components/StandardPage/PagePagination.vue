@@ -1,10 +1,14 @@
 <template>
-  <div class="page-pagination" :class="{ sticky: props.sticky }">
+  <div
+    v-if="safeTotalPages > 1 || currentPage > 1"
+    class="page-pagination"
+    :class="{ sticky: props.sticky }"
+  >
     <el-button
       round
       class="page-btn"
       :disabled="currentPage <= 1"
-      @click="changePage(currentPage - 1)"
+      @click="changePage(Math.min(currentPage - 1, safeTotalPages))"
     >
       <font-awesome-icon
         :icon="['fas', 'chevron-left']"
@@ -18,18 +22,20 @@
       {{ t("ui.paginationPrefix") }}
       <el-input
         v-model="targetPageInput"
+        v-bind="{ inputmode: 'numeric', 'aria-label': t('ui.paginationPage') }"
+        @input="dirty = true"
         class="page-input"
         size="small"
-        @keyup.enter="jumpToPage"
+        @keydown.enter.prevent="jumpToPage"
         @blur="jumpToPage"
       ></el-input>
-      {{ t("ui.paginationSuffix", { total: totalPages }) }}
+      {{ t("ui.paginationSuffix", { total: safeTotalPages }) }}
     </span>
 
     <el-button
       round
       class="page-btn"
-      :disabled="currentPage >= totalPages"
+      :disabled="currentPage >= safeTotalPages"
       @click="changePage(currentPage + 1)"
     >
       {{ t("ui.paginationNext") }}
@@ -43,7 +49,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { PagePaginationProps } from "./types";
 
@@ -57,11 +63,12 @@ const { t } = useI18n();
 
 const safeTotalPages = computed(() => Math.max(1, props.totalPages || 1));
 const targetPageInput = ref(String(props.currentPage));
-let autoJumpTimer: ReturnType<typeof setTimeout> | null = null;
+let dirty = false;
 
 watch(
   () => props.currentPage,
   (page) => {
+    dirty = false;
     targetPageInput.value = String(page);
   }
 );
@@ -72,45 +79,29 @@ const changePage = (page: number) => {
   emit("page-change", page);
 };
 
-const jumpToPage = () => {
-  const parsedPage = Number.parseInt(targetPageInput.value, 10);
-  if (Number.isNaN(parsedPage)) {
+// 仅在回车或失焦时提交，输入两位数时不提前翻页。
+const jumpToPage = (event: Event) => {
+  if (!dirty || (event instanceof KeyboardEvent && event.isComposing)) return;
+  dirty = false;
+  const value = targetPageInput.value.trim();
+  if (!/^\d+$/.test(value)) {
     targetPageInput.value = String(props.currentPage);
     return;
   }
-
-  const page = Math.min(Math.max(parsedPage, 1), safeTotalPages.value);
+  const page = Math.min(Math.max(Number(value), 1), safeTotalPages.value);
   targetPageInput.value = String(page);
   changePage(page);
 };
-
-watch(targetPageInput, (value) => {
-  if (autoJumpTimer) {
-    clearTimeout(autoJumpTimer);
-  }
-
-  const parsedPage = Number.parseInt(value, 10);
-  if (Number.isNaN(parsedPage)) return;
-  if (String(parsedPage) !== value.trim()) return;
-
-  autoJumpTimer = setTimeout(() => {
-    jumpToPage();
-  }, 200);
-});
-
-onBeforeUnmount(() => {
-  if (autoJumpTimer) {
-    clearTimeout(autoJumpTimer);
-  }
-});
 </script>
 
 <style scoped lang="scss">
 .page-pagination {
   display: flex;
+  flex-wrap: wrap;
   gap: 16px;
   align-items: center;
   justify-content: center;
+  max-width: 100%;
   padding: 20px 0;
 
   &.sticky {
@@ -134,6 +125,7 @@ onBeforeUnmount(() => {
   // el-button handles most styles. We just ensure alignment if needed.
   display: inline-flex;
   align-items: center;
+  margin-left: 0;
   border-radius: var(
     --standard-page-max-radius,
     calc(var(--radius-lg, 24px) / 3)
@@ -142,8 +134,12 @@ onBeforeUnmount(() => {
 
 .page-info {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
   font-size: 14px;
   color: var(--el-text-color-secondary, #909399);
   user-select: none;

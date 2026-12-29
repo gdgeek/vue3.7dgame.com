@@ -51,6 +51,10 @@ export default {
     success: "登录成功",
     error: "表单检验未通过",
     invalidCredentials: "用户名或密码错误",
+    profileUnavailable: "暂时无法加载账号资料",
+    retryProfileHint:
+      "网络恢复后将自动重试。你也可以手动重试，继续打开原来的页面。",
+    profileInvalid: "无法确认账号资料，请重新登录。",
     loginFailed: "登录失败，请稍后重试",
     createAccount: "创建新账号",
     repassword: "确认密码",

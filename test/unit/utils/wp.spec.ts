@@ -2,7 +2,7 @@
  * Unit tests for src/utils/wp.ts
  * Tests the axios instance creation and interceptors.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Shared mock objects defined at module level so they survive vi.clearAllMocks()
 const mockElMessage = { error: vi.fn() };
@@ -17,9 +17,12 @@ const mockAxiosInstance = vi.hoisted(() => ({
   defaults: { baseURL: "" },
 }));
 
+vi.mock("element-plus", () => ({ ElMessage: mockElMessage }));
+
 vi.mock("axios", () => ({
   default: {
     create: vi.fn(() => mockAxiosInstance),
+    isCancel: vi.fn(() => false),
   },
 }));
 
@@ -39,15 +42,6 @@ vi.mock("@/lang", () => ({
 vi.mock("vue-router", () => ({
   useRouter: vi.fn(() => ({ push: mockPush })),
 }));
-
-vi.mock("vue", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("vue")>();
-  return {
-    ...actual,
-    ref: vi.fn((v) => ({ value: v })),
-    watch: vi.fn(),
-  };
-});
 
 describe("wp axios instance", () => {
   beforeEach(() => {
@@ -138,10 +132,6 @@ describe("wp response interceptor - success", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
-    vi.stubGlobal("ElMessage", mockElMessage);
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
   });
 
   it("returns the response unchanged", async () => {
@@ -158,10 +148,6 @@ describe("wp response interceptor - error handling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
-    vi.stubGlobal("ElMessage", mockElMessage);
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
   });
 
   it("shows networkError message when response is absent and message is 'Network Error'", async () => {
@@ -175,14 +161,14 @@ describe("wp response interceptor - error handling", () => {
     );
   });
 
-  it("shows custom error message when response is absent and message is not 'Network Error'", async () => {
+  it("keeps raw transport error details out of notifications", async () => {
     await import("@/utils/wp");
     const errFn =
       mockAxiosInstance.interceptors.response.use.mock.calls[0]?.[1];
     const error = { message: "Custom timeout error", response: undefined };
     await errFn(error).catch(() => {});
     expect(mockElMessage.error).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "Custom timeout error" })
+      expect.objectContaining({ message: "request.networkError" })
     );
   });
 
@@ -194,7 +180,7 @@ describe("wp response interceptor - error handling", () => {
     await expect(errFn(error)).rejects.toBe(error);
   });
 
-  it("shows loginExpired message and navigates to login for 401 responses", async () => {
+  it("does not drive platform login for document server 401 responses", async () => {
     await import("@/utils/wp");
     const errFn =
       mockAxiosInstance.interceptors.response.use.mock.calls[0]?.[1];
@@ -203,13 +189,11 @@ describe("wp response interceptor - error handling", () => {
       response: { status: 401, data: {} },
     };
     await errFn(error).catch(() => {});
-    expect(mockElMessage.error).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "request.loginExpired" })
-    );
-    expect(mockPush).toHaveBeenCalledWith({ path: "/site/login" });
+    expect(mockElMessage.error).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("rejects with empty string for 401 responses", async () => {
+  it("preserves the 401 response for document clients", async () => {
     await import("@/utils/wp");
     const errFn =
       mockAxiosInstance.interceptors.response.use.mock.calls[0]?.[1];
@@ -217,7 +201,7 @@ describe("wp response interceptor - error handling", () => {
       message: "Unauthorized",
       response: { status: 401, data: {} },
     };
-    await expect(errFn(error)).rejects.toBe("");
+    await expect(errFn(error)).rejects.toBe(error.response);
   });
 
   it("shows serverError message for 5xx responses", async () => {

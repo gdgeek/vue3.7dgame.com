@@ -129,6 +129,7 @@ describe("ConfigService", () => {
         const registeredPlugin = makePlugin({
           id: "phototype",
           url: "https://registered.example.com/",
+          allowedOrigin: "https://registered.example.com",
           accessScope: "root-only",
         });
         mockApiConfig(makeConfig({ plugins: [registeredPlugin] }));
@@ -138,6 +139,7 @@ describe("ConfigService", () => {
               {
                 ...registeredPlugin,
                 url: "http://localhost:3017/",
+                allowedOrigin: "http://localhost:3017",
                 developmentOnly: true,
               },
             ],
@@ -308,6 +310,160 @@ describe("ConfigService", () => {
       expect(result.menuGroups).toHaveLength(2);
       expect(result.menuGroups[1].id).toBe("custom");
     });
+  });
+
+  it("starts both sources together and shares one pending snapshot", async () => {
+    let resolve!: (value: unknown) => void;
+    mockGetSystemAdminPluginList.mockReturnValue(
+      new Promise((done) => {
+        resolve = done;
+      })
+    );
+    mockLocalFetch(makeConfig());
+    const one = service.loadConfig();
+    const two = service.loadConfig();
+    expect(global.fetch).toHaveBeenCalledOnce();
+    expect(mockGetSystemAdminPluginList).toHaveBeenCalledOnce();
+    resolve({ data: makeConfig({ plugins: [] }) });
+    expect(await one).toBe(await two);
+  });
+
+  it("recovers a missing API source without discarding or re-fetching the local source", async () => {
+    mockLocalFetch(makeConfig());
+    mockApiConfig(null);
+    await service.loadConfig();
+    expect(service.incomplete).toBe(true);
+    mockApiConfig(makeConfig({ plugins: [makePlugin({ id: "recovered" })] }));
+    expect((await service.loadConfig()).plugins.map((p) => p.id)).toEqual([
+      "recovered",
+      "test-plugin",
+    ]);
+    expect(service.incomplete).toBe(false);
+    expect(global.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("isolates malformed entries, including siblings of a retired plugin", async () => {
+    mockLocalFetch(makeConfig({ plugins: [] }));
+    mockGetSystemAdminPluginList.mockResolvedValue({
+      data: {
+        ...makeConfig(),
+        plugins: [
+          null,
+          { name: 3 },
+          makePlugin({ id: "good" }),
+          makePlugin({ id: "webgl-preview" }),
+        ],
+        menuGroups: [null, ...makeConfig().menuGroups],
+      },
+    });
+    const result = await service.loadConfig();
+    expect(result.plugins.map((p) => p.id)).toEqual(["good"]);
+    expect(result.menuGroups.map((g) => g.id)).toEqual(["tools"]);
+    expect(service.incomplete).toBe(true);
+    mockApiConfig(
+      makeConfig({
+        plugins: [
+          makePlugin({ id: "good" }),
+          makePlugin({ id: "fixed" }),
+          makePlugin({ id: "webgl-preview" }),
+        ],
+      })
+    );
+    expect((await service.loadConfig()).plugins.map((p) => p.id)).toEqual([
+      "good",
+      "fixed",
+    ]);
+    expect(service.incomplete).toBe(false);
+    expect(global.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a conflicting declared origin without dropping healthy siblings or lifting a local override", async () => {
+    mockApiConfig(makeConfig());
+    mockLocalFetch(
+      makeConfig({
+        plugins: [
+          makePlugin({ url: "https://different.example.com/" }),
+          makePlugin({ id: "working", allowedOrigin: undefined }),
+        ],
+      })
+    );
+    const catalog = await service.loadConfig();
+    expect(catalog.plugins.map((entry) => entry.enabled)).toEqual([
+      false,
+      true,
+    ]);
+    expect(catalog.plugins[0].allowedOrigin).toBe("https://test.example.com");
+    expect(service.incomplete).toBe(true);
+  });
+
+  it("treats an explicit invalid scope as a broken override and only defaults omitted scopes", async () => {
+    mockApiConfig(makeConfig());
+    mockLocalFetch(
+      makeConfig({
+        plugins: [
+          { ...makePlugin(), accessScope: null } as unknown as PluginManifest,
+          makePlugin({ id: "legacy", accessScope: undefined }),
+        ],
+      })
+    );
+    const catalog = await service.loadConfig();
+    expect(catalog.plugins.map(({ enabled }) => enabled)).toEqual([
+      false,
+      true,
+    ]);
+    expect(catalog.plugins[1].accessScope).toBe("auth-only");
+    expect(service.incomplete).toBe(true);
+  });
+
+  it("retains a disabled override across a retry failure and rechecks only the broken source", async () => {
+    mockApiConfig(makeConfig());
+    mockLocalFetch(
+      makeConfig({
+        plugins: [
+          makePlugin({ url: "invalid", accessScope: "root-only" }),
+          makePlugin({ id: "working" }),
+        ],
+      })
+    );
+    const first = await service.loadConfig();
+    expect(first.plugins.filter((p) => p.enabled).map((p) => p.id)).toEqual([
+      "working",
+    ]);
+    expect(service.incomplete).toBe(true);
+    mockLocalFetch(null, false);
+    expect((await service.loadConfig()).plugins).toEqual(first.plugins);
+    expect(service.incomplete).toBe(true);
+    mockLocalFetch(
+      makeConfig({
+        plugins: [
+          makePlugin({ accessScope: "root-only" }),
+          makePlugin({ id: "working" }),
+        ],
+      })
+    );
+    const repaired = await service.loadConfig();
+    expect(repaired.plugins[0]).toMatchObject({
+      enabled: true,
+      accessScope: "root-only",
+    });
+    expect(service.incomplete).toBe(false);
+    expect(mockGetSystemAdminPluginList).toHaveBeenCalledOnce();
+  });
+
+  it("never revives a previous account's slow response after an explicit refresh", async () => {
+    let done!: (value: unknown) => void;
+    mockLocalFetch(makeConfig({ plugins: [] }));
+    mockGetSystemAdminPluginList.mockReturnValueOnce(
+      new Promise((resolve) => {
+        done = resolve;
+      })
+    );
+    const old = service.loadConfig();
+    mockApiConfig(makeConfig({ plugins: [makePlugin({ id: "new" })] }));
+    await service.refreshConfig();
+    done({ data: makeConfig({ plugins: [makePlugin({ id: "old" })] }) });
+    await old;
+    expect(service.getConfig()?.plugins.map((p) => p.id)).toEqual(["new"]);
   });
 
   describe("getConfig (cache)", () => {

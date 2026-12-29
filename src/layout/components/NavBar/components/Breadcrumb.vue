@@ -14,6 +14,8 @@
         v-else
         :is="item.clickable ? 'button' : 'span'"
         :type="item.clickable ? 'button' : undefined"
+        :aria-current="item.isCurrent ? 'page' : undefined"
+        :title="item.label"
         class="crumb-link"
         :class="{
           'is-clickable': item.clickable,
@@ -23,7 +25,16 @@
         }"
         @click="handleNavigate(item)"
       >
-        <span class="crumb-label">{{ item.label }}</span>
+        <span class="crumb-label">
+          <SceneTitle
+            v-if="
+              item.isPrimary &&
+              (route.path === '/verse/scene' || route.path === '/verse/script')
+            "
+            :name="item.label"
+          ></SceneTitle>
+          <template v-else>{{ item.label }}</template>
+        </span>
         <span
           v-if="item.isCurrent && showUnsavedDot"
           class="crumb-unsaved-dot crumb-unsaved-dot--current"
@@ -39,6 +50,7 @@
           breadcrumbItems[index + 1]?.kind !== 'mode'
         "
         class="crumb-separator"
+        aria-hidden="true"
       >
         /
       </span>
@@ -53,11 +65,16 @@ import type { RouteLocationRaw } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useEditorVersionToolbar } from "@/composables/useEditorVersionToolbar";
 import { translateRouteTitle } from "@/utils/i18n";
+import { usePluginSystemStore } from "@/store/modules/plugin-system";
+import { PHOTOTYPE_PATH } from "@/plugin-system/utils/phototype";
+import { resolveI18nName } from "@/plugin-system/utils/i18n";
 import EditorModeTag from "@/components/EditorModeTag.vue";
+import SceneTitle from "@/components/SceneTitle.vue";
 
 const route = useRoute();
 const router = useRouter();
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const plugins = usePluginSystemStore();
 const { editorVersionToolbarState } = useEditorVersionToolbar();
 
 const showUnsavedDot = computed(
@@ -195,6 +212,11 @@ const resolveMapSegments = (
       { key: "sidebar.scene" },
       { key: "sidebar.systemRecommend" },
     ],
+    "/verse/all": [
+      { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
+      { key: "sidebar.scene" },
+      { key: "sidebar.allScenes" },
+    ],
     "/help": [{ key: "breadcrumb.support" }],
     "/help/index": [
       { key: "breadcrumb.support" },
@@ -270,6 +292,41 @@ const breadcrumbItems = computed<BreadcrumbSegment[]>(() => {
       };
     });
   };
+
+  // Keep existing bookmarks usable without advertising a second user menu.
+  if (path === "/manager/user") {
+    return buildSegments([
+      { label: workspace, to: HOME_PATH, clickable: true },
+      { label: String(t("sidebar.userManagement")) },
+    ]);
+  }
+  if (path === PHOTOTYPE_PATH) {
+    return buildSegments([
+      { label: workspace, to: HOME_PATH, clickable: true },
+      { label: String(t("sidebar.adminCenter")) },
+      { label: String(t("sidebar.prefabManagement")) },
+    ]);
+  }
+  if (path === "/plugins" || path.startsWith("/plugins/")) {
+    const plugin = plugins.enabledPlugins.find(
+      ({ pluginId }) => pluginId === route.params?.pluginId
+    );
+    return buildSegments([
+      { label: workspace, to: HOME_PATH, clickable: true },
+      { label: String(t("sidebar.tools")) },
+      ...(plugin
+        ? [
+            {
+              label: resolveI18nName(
+                plugin.name,
+                plugin.nameI18n,
+                locale.value
+              ),
+            },
+          ]
+        : []),
+    ]);
+  }
 
   if (path === "/meta/scene") {
     const name = editorName || String(t("route.meta.sceneEditor"));

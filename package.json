@@ -42,6 +42,7 @@
     "check": "node scripts/check-project.js",
     "replace-console": "node scripts/replace-console.js",
     "check:icons": "node scripts/check-icons.js",
+    "check:plugins:local": "node scripts/check-local-plugins.mjs",
     "lint:check": "eslint --ext .ts,.js,.vue ./src && prettier --check \"**/*.{js,cjs,ts,json,tsx,css,less,scss,vue,html,md}\" && pnpm run lint:stylelint:ci",
     "unity:acquire": "node scripts/unity/acquire.mjs",
     "unity:prepare": "node scripts/unity/runtime.mjs prepare",

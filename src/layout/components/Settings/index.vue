@@ -9,8 +9,8 @@
     <div class="flex-center">
       <el-switch
         v-model="isDark"
-        active-icon="Moon"
-        inactive-icon="Sunny"
+        :active-icon="Moon"
+        :inactive-icon="Sunny"
         @change="changeTheme"
       ></el-switch>
     </div>
@@ -57,6 +57,7 @@
 </template>
 
 <script setup lang="ts">
+import { Moon, Sunny } from "@element-plus/icons-vue";
 import { useSettingsStore, usePermissionStore, useAppStore } from "@/store";
 import { LayoutEnum } from "@/enums/LayoutEnum";
 import { ThemeEnum } from "@/enums/ThemeEnum";

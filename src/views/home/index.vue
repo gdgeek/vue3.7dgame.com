@@ -1,7 +1,12 @@
 <template>
   <TransitionWrapper>
     <div class="home-page">
-      <HomeHeader></HomeHeader>
+      <HomeHeader>
+        <a v-if="studioAvailable" class="studio-entry" href="/studio/">
+          创作工作台
+          <font-awesome-icon :icon="['fas', 'arrow-right']"></font-awesome-icon>
+        </a>
+      </HomeHeader>
       <el-divider class="home-divider"></el-divider>
 
       <div class="section-header">
@@ -16,59 +21,56 @@
         <p class="concept-subtitle">{{ t("homepage.concepts.subtitle") }}</p>
 
         <div class="concept-flow">
-          <div
+          <button
+            type="button"
             class="flow-node clickable"
             @click="handleFlowAction('/resource/polygen/index')"
           >
-            <div class="node-icon-wrapper">
-              <font-awesome-icon
-                :icon="['fas', 'cloud-arrow-up']"
-                class="node-icon"
-              ></font-awesome-icon>
-            </div>
+            <span class="node-icon-wrapper">
+              <ThemeIcon name="cloud-arrow-up" class="node-icon"></ThemeIcon>
+            </span>
             <span class="node-kicker">{{
               t("homepage.concepts.flow.step1")
             }}</span>
             <strong>{{ t("homepage.concepts.flow.resource") }}</strong>
-          </div>
+          </button>
           <div class="flow-arrow">→</div>
-          <div
+          <button
+            type="button"
             class="flow-node clickable"
             @click="handleFlowAction('/meta/list')"
           >
-            <div class="node-icon-wrapper">
-              <font-awesome-icon
-                :icon="['fas', 'pen-to-square']"
-                class="node-icon"
-              ></font-awesome-icon>
-            </div>
+            <span class="node-icon-wrapper">
+              <ThemeIcon name="pen-to-square" class="node-icon"></ThemeIcon>
+            </span>
             <span class="node-kicker">{{
               t("homepage.concepts.flow.step2")
             }}</span>
             <strong>{{ t("homepage.concepts.flow.entity") }}</strong>
-          </div>
+          </button>
           <div class="flow-arrow">→</div>
-          <div
+          <button
+            type="button"
             class="flow-node clickable"
             @click="handleFlowAction('/verse/index')"
           >
-            <div class="node-icon-wrapper">
-              <font-awesome-icon
-                :icon="['fas', 'square-plus']"
-                class="node-icon"
-              ></font-awesome-icon>
-            </div>
+            <span class="node-icon-wrapper">
+              <ThemeIcon name="square-plus" class="node-icon"></ThemeIcon>
+            </span>
             <span class="node-kicker">{{
               t("homepage.concepts.flow.step3")
             }}</span>
             <strong>{{ t("homepage.concepts.flow.scene") }}</strong>
-          </div>
+          </button>
           <div class="flow-arrow">→</div>
           <div class="flow-node flow-node-plain">
+            <span class="node-icon-wrapper publish-icon">
+              <ThemeIcon name="globe" class="node-icon"></ThemeIcon>
+            </span>
             <span class="node-kicker">{{
               t("homepage.concepts.flow.step4")
             }}</span>
-            <strong>{{ t("homepage.concepts.flow.publish") }}</strong>
+            <strong>{{ t("homepage.concepts.flow.publishInEditor") }}</strong>
           </div>
         </div>
 
@@ -125,6 +127,7 @@
 </template>
 
 <script setup lang="ts">
+import ThemeIcon from "@/components/ThemeIcon.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
@@ -145,6 +148,7 @@ import PlatformOverview from "@/components/Home/PlatformOverview.vue";
 import TransitionWrapper from "@/components/TransitionWrapper.vue";
 
 const siteTitle = useSiteTitle();
+const studioAvailable = import.meta.env.VITE_APP_STUDIO_AVAILABLE === "true";
 const env = computed(() => environment);
 const { t } = useI18n();
 const route = useRoute();
@@ -228,6 +232,18 @@ const handleFlowAction = (path: string) => {
   display: none;
 }
 
+.studio-entry {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 8px 14px;
+  margin-top: var(--spacing-md);
+  font-weight: 600;
+  color: var(--primary-color);
+  border: 1px solid var(--primary-color);
+  border-radius: 8px;
+}
+
 .section-header {
   display: flex;
   gap: var(--spacing-xs);
@@ -288,6 +304,8 @@ const handleFlowAction = (path: string) => {
   justify-content: center;
   min-height: 78px;
   padding: 14px 16px;
+  font: inherit;
+  text-align: start;
   background: color-mix(in srgb, var(--primary-color) 6%, var(--bg-card));
   border: var(--border-width) solid
     color-mix(in srgb, var(--primary-color) 26%, var(--border-color));
@@ -301,6 +319,10 @@ const handleFlowAction = (path: string) => {
 
 .flow-node-plain {
   background: color-mix(in srgb, var(--primary-color) 3%, var(--bg-card));
+
+  .publish-icon {
+    display: none;
+  }
 }
 
 .clickable {

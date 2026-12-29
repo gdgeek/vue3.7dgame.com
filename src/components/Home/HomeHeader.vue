@@ -32,6 +32,7 @@
         </div>
       </el-col>
     </el-row>
+    <slot></slot>
   </div>
 
   <QRCodeDialog ref="codeDialog"></QRCodeDialog>

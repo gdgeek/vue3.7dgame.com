@@ -6,6 +6,23 @@ import type { RouteRecordRaw } from "vue-router";
 
 export const publicRoutes: RouteRecordRaw[] = [
   {
+    path: "/internal/studio-data",
+    meta: { hidden: true, private: true },
+    component: () => import("@/views/studio/DataBridge.vue"),
+  },
+  {
+    path: "/studio/",
+    meta: { hidden: true, private: true },
+    beforeEnter: (to, from) => {
+      if (from.matched.length) {
+        window.location.assign(to.fullPath);
+        return false;
+      }
+      return "/home/index";
+    },
+    component: () => import("@/views/studio/DataBridge.vue"),
+  },
+  {
     path: "/web",
     meta: { hidden: true, private: true },
     component: () => import("@/views/web/index.vue"),

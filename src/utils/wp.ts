@@ -1,27 +1,10 @@
-import axios, { InternalAxiosRequestConfig, AxiosResponse } from "axios";
+import axios, { type AxiosError } from "axios";
+import { ElMessage } from "element-plus";
 import { useDomainStoreHook } from "@/store/modules/domain";
-import { useRouter } from "vue-router";
 import i18n from "@/lang";
+import { isCanceledRequest } from "./requestPolicy";
+import { parseHttpUrl } from "./requestUrl";
 
-// 获取当前语言
-const lang = ref(i18n.global.locale.value);
-watch(
-  () => i18n.global.locale.value,
-  (newLang) => {
-    lang.value = newLang;
-  }
-);
-
-// 动态错误消息
-const getMessageArray = () => {
-  return [
-    i18n.global.t("request.loginExpired"),
-    i18n.global.t("request.networkError"),
-    i18n.global.t("request.serverError"),
-  ];
-};
-
-// 创建一个 axios 实例
 const service = axios.create({
   baseURL: import.meta.env.DEV
     ? import.meta.env.VITE_APP_DOC_API || ""
@@ -29,71 +12,48 @@ const service = axios.create({
   timeout: 50000,
 });
 
-// 请求拦截器
 service.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    // 如果域名配置了 blog 地址，动态覆盖 baseURL
+  (config) => {
+    // 公开文档不使用平台登录态，也不继承 Axios 全局默认认证头。
+    config.headers?.delete("Authorization");
+    config.auth = undefined;
+    config.withCredentials = false;
+    config.withXSRFToken = false;
+
     try {
-      const domainStore = useDomainStoreHook();
-      if (domainStore.blog) {
-        // blog 存的是 WordPress 域名，拼接 WP REST API 路径
-        const blogUrl = domainStore.blog.replace(/\/+$/, "");
-        config.baseURL = `${blogUrl}/wp-json/wp/v2/`;
+      const blog = useDomainStoreHook().blog;
+      if (blog) {
+        const url = parseHttpUrl(blog, window.location.origin);
+        if (url && !url.search && !url.hash) {
+          config.baseURL = `${url.href.replace(/\/+$/, "")}/wp-json/wp/v2/`;
+        }
       }
     } catch {
-      // store 未初始化时忽略，使用默认 baseURL
+      // store 未初始化时使用默认文档地址
     }
     return config;
   },
-  (error) => {
-    return Promise.reject(error);
-  }
+  (error) => Promise.reject(error)
 );
 
-// 显示错误消息
-function showErrorMessage(message: string, duration = 5000) {
-  ElMessage.error({ message, duration });
-}
-
-// 处理身份认证失败
-function handleUnauthorized(router: ReturnType<typeof useRouter>) {
-  const messages = getMessageArray();
-  showErrorMessage(messages[0]);
-  router.push({ path: "/site/login" });
-  return Promise.reject("");
-}
-
-// 响应拦截器
 service.interceptors.response.use(
-  (response: AxiosResponse) => {
-    return response;
-  },
-  async (error) => {
-    const router = useRouter();
+  (response) => response,
+  (error: AxiosError<{ message?: unknown }>) => {
+    if (isCanceledRequest(error)) return Promise.reject(error);
     const { response } = error;
-    const messages = getMessageArray();
-
-    if (!response) {
-      if (error.message === "Network Error") {
-        showErrorMessage(messages[1]);
-      } else {
-        showErrorMessage(error.message);
+    // 文档站点独立认证。其 401 不代表平台会话已失效。
+    if (!error.config?.skipErrorMessage && response?.status !== 401) {
+      let message = error.message;
+      if (!response) {
+        message = i18n.global.t("request.networkError");
+      } else if (response.status >= 500) {
+        message = i18n.global.t("request.serverError");
+      } else if (typeof response.data?.message === "string") {
+        message = response.data.message;
       }
-      return Promise.reject(error);
+      if (message) ElMessage.error({ message, duration: 5000 });
     }
-
-    if (response.status === 401) {
-      // 处理 401 身份认证失败
-      return handleUnauthorized(router);
-    } else if (response.status >= 500) {
-      // 处理服务器错误
-      showErrorMessage(messages[2]);
-    } else {
-      const message = response.data.message || error.message;
-      showErrorMessage(message);
-    }
-
-    return Promise.reject(response);
+    return Promise.reject(response ?? error);
   }
 );
 

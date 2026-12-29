@@ -26,17 +26,7 @@
     <!-- 用户头像 -->
     <el-dropdown class="setting-item" trigger="click">
       <div class="flex-center h100% p10px">
-        <img
-          v-if="avatarUrl !== null"
-          :src="avatarUrl + '?imageView2/1/w/80/h/80'"
-          class="rounded-md mr-10px w24px w24px"
-        />
-
-        <img
-          v-else
-          :src="getUserAvatarUrl(null, nickname || 'user')"
-          class="rounded-md mr-10px w24px w24px"
-        />
+        <ProfileAvatar class="rounded-md mr-10px w24px h24px"></ProfileAvatar>
 
         <span :class="['gradient-text', { mobile: isMobile }]">{{
           nickname
@@ -84,7 +74,7 @@
 <script setup lang="ts">
 import { logger } from "@/utils/logger";
 import { useAppStore, useUserStore, useSettingsStore } from "@/store";
-import { getUserAvatarUrl } from "@/utils/avatar";
+import ProfileAvatar from "./ProfileAvatar.vue";
 import { defineAsyncComponent } from "vue";
 import {
   webMcpDevEnabled,
@@ -106,28 +96,11 @@ const WebMcpDevDialog = defineAsyncComponent(
 );
 
 const isMobile = computed(() => appStore.device === DeviceEnum.MOBILE);
-const nickname = ref<string | null>(null);
-const avatarUrl = ref<string | null>(null);
+const nickname = computed(() => {
+  const profile = userStore.userInfo?.userData;
+  return profile?.nickname || profile?.username || "";
+});
 const { isFullscreen, toggle } = useFullscreen();
-watch(
-  () => userStore.userInfo,
-  (newUserInfo) => {
-    if (newUserInfo == null) {
-      return;
-    }
-    if (
-      newUserInfo.id !== null &&
-      newUserInfo.id !== 0 &&
-      newUserInfo.userData !== null
-    ) {
-      nickname.value =
-        newUserInfo.userData.nickname ?? newUserInfo.userData.username;
-
-      avatarUrl.value = newUserInfo.userInfo?.avatar?.url ?? null;
-    }
-  },
-  { deep: true, immediate: true }
-);
 /**
  * 注销
  */

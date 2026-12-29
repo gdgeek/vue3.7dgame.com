@@ -53,7 +53,8 @@ describe("ConfigService", () => {
     await service.loadLocalConfig();
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "/config/plugins.json?time=1712345678901"
+      "/config/plugins.json?time=1712345678901",
+      { signal: expect.any(AbortSignal) }
     );
   });
 

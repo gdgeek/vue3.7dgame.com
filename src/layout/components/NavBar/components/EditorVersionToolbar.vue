@@ -19,8 +19,10 @@ import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
+  faArrowUpFromBracket,
   faCode,
   faCube,
+  faFloppyDisk,
   faLayerGroup,
   faPlay,
   faClockRotateLeft,
@@ -31,6 +33,7 @@ import EditorActionGroup, {
 } from "@/components/EditorActionGroup.vue";
 import { useEditorVersionToolbar } from "@/composables/useEditorVersionToolbar";
 
+const props = defineProps<{ studioEmbedded?: boolean }>();
 const EntityInfoDialog = defineAsyncComponent(
   () => import("@/components/Meta/EntityInfoDialog.vue")
 );
@@ -58,6 +61,8 @@ const {
   runPreview,
   openScript,
   openPublications,
+  canRunStudioWrite,
+  runStudioWrite,
 } = useEditorVersionToolbar();
 const loadingState = computed(
   () =>
@@ -77,6 +82,32 @@ const entityInfoButtonClass = computed(() =>
     : "toolbar-entry-btn toolbar-entry-btn--entity-info"
 );
 const actions = computed<EditorAction[]>(() => [
+  ...(props.studioEmbedded && editorVersionToolbarState.onSave
+    ? [
+        {
+          id: "studio-save",
+          label: t("common.button.save"),
+          icon: faFloppyDisk,
+          class: "toolbar-entry-btn",
+          onClick: () => runStudioWrite("save"),
+          loading: editorVersionToolbarState.pendingStudioWrite === "save",
+          disabled: !canRunStudioWrite(),
+        },
+      ]
+    : []),
+  ...(props.studioEmbedded && editorVersionToolbarState.onPublish
+    ? [
+        {
+          id: "studio-publish",
+          label: t("verse.view.sceneEditor.publishScene"),
+          icon: faArrowUpFromBracket,
+          class: "toolbar-entry-btn",
+          onClick: () => runStudioWrite("publish"),
+          loading: editorVersionToolbarState.pendingStudioWrite === "publish",
+          disabled: !canRunStudioWrite(),
+        },
+      ]
+    : []),
   ...(isSceneEditor.value
     ? [
         {
@@ -148,18 +179,24 @@ const actions = computed<EditorAction[]>(() => [
         },
       ]
     : []),
-  {
-    id: "versions",
-    label: t(
-      isSceneEditor.value ? "verse.toolbar.history" : "common.scriptDraft.entry"
-    ),
-    tooltip: t("common.scriptDraft.entry"),
-    icon: faClockRotateLeft,
-    class: "toolbar-entry-btn",
-    onClick: openDialog,
-    loading: loadingState.value.loading,
-    disabled: loadingState.value.blocked,
-  },
+  ...(editorVersionToolbarState.onOpen
+    ? [
+        {
+          id: "versions",
+          label: t(
+            isSceneEditor.value
+              ? "verse.toolbar.history"
+              : "common.scriptDraft.entry"
+          ),
+          tooltip: t("common.scriptDraft.entry"),
+          icon: faClockRotateLeft,
+          class: "toolbar-entry-btn",
+          onClick: openDialog,
+          loading: loadingState.value.loading,
+          disabled: loadingState.value.blocked,
+        },
+      ]
+    : []),
   ...(editorVersionToolbarState.onOpenScript
     ? [
         {

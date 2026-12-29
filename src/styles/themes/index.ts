@@ -127,75 +127,23 @@ export interface LegacyTheme {
 // 风格预设
 // ============================================
 
-// 现代风格 - 大圆角、柔和阴影、简洁
-const modernStyle: StyleVariables = {
-  radiusSmall: "12px",
-  radiusMedium: "20px",
-  radiusLarge: "24px",
-  radiusFull: "9999px",
-
-  shadowSmall: "0 1px 3px rgba(0, 0, 0, 0.05)",
-  shadowMedium: "0 4px 12px rgba(0, 0, 0, 0.08)",
-  shadowLarge: "0 8px 24px rgba(0, 0, 0, 0.12)",
-  shadowPrimary: "0 8px 20px -4px rgba(0, 186, 255, 0.3)",
-
-  spacingXs: "4px",
-  spacingSm: "8px",
-  spacingMd: "16px",
-  spacingLg: "24px",
-  spacingXl: "32px",
-
-  fontFamily:
-    '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
-  fontSizeXs: "12px",
-  fontSizeSm: "13px",
-  fontSizeMd: "14px",
-  fontSizeLg: "16px",
-  fontSizeXl: "18px",
-  fontWeight: "400",
-  fontWeightMedium: "500",
-  fontWeightBold: "600",
-
-  transitionFast: "0.15s ease",
-  transitionNormal: "0.2s ease",
-  transitionSlow: "0.3s ease",
-
-  borderWidth: "1px",
-
-  sidebarWidth: "280px",
-  sidebarItemRadius: "16px",
-  sidebarBg: "var(--bg-sidebar)",
-  sidebarGradient: "none",
-
-  cardHoverTransform: "translateY(-2px)",
-  cardHoverShadow: "0 12px 24px -4px rgba(0, 0, 0, 0.12)",
-
-  decorationPattern: "none",
-  decorationOpacity: "0",
-  glowEffect: "none",
-  borderStyle: "solid",
-};
-
-// 深空专业暗黑风格 - 沉浸式深邃感
-const deepSpaceStyle: StyleVariables = {
+// 标准独立保留原来的尺寸和交互，其余主题仅复用共同的排版基础。
+const standardStyle: StyleVariables = {
   radiusSmall: "8px",
   radiusMedium: "12px",
   radiusLarge: "16px",
   radiusFull: "9999px",
-
-  shadowSmall: "0 2px 8px rgba(0, 0, 0, 0.3)",
-  shadowMedium: "0 4px 16px rgba(0, 0, 0, 0.4)",
-  shadowLarge: "0 8px 32px rgba(0, 0, 0, 0.5)",
-  shadowPrimary: "0 0 20px rgba(45, 104, 255, 0.3)",
-
+  shadowSmall: "0 1px 2px rgb(0 0 0 / 4%)",
+  shadowMedium: "0 2px 8px rgb(0 0 0 / 6%)",
+  shadowLarge: "0 4px 24px rgb(0 0 0 / 10%), 0 1px 4px rgb(0 0 0 / 4%)",
+  shadowPrimary: "none",
   spacingXs: "4px",
   spacingSm: "8px",
   spacingMd: "16px",
   spacingLg: "24px",
   spacingXl: "32px",
-
   fontFamily:
-    '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
   fontSizeXs: "12px",
   fontSizeSm: "13px",
   fontSizeMd: "14px",
@@ -204,275 +152,303 @@ const deepSpaceStyle: StyleVariables = {
   fontWeight: "400",
   fontWeightMedium: "500",
   fontWeightBold: "600",
-
-  transitionFast: "0.15s ease",
-  transitionNormal: "0.2s ease",
+  transitionFast: "0.1s ease",
+  transitionNormal: "0.15s ease",
   transitionSlow: "0.3s ease",
-
   borderWidth: "1px",
-
-  sidebarWidth: "260px",
-  sidebarItemRadius: "10px",
-  sidebarBg: "var(--bg-sidebar)",
-  sidebarGradient:
-    "linear-gradient(180deg, rgba(45, 104, 255, 0.03) 0%, transparent 100%)",
-
-  cardHoverTransform: "translateY(-2px)",
-  cardHoverShadow:
-    "0 12px 32px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(45, 104, 255, 0.1)",
-
-  decorationPattern: "none",
-  decorationOpacity: "0",
-  glowEffect: "0 0 20px rgba(45, 104, 255, 0.2)",
-  borderStyle: "solid",
-};
-
-// 赛博科技风格
-const techStyle: StyleVariables = {
-  radiusSmall: "6px",
-  radiusMedium: "10px",
-  radiusLarge: "14px",
-  radiusFull: "6px",
-
-  shadowSmall:
-    "0 0 8px rgba(0, 242, 255, 0.15), inset 0 0 0 1px rgba(0, 242, 255, 0.1)",
-  shadowMedium:
-    "0 0 20px rgba(0, 242, 255, 0.2), inset 0 0 0 1px rgba(0, 242, 255, 0.15)",
-  shadowLarge:
-    "0 0 40px rgba(0, 242, 255, 0.25), inset 0 0 0 1px rgba(0, 242, 255, 0.2)",
-  shadowPrimary: "0 0 30px rgba(0, 242, 255, 0.5)",
-
-  spacingXs: "4px",
-  spacingSm: "8px",
-  spacingMd: "16px",
-  spacingLg: "24px",
-  spacingXl: "32px",
-
-  fontFamily:
-    '"Inter", "Roboto", -apple-system, BlinkMacSystemFont, sans-serif',
-  fontSizeXs: "11px",
-  fontSizeSm: "12px",
-  fontSizeMd: "13px",
-  fontSizeLg: "15px",
-  fontSizeXl: "17px",
-  fontWeight: "400",
-  fontWeightMedium: "500",
-  fontWeightBold: "600",
-
-  transitionFast: "0.15s ease-out",
-  transitionNormal: "0.2s ease-out",
-  transitionSlow: "0.3s ease-out",
-
-  borderWidth: "1px",
-
-  sidebarWidth: "260px",
-  sidebarItemRadius: "8px",
-  sidebarBg: "var(--bg-sidebar)",
-  sidebarGradient:
-    "linear-gradient(180deg, rgba(0, 242, 255, 0.03) 0%, transparent 100%)",
-
-  cardHoverTransform: "translateY(-2px)",
-  cardHoverShadow:
-    "0 0 35px rgba(0, 242, 255, 0.35), inset 0 0 0 1px rgba(0, 242, 255, 0.3)",
-
-  decorationPattern: `url("data:image/svg+xml,%3Csvg width='40' height='40' viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg stroke='%2300F2FF' stroke-width='0.3' stroke-opacity='0.06'%3E%3Cpath d='M0 0h40v40H0z'/%3E%3Cpath d='M20 0v40M0 20h40'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
-  decorationOpacity: "1",
-  glowEffect: "0 0 15px var(--ar-primary)",
-  borderStyle: "solid",
-};
-
-// 教育友好风格
-const eduStyle: StyleVariables = {
-  radiusSmall: "16px",
-  radiusMedium: "28px",
-  radiusLarge: "36px",
-  radiusFull: "9999px",
-
-  shadowSmall: "0 2px 8px rgba(255, 107, 53, 0.08)",
-  shadowMedium: "0 8px 24px rgba(255, 107, 53, 0.12)",
-  shadowLarge: "0 16px 48px rgba(255, 107, 53, 0.16)",
-  shadowPrimary: "0 12px 32px -4px rgba(255, 107, 53, 0.35)",
-
-  spacingXs: "6px",
-  spacingSm: "12px",
-  spacingMd: "20px",
-  spacingLg: "32px",
-  spacingXl: "48px",
-
-  fontFamily:
-    '"Nunito", "Comic Neue", "Noto Sans SC", -apple-system, sans-serif',
-  fontSizeXs: "13px",
-  fontSizeSm: "14px",
-  fontSizeMd: "15px",
-  fontSizeLg: "17px",
-  fontSizeXl: "20px",
-  fontWeight: "400",
-  fontWeightMedium: "600",
-  fontWeightBold: "700",
-
-  transitionFast: "0.2s cubic-bezier(0.34, 1.56, 0.64, 1)",
-  transitionNormal: "0.3s cubic-bezier(0.34, 1.56, 0.64, 1)",
-  transitionSlow: "0.4s cubic-bezier(0.34, 1.56, 0.64, 1)",
-
-  borderWidth: "2px",
-
-  sidebarWidth: "300px",
-  sidebarItemRadius: "20px",
-  sidebarBg: "var(--bg-sidebar)",
-  sidebarGradient:
-    "linear-gradient(180deg, rgba(255, 107, 53, 0.05) 0%, rgba(255, 183, 77, 0.05) 100%)",
-
-  cardHoverTransform: "translateY(-4px) scale(1.01)",
-  cardHoverShadow: "0 20px 40px -8px rgba(255, 107, 53, 0.25)",
-
-  decorationPattern: `url("data:image/svg+xml,%3Csvg width='100' height='20' viewBox='0 0 100 20' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 10 Q25 0 50 10 T100 10' stroke='%23FF6B35' stroke-width='0.5' fill='none' stroke-opacity='0.1'/%3E%3C/svg%3E")`,
-  decorationOpacity: "1",
-  glowEffect: "none",
-  borderStyle: "solid",
-};
-
-// 新粗犷主义风格
-const brutalismStyle: StyleVariables = {
-  radiusSmall: "4px",
-  radiusMedium: "8px",
-  radiusLarge: "12px",
-  radiusFull: "8px",
-
-  shadowSmall: "3px 3px 0px #000000",
-  shadowMedium: "5px 5px 0px #000000",
-  shadowLarge: "8px 8px 0px #000000",
-  shadowPrimary: "6px 6px 0px #000000",
-
-  spacingXs: "6px",
-  spacingSm: "12px",
-  spacingMd: "18px",
-  spacingLg: "28px",
-  spacingXl: "40px",
-
-  fontFamily:
-    '"Lexend", "Space Grotesk", "Noto Sans SC", -apple-system, sans-serif',
-  fontSizeXs: "13px",
-  fontSizeSm: "14px",
-  fontSizeMd: "15px",
-  fontSizeLg: "18px",
-  fontSizeXl: "22px",
-  fontWeight: "500",
-  fontWeightMedium: "700",
-  fontWeightBold: "900",
-
-  transitionFast: "0.1s ease-out",
-  transitionNormal: "0.15s ease-out",
-  transitionSlow: "0.2s ease-out",
-
-  borderWidth: "3px",
-
-  sidebarWidth: "280px",
+  sidebarWidth: "240px",
   sidebarItemRadius: "8px",
   sidebarBg: "var(--bg-sidebar)",
   sidebarGradient: "none",
-
-  cardHoverTransform: "translate(-2px, -2px)",
-  cardHoverShadow: "10px 10px 0px #000000",
-
-  decorationPattern: `url("data:image/svg+xml,%3Csvg width='20' height='20' viewBox='0 0 20 20' xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle cx='2' cy='2' r='1.5' fill='%23000000' fill-opacity='0.06'/%3E%3C/svg%3E")`,
-  decorationOpacity: "1",
+  cardHoverTransform: "none",
+  cardHoverShadow: "0 2px 6px rgb(0 0 0 / 6%)",
+  decorationPattern: "none",
+  decorationOpacity: "0",
   glowEffect: "none",
   borderStyle: "solid",
 };
 
-// 极简风格
-const minimalStyle: StyleVariables = {
-  radiusSmall: "0",
-  radiusMedium: "0",
-  radiusLarge: "0",
-  radiusFull: "0",
+const modernStyle: StyleVariables = {
+  ...standardStyle,
+  radiusSmall: "10px",
+  radiusMedium: "15px",
+  radiusLarge: "22px",
+  sidebarWidth: "232px",
+  sidebarItemRadius: "10px",
+  shadowSmall: "0 2px 5px rgb(26 61 120 / 4%)",
+  shadowMedium: "0 6px 24px -8px rgb(26 61 120 / 14%)",
+  shadowLarge:
+    "0 24px 76px -16px rgb(20 46 94 / 22%), 0 3px 10px rgb(25 50 95 / 6%)",
+  shadowPrimary: "0 5px 16px -5px rgb(35 87 217 / 36%)",
+  cardHoverTransform: "translateY(-2px)",
+  cardHoverShadow: "0 12px 28px -10px rgb(30 67 132 / 19%)",
+  transitionFast: "140ms ease-out",
+  transitionNormal: "220ms cubic-bezier(.2,.7,.2,1)",
+};
 
+const deepSpaceStyle: StyleVariables = {
+  ...modernStyle,
+  radiusSmall: "9px",
+  radiusMedium: "14px",
+  radiusLarge: "20px",
+  sidebarWidth: "236px",
+  shadowSmall: "0 2px 4px rgb(0 0 0 / 18%)",
+  shadowMedium: "0 10px 30px rgb(0 0 0 / 20%)",
+  shadowLarge: "0 22px 72px rgb(0 0 0 / 45%)",
+  shadowPrimary: "0 4px 20px -5px rgb(186 158 255 / 26%)",
+  cardHoverShadow: "0 12px 30px rgb(0 0 0 / 28%)",
+  sidebarGradient:
+    "linear-gradient(160deg, rgb(177 156 255 / 7%), transparent 45%)",
+};
+
+const techStyle: StyleVariables = {
+  ...deepSpaceStyle,
+  radiusSmall: "4px",
+  radiusMedium: "6px",
+  radiusLarge: "10px",
+  radiusFull: "5px",
+  sidebarItemRadius: "5px",
+  sidebarWidth: "224px",
+  sidebarGradient: "none",
+  shadowPrimary: "0 0 18px rgb(71 243 217 / 10%)",
+  cardHoverTransform: "none",
+  cardHoverShadow: "0 0 0 1px var(--primary-color)",
+};
+
+const eduStyle: StyleVariables = {
+  ...modernStyle,
+  radiusSmall: "13px",
+  radiusMedium: "20px",
+  radiusLarge: "28px",
+  sidebarItemRadius: "22px",
+  sidebarWidth: "244px",
+  shadowSmall: "0 2px 4px rgb(88 45 18 / 4%)",
+  shadowMedium: "0 7px 22px rgb(88 45 18 / 8%)",
+  shadowLarge: "0 24px 68px -12px rgb(88 45 18 / 23%)",
+  shadowPrimary: "0 5px 14px -4px rgb(186 65 12 / 30%)",
+  cardHoverShadow: "0 14px 26px -8px rgb(88 45 18 / 15%)",
+};
+
+const brutalismStyle: StyleVariables = {
+  ...standardStyle,
+  radiusSmall: "3px",
+  radiusMedium: "5px",
+  radiusLarge: "7px",
+  radiusFull: "4px",
+  sidebarItemRadius: "4px",
+  sidebarWidth: "228px",
+  borderWidth: "2px",
+  shadowSmall: "2px 2px 0 #171715",
+  shadowMedium: "3px 3px 0 #171715",
+  shadowLarge: "6px 6px 0 #171715",
+  shadowPrimary: "3px 3px 0 #171715",
+  cardHoverTransform: "translate(-1px, -1px)",
+  cardHoverShadow: "3px 3px 0 #171715",
+  fontWeightBold: "750",
+};
+
+const minimalStyle: StyleVariables = {
+  ...standardStyle,
+  radiusSmall: "2px",
+  radiusMedium: "3px",
+  radiusLarge: "4px",
+  radiusFull: "2px",
+  sidebarItemRadius: "2px",
+  sidebarWidth: "220px",
   shadowSmall: "none",
   shadowMedium: "none",
-  shadowLarge: "none",
-  shadowPrimary: "none",
-
-  spacingXs: "4px",
-  spacingSm: "8px",
-  spacingMd: "16px",
-  spacingLg: "24px",
-  spacingXl: "32px",
-
-  fontFamily:
-    '"Inter", "Helvetica Neue", -apple-system, BlinkMacSystemFont, sans-serif',
-  fontSizeXs: "12px",
-  fontSizeSm: "13px",
-  fontSizeMd: "14px",
-  fontSizeLg: "16px",
-  fontSizeXl: "18px",
-  fontWeight: "400",
-  fontWeightMedium: "500",
-  fontWeightBold: "600",
-
-  transitionFast: "0.1s linear",
-  transitionNormal: "0.15s linear",
-  transitionSlow: "0.2s linear",
-
-  borderWidth: "1px",
-
-  sidebarWidth: "240px",
-  sidebarItemRadius: "0",
-  sidebarBg: "var(--bg-sidebar)",
-  sidebarGradient: "none",
-
-  cardHoverTransform: "none",
+  shadowLarge: "0 12px 40px rgb(35 30 21 / 10%)",
   cardHoverShadow: "none",
-
-  decorationPattern: "none",
-  decorationOpacity: "0",
-  glowEffect: "none",
-  borderStyle: "solid",
 };
 
-// ============================================
-// 颜色预设
-// ============================================
+// 语义色成对使用，文字在实色底和浅色提示底上都要清晰。
+const lightStatus = {
+  success: "#13704C",
+  successLight: "#E2F5EB",
+  warning: "#89500B",
+  warningLight: "#FFF1D7",
+  danger: "#B32439",
+  dangerLight: "#FFEAEF",
+  info: "#2557A8",
+  infoLight: "#E9F1FF",
+};
+const darkStatus = {
+  success: "#67E4B1",
+  successLight: "#14332C",
+  warning: "#F6C87F",
+  warningLight: "#392E1F",
+  danger: "#FF90A2",
+  dangerLight: "#41242F",
+  info: "#90C7FF",
+  infoLight: "#1D304B",
+};
 
-// 现代蓝日间配色（默认）
 const modernBlueColors: ColorVariables = {
-  primary: "#00BAFF",
-  primaryHover: "#0099DD",
-  primaryLight: "rgba(0, 186, 255, 0.1)",
-  primaryDark: "#0077AA",
-  primaryGradient: "linear-gradient(135deg, #00BAFF 0%, #0099DD 100%)",
-
-  secondary: "#6366f1",
-  secondaryLight: "rgba(99, 102, 241, 0.1)",
-
-  accent: "#f59e0b",
-  accentLight: "rgba(245, 158, 11, 0.1)",
-
-  textPrimary: "#1e293b",
-  textSecondary: "#64748b",
-  textMuted: "#94a3b8",
-  textInverse: "#ffffff",
-
-  bgPage: "#f0f4f8",
-  bgPageGradient: "linear-gradient(180deg, #f0f4f8 0%, #e2e8f0 100%)",
-  bgCard: "#ffffff",
+  ...lightStatus,
+  primary: "#2256D4",
+  primaryHover: "#1947BD",
+  primaryDark: "#143B9E",
+  primaryLight: "rgba(34, 86, 212, 0.09)",
+  primaryGradient: "linear-gradient(125deg, #2C60DE, #1948C5)",
+  secondary: "#4C54AA",
+  secondaryLight: "#EDEEFD",
+  accent: "#1554DA",
+  accentLight: "#E5EEFF",
+  textPrimary: "#10223E",
+  textSecondary: "#415675",
+  textMuted: "#556A86",
+  textInverse: "#FFFFFF",
+  bgPage: "#F4F7FC",
+  bgPageGradient: "none",
+  bgCard: "#FFFFFF",
   bgCardGradient: "none",
-  bgHover: "#f8fafc",
-  bgActive: "#e2e8f0",
-  bgSidebar: "#ffffff",
+  bgHover: "#EFF4FB",
+  bgActive: "#E3EDFF",
+  bgSidebar: "#FFFFFF",
   bgSidebarGradient: "none",
+  borderColor: "#DCE4F0",
+  borderColorHover: "#96AED1",
+  borderColorActive: "#2256D4",
+};
 
-  borderColor: "#e2e8f0",
-  borderColorHover: "#94a3b8",
-  borderColorActive: "#00BAFF",
+const deepSpaceColors: ColorVariables = {
+  ...darkStatus,
+  primary: "#C5B5FF",
+  primaryHover: "#D6CAFF",
+  primaryDark: "#AD99FC",
+  primaryLight: "rgba(197, 181, 255, 0.13)",
+  primaryGradient: "linear-gradient(120deg, #D9C6FF, #B5B0FF)",
+  secondary: "#99BFFF",
+  secondaryLight: "#202A44",
+  accent: "#E6C3F5",
+  accentLight: "#342640",
+  textPrimary: "#F4F2FF",
+  textSecondary: "#C1BFD4",
+  textMuted: "#A39FBA",
+  textInverse: "#1C153A",
+  bgPage: "#101019",
+  bgPageGradient: "none",
+  bgCard: "#1B1B29",
+  bgCardGradient: "none",
+  bgHover: "#252537",
+  bgActive: "#352E50",
+  bgSidebar: "#14141F",
+  bgSidebarGradient: "none",
+  borderColor: "#353448",
+  borderColorHover: "#70678D",
+  borderColorActive: "#C5B5FF",
+};
 
-  success: "#22c55e",
-  successLight: "rgba(34, 197, 94, 0.1)",
-  warning: "#f59e0b",
-  warningLight: "rgba(245, 158, 11, 0.1)",
-  danger: "#ef4444",
-  dangerLight: "rgba(239, 68, 68, 0.1)",
-  info: "#00BAFF",
-  infoLight: "rgba(0, 186, 255, 0.1)",
+const cyberNeonColors: ColorVariables = {
+  ...darkStatus,
+  primary: "#5CEAD3",
+  primaryHover: "#88FFEA",
+  primaryDark: "#38CEB5",
+  primaryLight: "rgba(92, 234, 211, 0.11)",
+  primaryGradient: "linear-gradient(110deg, #5CEAD3, #7EF3D9)",
+  secondary: "#7CCAF5",
+  secondaryLight: "#162F3A",
+  accent: "#FFA46D",
+  accentLight: "#39271D",
+  textPrimary: "#ECF8F7",
+  textSecondary: "#B5CCCD",
+  textMuted: "#8BA7AA",
+  textInverse: "#052320",
+  bgPage: "#090F11",
+  bgPageGradient: "none",
+  bgCard: "#101A1D",
+  bgCardGradient: "none",
+  bgHover: "#18282C",
+  bgActive: "#163936",
+  bgSidebar: "#0B1416",
+  bgSidebarGradient: "none",
+  borderColor: "#293E42",
+  borderColorHover: "#51787B",
+  borderColorActive: "#5CEAD3",
+};
+
+const eduOrangeColors: ColorVariables = {
+  ...lightStatus,
+  primary: "#B6410D",
+  primaryHover: "#9B3307",
+  primaryDark: "#842B09",
+  primaryLight: "rgba(185, 65, 13, 0.10)",
+  primaryGradient: "linear-gradient(110deg, #BD450E, #AB3610)",
+  secondary: "#356E59",
+  secondaryLight: "#E4F3E8",
+  accent: "#99530F",
+  accentLight: "#FFEBC8",
+  textPrimary: "#3E281C",
+  textSecondary: "#674B39",
+  textMuted: "#79604F",
+  textInverse: "#FFFFFF",
+  bgPage: "#FFF8EE",
+  bgPageGradient: "none",
+  bgCard: "#FFFEFB",
+  bgCardGradient: "none",
+  bgHover: "#FFF1DE",
+  bgActive: "#FFE6C9",
+  bgSidebar: "#FFFBF4",
+  bgSidebarGradient: "none",
+  borderColor: "#EEDFCF",
+  borderColorHover: "#D7AA83",
+  borderColorActive: "#B6410D",
+};
+
+const brutalismColors: ColorVariables = {
+  ...lightStatus,
+  primary: "#242DB9",
+  primaryHover: "#1C229F",
+  primaryDark: "#13197E",
+  primaryLight: "rgba(36, 45, 185, 0.09)",
+  primaryGradient: "linear-gradient(#242DB9, #242DB9)",
+  secondary: "#171715",
+  secondaryLight: "#F2F1EA",
+  accent: "#CC400E",
+  accentLight: "#FFEBE1",
+  textPrimary: "#171715",
+  textSecondary: "#383833",
+  textMuted: "#5F5E55",
+  textInverse: "#FFFFFF",
+  bgPage: "#F8F7F0",
+  bgPageGradient: "none",
+  bgCard: "#FFFFFF",
+  bgCardGradient: "none",
+  bgHover: "#F1F0E9",
+  bgActive: "#FFEF59",
+  bgSidebar: "#FFFEF7",
+  bgSidebarGradient: "none",
+  borderColor: "#1D1D1A",
+  borderColorHover: "#171715",
+  borderColorActive: "#242DB9",
+};
+
+const minimalColors: ColorVariables = {
+  ...lightStatus,
+  primary: "#242521",
+  primaryHover: "#40413C",
+  primaryDark: "#11120F",
+  primaryLight: "rgba(36, 37, 33, 0.07)",
+  primaryGradient: "linear-gradient(#242521, #242521)",
+  secondary: "#585A53",
+  secondaryLight: "#F0F0EB",
+  accent: "#655738",
+  accentLight: "#F1EFE7",
+  textPrimary: "#20211E",
+  textSecondary: "#50524B",
+  textMuted: "#666861",
+  textInverse: "#FFFFFF",
+  bgPage: "#F9F9F6",
+  bgPageGradient: "none",
+  bgCard: "#FFFFFF",
+  bgCardGradient: "none",
+  bgHover: "#F1F1ED",
+  bgActive: "#E8E8E2",
+  bgSidebar: "#F5F5F1",
+  bgSidebarGradient: "none",
+  borderColor: "#DEDED7",
+  borderColorHover: "#979990",
+  borderColorActive: "#242521",
 };
 
 /**
@@ -558,6 +534,7 @@ export function generatePrimaryShadow(primaryColor: string): string {
 
 // 预设主题色（用于色盘快速选择）
 export const presetPrimaryColors = [
+  { name: "钴蓝", color: modernBlueColors.primary },
   { name: "科技蓝", color: "#00BAFF" },
   { name: "活力橙", color: "#FF6B35" },
   { name: "自然绿", color: "#10B981" },
@@ -570,237 +547,55 @@ export const presetPrimaryColors = [
   { name: "石板灰", color: "#64748B" },
 ];
 
-// 深空专业暗黑配色 - Deep Space Professional Dark
-const deepSpaceColors: ColorVariables = {
-  // 核心强调蓝
-  primary: "#2D68FF",
-  primaryHover: "#4080FF",
-  primaryLight: "rgba(45, 104, 255, 0.15)",
-  primaryDark: "#1A4FCC",
-  primaryGradient: "linear-gradient(135deg, #1A3D8F 0%, #2D68FF 100%)",
-
-  // 亮部点缀蓝
-  secondary: "#00A3FF",
-  secondaryLight: "rgba(0, 163, 255, 0.15)",
-
-  // 暗部点缀蓝
-  accent: "#1A2C4D",
-  accentLight: "rgba(26, 44, 77, 0.3)",
-
-  // 文字色阶
-  textPrimary: "#FFFFFF", // 一级标题 - 纯白
-  textSecondary: "#B0B3B8", // 正文内容 - 中灰色
-  textMuted: "#63676D", // 次要/辅助信息 - 深灰色
-  textInverse: "#0B0E14",
-
-  // 背景色 - 沉浸式深邃感
-  bgPage: "#0B0E14", // 主内容区背景 - 极深灰蓝
-  bgPageGradient: "linear-gradient(180deg, #0B0E14 0%, #0D1117 100%)",
-  bgCard: "#151921", // 卡片/容器背景
-  bgCardGradient: "none",
-  bgHover: "#1C2128",
-  bgActive: "#252B35",
-  bgSidebar: "#080A0F", // 侧边栏背景 - 全界面最暗点
-  bgSidebarGradient:
-    "linear-gradient(180deg, rgba(45, 104, 255, 0.02) 0%, transparent 100%)",
-
-  // 边框
-  borderColor: "#21262D",
-  borderColorHover: "#30363D",
-  borderColorActive: "#2D68FF",
-
-  // 语义色
-  success: "#3FB950",
-  successLight: "rgba(63, 185, 80, 0.15)",
-  warning: "#D29922",
-  warningLight: "rgba(210, 153, 34, 0.15)",
-  danger: "#F85149",
-  dangerLight: "rgba(248, 81, 73, 0.15)",
-  info: "#00A3FF",
-  infoLight: "rgba(0, 163, 255, 0.15)",
-};
-
-// 赛博霓虹配色
-const cyberNeonColors: ColorVariables = {
-  primary: "#00F2FF",
-  primaryHover: "#33F5FF",
-  primaryLight: "rgba(0, 242, 255, 0.12)",
-  primaryDark: "#00C4CC",
-  primaryGradient: "linear-gradient(135deg, #00F2FF 0%, #00D4E6 100%)",
-
-  secondary: "#9D00FF",
-  secondaryLight: "rgba(157, 0, 255, 0.12)",
-
-  accent: "#FF6B00",
-  accentLight: "rgba(255, 107, 0, 0.12)",
-
-  textPrimary: "#E8F4F8",
-  textSecondary: "#8BA3AD",
-  textMuted: "#5A7078",
-  textInverse: "#0B0E14",
-
-  bgPage: "#0B0E14",
-  bgPageGradient: "linear-gradient(180deg, #0B0E14 0%, #121820 100%)",
-  bgCard: "rgba(18, 24, 32, 0.85)",
-  bgCardGradient:
-    "linear-gradient(135deg, rgba(0, 242, 255, 0.03) 0%, rgba(157, 0, 255, 0.02) 100%)",
-  bgHover: "rgba(0, 242, 255, 0.08)",
-  bgActive: "rgba(0, 242, 255, 0.15)",
-  bgSidebar: "rgba(11, 14, 20, 0.95)",
-  bgSidebarGradient:
-    "linear-gradient(180deg, rgba(0, 242, 255, 0.04) 0%, transparent 60%)",
-
-  borderColor: "rgba(0, 242, 255, 0.2)",
-  borderColorHover: "rgba(0, 242, 255, 0.4)",
-  borderColorActive: "#00F2FF",
-
-  success: "#00FF9D",
-  successLight: "rgba(0, 255, 157, 0.12)",
-  warning: "#FFB800",
-  warningLight: "rgba(255, 184, 0, 0.12)",
-  danger: "#FF3366",
-  dangerLight: "rgba(255, 51, 102, 0.12)",
-  info: "#00F2FF",
-  infoLight: "rgba(0, 242, 255, 0.12)",
-};
-
-// 教育橙配色
-const eduOrangeColors: ColorVariables = {
-  primary: "#FF6B35",
-  primaryHover: "#E55A2B",
-  primaryLight: "rgba(255, 107, 53, 0.12)",
-  primaryDark: "#CC4A1F",
-  primaryGradient: "linear-gradient(135deg, #FF6B35 0%, #FFB347 100%)",
-
-  secondary: "#4CAF50",
-  secondaryLight: "rgba(76, 175, 80, 0.12)",
-
-  accent: "#9C27B0",
-  accentLight: "rgba(156, 39, 176, 0.12)",
-
-  textPrimary: "#2d2d2d",
-  textSecondary: "#666666",
-  textMuted: "#999999",
-  textInverse: "#ffffff",
-
-  bgPage: "#FFF8F5",
-  bgPageGradient: "linear-gradient(180deg, #FFF8F5 0%, #FFE8DD 100%)",
-  bgCard: "#ffffff",
-  bgCardGradient:
-    "linear-gradient(135deg, rgba(255, 107, 53, 0.02) 0%, rgba(255, 183, 71, 0.02) 100%)",
-  bgHover: "#FFF0EB",
-  bgActive: "#FFE4DB",
-  bgSidebar: "#ffffff",
-  bgSidebarGradient:
-    "linear-gradient(180deg, rgba(255, 107, 53, 0.08) 0%, rgba(255, 183, 71, 0.04) 100%)",
-
-  borderColor: "#FFE4DB",
-  borderColorHover: "#FFB8A3",
-  borderColorActive: "#FF6B35",
-
-  success: "#4CAF50",
-  successLight: "rgba(76, 175, 80, 0.12)",
-  warning: "#FF9800",
-  warningLight: "rgba(255, 152, 0, 0.12)",
-  danger: "#F44336",
-  dangerLight: "rgba(244, 67, 54, 0.12)",
-  info: "#2196F3",
-  infoLight: "rgba(33, 150, 243, 0.12)",
-};
-
-// 新粗犷主义配色
-const brutalismColors: ColorVariables = {
-  primary: "#FFF000",
-  primaryHover: "#E6D900",
-  primaryLight: "rgba(255, 240, 0, 0.25)",
-  primaryDark: "#CCBF00",
+const standardColors: ColorVariables = {
+  primary: "#202020",
+  primaryHover: "#383838",
+  primaryLight: "rgba(0, 0, 0, 0.06)",
+  primaryDark: "#111111",
   primaryGradient: "none",
+  secondary: "#484848",
+  secondaryLight: "#F2F2F2",
+  accent: "#145DC1",
+  accentLight: "#EBF3FF",
 
-  secondary: "#FF007A",
-  secondaryLight: "rgba(255, 0, 122, 0.15)",
+  textPrimary: "#181818",
+  textSecondary: "#484848",
+  textMuted: "#686868",
+  textInverse: "#FFFFFF",
 
-  accent: "#00FFC2",
-  accentLight: "rgba(0, 255, 194, 0.2)",
-
-  textPrimary: "#000000",
-  textSecondary: "#333333",
-  textMuted: "#666666",
-  textInverse: "#000000",
-
-  bgPage: "#FAFAF8",
+  bgPage: "#FFFFFF",
   bgPageGradient: "none",
   bgCard: "#FFFFFF",
   bgCardGradient: "none",
-  bgHover: "#F5F5F0",
-  bgActive: "#EEEEEA",
-  bgSidebar: "#FFFFFF",
+  bgHover: "#F3F3F3",
+  bgActive: "#EAEAEA",
+  bgSidebar: "#F8F8F8",
   bgSidebarGradient: "none",
 
-  borderColor: "#000000",
-  borderColorHover: "#000000",
-  borderColorActive: "#000000",
+  borderColor: "#E5E5E5",
+  borderColorHover: "#B5B5B5",
+  borderColorActive: "#202020",
 
-  success: "#00E676",
-  successLight: "rgba(0, 230, 118, 0.2)",
-  warning: "#FFAB00",
-  warningLight: "rgba(255, 171, 0, 0.2)",
-  danger: "#FF1744",
-  dangerLight: "rgba(255, 23, 68, 0.15)",
-  info: "#00B0FF",
-  infoLight: "rgba(0, 176, 255, 0.15)",
-};
-
-// 极简黑白配色
-const minimalColors: ColorVariables = {
-  primary: "#000000",
-  primaryHover: "#333333",
-  primaryLight: "rgba(0, 0, 0, 0.05)",
-  primaryDark: "#000000",
-  primaryGradient: "none",
-
-  secondary: "#666666",
-  secondaryLight: "rgba(102, 102, 102, 0.08)",
-
-  accent: "#000000",
-  accentLight: "rgba(0, 0, 0, 0.05)",
-
-  textPrimary: "#000000",
-  textSecondary: "#666666",
-  textMuted: "#999999",
-  textInverse: "#ffffff",
-
-  bgPage: "#ffffff",
-  bgPageGradient: "none",
-  bgCard: "#ffffff",
-  bgCardGradient: "none",
-  bgHover: "#f5f5f5",
-  bgActive: "#eeeeee",
-  bgSidebar: "#fafafa",
-  bgSidebarGradient: "none",
-
-  borderColor: "#e0e0e0",
-  borderColorHover: "#bdbdbd",
-  borderColorActive: "#000000",
-
-  success: "#4caf50",
-  successLight: "rgba(76, 175, 80, 0.08)",
-  warning: "#ff9800",
-  warningLight: "rgba(255, 152, 0, 0.08)",
-  danger: "#f44336",
-  dangerLight: "rgba(244, 67, 54, 0.08)",
-  info: "#2196f3",
-  infoLight: "rgba(33, 150, 243, 0.08)",
+  success: "#137348",
+  successLight: "#E4F7ED",
+  warning: "#915008",
+  warningLight: "#FFF3DC",
+  danger: "#BB2B34",
+  dangerLight: "#FFEEEE",
+  info: "#245EA8",
+  infoLight: "#ECF4FF",
 };
 
 // ============================================
 // 主题定义 - 每个主题是独立的风格
 // ============================================
 
+// 域名配置 default_config.style 使用从 1 开始的序号，新主题追加到末尾。
 export const themes: Theme[] = [
   {
     name: "modern-blue",
     displayName: "日间模式",
-    description: "柔和圆润的现代设计风格，支持自定义主题色",
+    description: "瓷白与钴蓝，可自选主题色",
     isDark: false,
     style: modernStyle,
     colors: modernBlueColors,
@@ -808,7 +603,7 @@ export const themes: Theme[] = [
   {
     name: "deep-space",
     displayName: "夜间模式",
-    description: "深空专业暗黑风格，沉浸式极客体验",
+    description: "墨紫夜色与柔和月光",
     isDark: true,
     style: deepSpaceStyle,
     colors: deepSpaceColors,
@@ -816,7 +611,7 @@ export const themes: Theme[] = [
   {
     name: "cyber-tech",
     displayName: "赛博科技",
-    description: "锐利边角、霓虹发光效果，充满未来感",
+    description: "碳黑底色与薄荷青线条",
     isDark: true,
     style: techStyle,
     colors: cyberNeonColors,
@@ -824,7 +619,7 @@ export const themes: Theme[] = [
   {
     name: "edu-friendly",
     displayName: "暖阳橙韵",
-    description: "温暖圆润、活泼有趣，明快橙色调",
+    description: "奶油色背景与暖橙色按钮",
     isDark: false,
     style: eduStyle,
     colors: eduOrangeColors,
@@ -832,7 +627,7 @@ export const themes: Theme[] = [
   {
     name: "neo-brutalism",
     displayName: "新粗犷主义",
-    description: "大胆边框、硬阴影、高饱和度，潮流艺术风格",
+    description: "柠檬黄、群青与硬边投影",
     isDark: false,
     style: brutalismStyle,
     colors: brutalismColors,
@@ -840,10 +635,18 @@ export const themes: Theme[] = [
   {
     name: "minimal-pure",
     displayName: "极简纯净",
-    description: "无装饰、纯粹简洁，专注内容本身",
+    description: "石灰白与墨色衬线标题",
     isDark: false,
     style: minimalStyle,
     colors: minimalColors,
+  },
+  {
+    name: "standard",
+    displayName: "标准",
+    description: "浅灰侧栏与白色工作区，简洁专注",
+    isDark: false,
+    style: standardStyle,
+    colors: standardColors,
   },
 ];
 

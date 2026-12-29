@@ -5,6 +5,7 @@ const mockRoute = reactive({
   query: {
     id: "1",
     title: "test-scene",
+    scope: undefined as string | undefined,
   },
 });
 
@@ -496,6 +497,7 @@ describe("views/meta/scene.vue", () => {
     vi.useFakeTimers();
     mockRoute.query.id = "1";
     mockRoute.query.title = "test-scene";
+    mockRoute.query.scope = undefined;
     mockPush.mockReset();
     mockPostStandardMessage.mockReset();
     mockPostStandardMessage.mockReturnValue("init-request");
@@ -550,6 +552,101 @@ describe("views/meta/scene.vue", () => {
     vi.useRealTimers();
     delete (document as Document & { modelContext?: unknown }).modelContext;
     vi.resetModules();
+  });
+
+  describe("organization scene viewing", () => {
+    it("initializes an owned scene as read only and blocks script and scene writes", async () => {
+      mockRoute.query.scope = "organization";
+      const registry = registerTools();
+      const view = await mountSceneView("verse");
+      sendReady("organization-document");
+      await flushAsync();
+      await finishEditorLoading();
+
+      expect(initCalls()[0][1].config).toMatchObject({
+        saveable: false,
+        data: { id: 1, editable: false },
+      });
+      expect(view.el.querySelector(".verse-script-drawer-stub")).toBeNull();
+      await expect(
+        registry.get("xrugc_open_scene_script_editor")!.execute({})
+      ).resolves.toMatchObject({ isError: true });
+      await expect(
+        view.persistSceneMutation({ verse: makeMetaResponse(1).data.data })
+      ).rejects.toThrow("当前场景仅供查看");
+      expect(mockDrawerOpen).not.toHaveBeenCalled();
+      expect(mockPutVerse).not.toHaveBeenCalled();
+
+      const toolbar = mockRegisterToolbar.mock.calls.at(-1)![1];
+      toolbar.onSave();
+      expect(toolbar.onOpen).toBeNull();
+      expect(toolbar.onOpenScript).toBeNull();
+      expect(toolbar.onOpenPublications).toBeNull();
+      expect(view.el.querySelector(".history-actions")).toBeNull();
+      expect(mockConfirmEditorSave).not.toHaveBeenCalled();
+
+      for (const event of [
+        "edit-meta",
+        "upload-cover",
+        "release-verse",
+        "goto",
+      ]) {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: view.el.querySelector("iframe")?.contentWindow,
+            origin: "https://editor.example.test",
+            data: {
+              type: "EVENT",
+              payload: {
+                event,
+                meta_id: 12,
+                target: "blockly.js",
+                imageData: "invalid",
+              },
+            },
+          })
+        );
+      }
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: view.el.querySelector("iframe")?.contentWindow,
+          origin: "https://editor.example.test",
+          data: {
+            type: "RESPONSE",
+            payload: {
+              action: "save-before-leave",
+              verse: makeMetaResponse(1).data.data,
+            },
+          },
+        })
+      );
+      await flushAsync();
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(mockDrawerOpen).not.toHaveBeenCalled();
+      expect(mockPutVerse).not.toHaveBeenCalled();
+      expect(mockDirty.value).toBe(false);
+    });
+
+    it("reloads the same scene when switching between personal and organization views", async () => {
+      const view = await mountSceneView("verse");
+      sendReady("personal-document");
+      await flushAsync();
+      expect(initCalls()[0][1].config.saveable).toBe(true);
+      const personalFrame = view.el.querySelector("iframe");
+
+      mockRoute.query.scope = "organization";
+      await flushAsync();
+      expect(view.el.querySelector("iframe")).not.toBe(personalFrame);
+      sendReady("organization-document");
+      await flushAsync();
+      expect(initCalls().at(-1)![1].config.saveable).toBe(false);
+
+      mockRoute.query.scope = undefined;
+      await flushAsync();
+      sendReady("personal-document-again");
+      await flushAsync();
+      expect(initCalls().at(-1)![1].config.saveable).toBe(true);
+    });
   });
 
   describe("entity script drawer host", () => {
@@ -899,7 +996,12 @@ describe("views/meta/scene.vue", () => {
     await nextTick();
     await Promise.resolve();
 
-    expect(mockGetMeta).toHaveBeenNthCalledWith(1, 1, { expand: "verseMetas" });
+    expect(mockGetMeta).toHaveBeenNthCalledWith(
+      1,
+      1,
+      { expand: "verseMetas" },
+      expect.any(AbortSignal)
+    );
     expect(mockPostStandardMessage).toHaveBeenLastCalledWith(
       "INIT",
       expect.objectContaining({
@@ -922,7 +1024,12 @@ describe("views/meta/scene.vue", () => {
     await nextTick();
     await Promise.resolve();
 
-    expect(mockGetMeta).toHaveBeenNthCalledWith(2, 2, { expand: "verseMetas" });
+    expect(mockGetMeta).toHaveBeenNthCalledWith(
+      2,
+      2,
+      { expand: "verseMetas" },
+      expect.any(AbortSignal)
+    );
     expect(mockPostStandardMessage).toHaveBeenLastCalledWith(
       "INIT",
       expect.objectContaining({
@@ -1575,6 +1682,67 @@ describe("views/meta/scene.vue", () => {
           : "xrugc_get_scene_editor_context";
       const fetchData = () => (kind === "meta" ? mockGetMeta : mockGetVerse);
 
+      it("shows one recovery control and creates a new frame when READY is missing", async () => {
+        await mountSceneView(kind);
+        const frame = document.querySelector("iframe")!;
+        expect(
+          document.querySelectorAll(".editor-loading-overlay")
+        ).toHaveLength(1);
+        expect(frame.hasAttribute("inert")).toBe(true);
+        await vi.advanceTimersByTimeAsync(15000);
+        await nextTick();
+        const retry = document.querySelectorAll<HTMLButtonElement>(
+          ".editor-loading-overlay button"
+        );
+        expect(retry).toHaveLength(1);
+        retry[0].click();
+        await flushAsync();
+        const next = document.querySelector("iframe")!;
+        expect(next).not.toBe(frame);
+        sendReady("replacement");
+        await flushAsync();
+        expect(initCalls()).toHaveLength(1);
+        expect(next.hasAttribute("inert")).toBe(true);
+        await finishEditorLoading();
+        expect(next.hasAttribute("inert")).toBe(false);
+        expect(document.querySelector(".editor-loading-overlay")).toBeNull();
+      });
+
+      it("aborts timed out data and never unlocks from its late response", async () => {
+        let resolve!: (value: ReturnType<typeof makeMetaResponse>) => void;
+        fetchData().mockImplementationOnce(
+          () =>
+            new Promise((done) => {
+              resolve = done;
+            })
+        );
+        await mountSceneView(kind);
+        sendReady("waiting");
+        await flushAsync();
+        const signal = fetchData().mock.calls[0].at(-1) as AbortSignal;
+        await vi.advanceTimersByTimeAsync(15000);
+        expect(signal.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(45000);
+        expect(signal.aborted).toBe(true);
+        resolve(makeMetaResponse(1));
+        await flushAsync();
+        expect(initCalls()).toHaveLength(0);
+        expect(
+          document.querySelector(".editor-loading-overlay button")
+        ).not.toBeNull();
+      });
+
+      it("rejects a response for another owner without posting it to the editor", async () => {
+        fetchData().mockResolvedValueOnce(makeMetaResponse(99));
+        await mountSceneView(kind);
+        sendReady("document-one");
+        await flushAsync();
+        expect(initCalls()).toHaveLength(0);
+        expect(
+          document.querySelector(".editor-loading-overlay button")
+        ).not.toBeNull();
+      });
+
       it("does not issue live RPC while scene data is waiting for INIT", async () => {
         const registry = registerTools();
         let release!: (value: ReturnType<typeof makeMetaResponse>) => void;
@@ -1668,8 +1836,11 @@ describe("views/meta/scene.vue", () => {
         await mountSceneView(kind);
         sendReady("document-one");
         await flushAsync();
+        const originalSignal = fetchData().mock.calls[0].at(-1) as AbortSignal;
+        expect(originalSignal.aborted).toBe(false);
         sendReady("document-two");
         await flushAsync();
+        expect(originalSignal.aborted).toBe(true);
         release(makeMetaResponse(99));
         await flushAsync();
         expect(initCalls()).toHaveLength(1);

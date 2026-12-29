@@ -1,576 +1,210 @@
 <template>
-  <aside class="ar-sidebar" :class="{ collapsed: collapsed }">
-    <!-- Logo Section -->
-    <div class="sidebar-logo">
+  <aside
+    ref="sidebar"
+    class="ar-sidebar"
+    :class="{ collapsed }"
+    :inert="mobile && collapsed ? true : undefined"
+    @keydown.esc="closeDrawer"
+    @keydown.tab="cycleDrawerFocus"
+  >
+    <div class="sidebar-logo" :title="siteTitle">
       <div class="logo-icon">
-        <img alt="Logo" :src="logoIcon" />
+        <img alt="" :src="logoIcon" />
       </div>
       <span class="logo-text">{{ siteTitle }}</span>
     </div>
 
-    <!-- Navigation Section -->
-    <nav class="sidebar-nav">
+    <nav class="sidebar-nav" :aria-label="siteTitle">
       <el-scrollbar>
-        <!-- 主页 -->
-        <router-link to="/home" custom v-slot="{ isActive, navigate }">
-          <div
+        <template v-for="item in navigation" :key="item.id">
+          <router-link
+            v-if="'to' in item"
+            :to="item.to"
             class="sidebar-item"
-            :class="{ 'sidebar-item-active': isActive }"
-            @click="navigate"
+            active-class="sidebar-item-active"
+            v-bind="{ title: item.label, 'aria-label': item.label }"
           >
-            <font-awesome-icon
-              :icon="['fas', 'home']"
-              class="sidebar-icon"
-            ></font-awesome-icon>
-            <span class="item-text">{{ t("sidebar.home") }}</span>
-          </div>
-        </router-link>
-
-        <!-- 素材库 (可展开) -->
-        <div class="nav-group">
-          <el-popover
-            placement="right"
-            :width="200"
-            trigger="hover"
-            :disabled="!collapsed"
-            popper-class="sidebar-submenu-popover"
-          >
-            <template #reference>
-              <div class="menu-trigger-wrapper">
-                <div
-                  class="sidebar-item"
-                  :class="{ 'sidebar-item-has-children': !collapsed }"
-                  @click="toggleMenu('resource')"
-                >
-                  <font-awesome-icon
-                    :icon="['fas', 'th-large']"
-                    class="sidebar-icon"
-                  ></font-awesome-icon>
-                  <span class="item-text">{{ t("sidebar.resources") }}</span>
-                  <font-awesome-icon
-                    v-if="!collapsed"
-                    :icon="['fas', 'chevron-right']"
-                    class="menu-arrow"
-                    :class="{ 'menu-arrow-open': menuOpen.resource }"
-                  ></font-awesome-icon>
-                </div>
-              </div>
-            </template>
-            <!-- Popover Content -->
-            <div class="popover-menu">
-              <router-link
-                to="/resource/polygen/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="popover-item"
-                  :class="{ active: isActive }"
-                  @click="navigate"
-                >
-                  <span>{{ t("sidebar.model") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                v-if="domainStore.voxelEnabled"
-                to="/resource/voxel/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="popover-item"
-                  :class="{ active: isActive }"
-                  @click="navigate"
-                >
-                  <span>{{ t("sidebar.voxel") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                to="/resource/picture/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="popover-item"
-                  :class="{ active: isActive }"
-                  @click="navigate"
-                >
-                  <span>{{ t("sidebar.picture") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                to="/resource/audio/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="popover-item"
-                  :class="{ active: isActive }"
-                  @click="navigate"
-                >
-                  <span>{{ t("sidebar.audio") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                to="/resource/video/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="popover-item"
-                  :class="{ active: isActive }"
-                  @click="navigate"
-                >
-                  <span>{{ t("sidebar.video") }}</span>
-                </div>
-              </router-link>
-            </div>
-          </el-popover>
-
-          <!-- Inline Submenu - Click to expand/collapse -->
-          <Transition name="submenu-slide">
-            <div v-show="!collapsed && menuOpen.resource" class="submenu">
-              <router-link
-                to="/resource/polygen/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="sidebar-subitem"
-                  :class="{ 'sidebar-subitem-active': isActive }"
-                  @click="navigate"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>{{ t("sidebar.model") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                v-if="domainStore.voxelEnabled"
-                to="/resource/voxel/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="sidebar-subitem"
-                  :class="{ 'sidebar-subitem-active': isActive }"
-                  @click="navigate"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>{{ t("sidebar.voxel") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                to="/resource/picture/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="sidebar-subitem"
-                  :class="{ 'sidebar-subitem-active': isActive }"
-                  @click="navigate"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>{{ t("sidebar.picture") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                to="/resource/audio/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="sidebar-subitem"
-                  :class="{ 'sidebar-subitem-active': isActive }"
-                  @click="navigate"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>{{ t("sidebar.audio") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                to="/resource/video/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="sidebar-subitem"
-                  :class="{ 'sidebar-subitem-active': isActive }"
-                  @click="navigate"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>{{ t("sidebar.video") }}</span>
-                </div>
-              </router-link>
-            </div>
-          </Transition>
-        </div>
-
-        <!-- 实体 -->
-        <router-link to="/meta/list" custom v-slot="{ isActive, navigate }">
+            <ThemeIcon :name="item.icon" class="sidebar-icon"></ThemeIcon>
+            <span class="item-text">{{ item.label }}</span>
+          </router-link>
           <div
-            class="sidebar-item"
-            :class="{ 'sidebar-item-active': isActive }"
-            @click="navigate"
+            v-else
+            class="nav-group"
+            @keydown.esc="closeSection($event, item.id)"
           >
-            <font-awesome-icon
-              :icon="['fas', 'puzzle-piece']"
-              class="sidebar-icon"
-            ></font-awesome-icon>
-            <span class="item-text">{{ t("sidebar.entity") }}</span>
-          </div>
-        </router-link>
-
-        <!-- 场景 (可展开) -->
-        <div class="nav-group">
-          <el-popover
-            placement="right"
-            :width="200"
-            trigger="hover"
-            :disabled="!collapsed"
-            popper-class="sidebar-submenu-popover"
-          >
-            <template #reference>
-              <div class="menu-trigger-wrapper">
-                <div
-                  class="sidebar-item"
-                  :class="{ 'sidebar-item-has-children': !collapsed }"
-                  @click="toggleMenu('scene')"
-                >
-                  <font-awesome-icon
-                    :icon="['fas', 'layer-group']"
-                    class="sidebar-icon"
-                  ></font-awesome-icon>
-                  <span class="item-text">{{ t("sidebar.scene") }}</span>
-                  <font-awesome-icon
-                    v-if="!collapsed"
-                    :icon="['fas', 'chevron-right']"
-                    class="menu-arrow"
-                    :class="{ 'menu-arrow-open': menuOpen.scene }"
-                  ></font-awesome-icon>
-                </div>
-              </div>
-            </template>
-            <!-- Popover Content -->
-            <div class="popover-menu">
-              <router-link
-                to="/verse/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="popover-item"
-                  :class="{ active: isActive }"
-                  @click="navigate"
-                >
-                  <span>{{ t("sidebar.selfCreated") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                to="/verse/public"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="popover-item"
-                  :class="{ active: isActive }"
-                  @click="navigate"
-                >
-                  <span>{{ t("sidebar.systemRecommend") }}</span>
-                </div>
-              </router-link>
-            </div>
-          </el-popover>
-
-          <!-- Inline Submenu - Click to expand/collapse -->
-          <Transition name="submenu-slide">
-            <div v-show="!collapsed && menuOpen.scene" class="submenu">
-              <router-link
-                to="/verse/index"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="sidebar-subitem"
-                  :class="{ 'sidebar-subitem-active': isActive }"
-                  @click="navigate"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>{{ t("sidebar.selfCreated") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                to="/verse/public"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="sidebar-subitem"
-                  :class="{ 'sidebar-subitem-active': isActive }"
-                  @click="navigate"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>{{ t("sidebar.systemRecommend") }}</span>
-                </div>
-              </router-link>
-            </div>
-          </Transition>
-        </div>
-
-        <!-- 管理中心 (Conditional) -->
-        <div
-          v-if="ability.can('open', new AbilityRouter('/manager'))"
-          class="nav-group"
-        >
-          <el-popover
-            placement="right"
-            :width="200"
-            trigger="hover"
-            :disabled="!collapsed"
-            popper-class="sidebar-submenu-popover"
-          >
-            <template #reference>
-              <div class="menu-trigger-wrapper">
-                <div
-                  class="sidebar-item"
-                  :class="{ 'sidebar-item-has-children': !collapsed }"
-                  @click="toggleMenu('admin')"
-                >
-                  <font-awesome-icon
-                    :icon="['fas', 'sliders']"
-                    class="sidebar-icon"
-                  ></font-awesome-icon>
-                  <span class="item-text">{{ t("sidebar.adminCenter") }}</span>
-                  <font-awesome-icon
-                    v-if="!collapsed"
-                    :icon="['fas', 'chevron-right']"
-                    class="menu-arrow"
-                    :class="{ 'menu-arrow-open': menuOpen.admin }"
-                  ></font-awesome-icon>
-                </div>
-              </div>
-            </template>
-            <div class="popover-menu">
-              <router-link
-                to="/manager/user"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="popover-item"
-                  :class="{ active: isActive }"
-                  @click="navigate"
-                >
-                  <span>{{ t("sidebar.userManagement") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                v-if="showPrefabManager"
-                :to="phototypeLocation()"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="popover-item"
-                  :class="{ active: isActive }"
-                  @click="navigate"
-                >
-                  <span>phototype</span>
-                </div>
-              </router-link>
-            </div>
-          </el-popover>
-
-          <Transition name="submenu-slide">
-            <div v-show="!collapsed && menuOpen.admin" class="submenu">
-              <router-link
-                to="/manager/user"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="sidebar-subitem"
-                  :class="{ 'sidebar-subitem-active': isActive }"
-                  @click="navigate"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>{{ t("sidebar.userManagement") }}</span>
-                </div>
-              </router-link>
-              <router-link
-                v-if="showPrefabManager"
-                :to="phototypeLocation()"
-                custom
-                v-slot="{ isActive, navigate }"
-              >
-                <div
-                  class="sidebar-subitem"
-                  :class="{ 'sidebar-subitem-active': isActive }"
-                  @click="navigate"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>phototype</span>
-                </div>
-              </router-link>
-            </div>
-          </Transition>
-        </div>
-
-        <!-- 实用工具 (三层目录: 实用工具 → 分组 → 具体插件) -->
-        <div v-if="shouldShowPluginTools" class="nav-group">
-          <el-popover
-            placement="right"
-            :width="220"
-            trigger="hover"
-            :disabled="!collapsed"
-            popper-class="sidebar-submenu-popover"
-            @show="ensurePluginMenuAccess"
-          >
-            <template #reference>
-              <div class="menu-trigger-wrapper">
-                <div
-                  class="sidebar-item"
-                  :class="{ 'sidebar-item-has-children': !collapsed }"
-                  @click="toggleMenu('plugins')"
-                >
-                  <font-awesome-icon
-                    :icon="['fas', 'toolbox']"
-                    class="sidebar-icon"
-                  ></font-awesome-icon>
-                  <span class="item-text">{{ t("sidebar.tools") }}</span>
-                  <font-awesome-icon
-                    v-if="!collapsed"
-                    :icon="['fas', 'chevron-right']"
-                    class="menu-arrow"
-                    :class="{ 'menu-arrow-open': menuOpen.plugins }"
-                  ></font-awesome-icon>
-                </div>
-              </div>
-            </template>
-            <!-- Popover Content (collapsed mode) -->
-            <div class="popover-menu">
-              <template v-for="group in visibleMenuGroups" :key="group.id">
-                <div class="popover-group-title">
-                  {{
-                    resolveI18nName(
-                      group.name,
-                      group.nameI18n,
-                      appStore.language
-                    )
-                  }}
-                </div>
-                <template
-                  v-for="plugin in getPluginsByGroup(group.id)"
-                  :key="plugin.pluginId"
-                >
-                  <router-link
-                    :to="`/plugins/${plugin.pluginId}`"
-                    custom
-                    v-slot="{ isActive, navigate }"
+            <el-popover
+              placement="right"
+              :width="item.id === 'plugins' ? 220 : 200"
+              trigger="hover"
+              :persistent="false"
+              :disabled="!collapsed || mobile"
+              popper-class="sidebar-submenu-popover"
+              @show="item.id === 'plugins' && ensurePluginMenuAccess()"
+            >
+              <template #reference>
+                <!-- 弹层只绑定鼠标，保留按钮自身的 aria-controls 与键盘行为。 -->
+                <div class="menu-trigger-wrapper">
+                  <button
+                    :id="sectionId(item.id) + '-trigger'"
+                    type="button"
+                    class="sidebar-item"
+                    :class="{ 'sidebar-item-has-children': !collapsed }"
+                    :aria-expanded="!collapsed && menuOpen[item.id]"
+                    :aria-controls="sectionId(item.id)"
+                    :aria-label="item.label"
+                    :title="item.label"
+                    @click="toggleSection(item.id)"
+                    @keydown.down.prevent="enterSection(item.id)"
+                    @keydown.enter.stop
+                    @keydown.space.stop
                   >
-                    <div
-                      class="popover-item"
-                      :class="{ active: isActive }"
-                      @click="navigate"
-                    >
-                      <span>{{
-                        resolveI18nName(
-                          plugin.name,
-                          plugin.nameI18n,
-                          appStore.language
-                        )
-                      }}</span>
-                    </div>
-                  </router-link>
-                </template>
+                    <ThemeIcon
+                      :name="item.icon"
+                      class="sidebar-icon"
+                    ></ThemeIcon>
+                    <span class="item-text">{{ item.label }}</span>
+                    <ThemeIcon
+                      v-if="!collapsed"
+                      name="chevron-right"
+                      class="menu-arrow"
+                      :class="{ 'menu-arrow-open': menuOpen[item.id] }"
+                    ></ThemeIcon>
+                  </button>
+                </div>
               </template>
-            </div>
-          </el-popover>
-
-          <!-- Inline Submenu - 二级: 分组 -->
-          <Transition name="submenu-slide">
-            <div v-show="!collapsed && menuOpen.plugins" class="submenu">
-              <template v-for="group in visibleMenuGroups" :key="group.id">
-                <div
-                  class="sidebar-subitem sidebar-subitem-group"
-                  @click="toggleMenu(`plugin-group-${group.id}`)"
-                >
-                  <span class="submenu-dot"></span>
-                  <span>{{
-                    resolveI18nName(
-                      group.name,
-                      group.nameI18n,
-                      appStore.language
-                    )
-                  }}</span>
-                  <font-awesome-icon
-                    :icon="['fas', 'chevron-right']"
-                    class="menu-arrow menu-arrow-sm"
-                    :class="{
-                      'menu-arrow-open': menuOpen[`plugin-group-${group.id}`],
-                    }"
-                  ></font-awesome-icon>
-                </div>
-                <!-- 三级: 具体插件 -->
-                <Transition name="submenu-slide">
-                  <div
-                    v-show="menuOpen[`plugin-group-${group.id}`]"
-                    class="submenu submenu-level3"
+              <div class="popover-menu">
+                <template v-for="group in item.groups" :key="group.id">
+                  <div v-if="group.label" class="popover-group-title">
+                    {{ group.label }}
+                  </div>
+                  <router-link
+                    v-for="link in group.links"
+                    :key="link.id"
+                    :to="link.to"
+                    class="popover-item"
+                    active-class="active"
+                    >{{ link.label }}</router-link
                   >
-                    <template
-                      v-for="plugin in getPluginsByGroup(group.id)"
-                      :key="plugin.pluginId"
+                  <span
+                    v-if="group.restricted"
+                    class="popover-item restricted-entry"
+                    role="note"
+                    :title="t('tools.rootOnly')"
+                  >
+                    <span>{{ group.restricted }}</span>
+                    <small>{{ t("sidebar.rootOnly") }}</small>
+                  </span>
+                </template>
+              </div>
+            </el-popover>
+            <Transition name="submenu-slide">
+              <div
+                v-show="!collapsed && menuOpen[item.id]"
+                :id="sectionId(item.id)"
+                class="submenu"
+                :inert="collapsed || !menuOpen[item.id] ? true : undefined"
+              >
+                <template v-for="group in item.groups" :key="group.id">
+                  <button
+                    v-if="group.label"
+                    :id="sectionId(group.id) + '-trigger'"
+                    type="button"
+                    class="sidebar-subitem sidebar-subitem-group"
+                    :aria-controls="sectionId(group.id)"
+                    :aria-expanded="!!menuOpen[group.id]"
+                    @click="toggleSection(group.id)"
+                    @keydown.down.prevent="enterSection(group.id)"
+                  >
+                    <span class="submenu-dot"></span>
+                    <span>{{ group.label }}</span>
+                    <ThemeIcon
+                      name="chevron-right"
+                      class="menu-arrow menu-arrow-sm"
+                      :class="{ 'menu-arrow-open': menuOpen[group.id] }"
+                    ></ThemeIcon>
+                  </button>
+                  <Transition name="submenu-slide">
+                    <div
+                      v-show="!group.label || menuOpen[group.id]"
+                      :id="group.label ? sectionId(group.id) : undefined"
+                      :inert="
+                        group.label && !menuOpen[group.id] ? true : undefined
+                      "
+                      class="submenu"
+                      :class="{ 'submenu-level3': group.label }"
+                      @keydown.esc="
+                        group.label && closeSection($event, group.id)
+                      "
                     >
                       <router-link
-                        :to="`/plugins/${plugin.pluginId}`"
-                        custom
-                        v-slot="{ isActive, navigate }"
+                        v-for="link in group.links"
+                        :key="link.id"
+                        :to="link.to"
+                        class="sidebar-subitem"
+                        :class="{ 'sidebar-subitem-l3': group.label }"
+                        active-class="sidebar-subitem-active"
                       >
-                        <div
-                          class="sidebar-subitem sidebar-subitem-l3"
-                          :class="{ 'sidebar-subitem-active': isActive }"
-                          @click="navigate"
-                        >
-                          <span class="submenu-dot submenu-dot-sm"></span>
-                          <span>{{
-                            resolveI18nName(
-                              plugin.name,
-                              plugin.nameI18n,
-                              appStore.language
-                            )
-                          }}</span>
-                        </div>
+                        <span
+                          class="submenu-dot"
+                          :class="{ 'submenu-dot-sm': group.label }"
+                        ></span>
+                        <span>{{ link.label }}</span>
                       </router-link>
-                    </template>
-                  </div>
-                </Transition>
-              </template>
-            </div>
-          </Transition>
+                      <span
+                        v-if="group.restricted"
+                        class="sidebar-subitem restricted-entry"
+                        role="note"
+                        :title="t('tools.rootOnly')"
+                      >
+                        <span class="submenu-dot"></span>
+                        <span>{{ group.restricted }}</span>
+                        <small>{{ t("sidebar.rootOnly") }}</small>
+                      </span>
+                    </div>
+                  </Transition>
+                </template>
+              </div>
+            </Transition>
+          </div>
+        </template>
+        <div
+          v-if="progress"
+          class="plugin-progress"
+          role="status"
+          :title="t('tools.' + progress)"
+        >
+          <ThemeIcon name="clock"></ThemeIcon>
+          <span class="item-text">{{ t("tools." + progress) }}</span>
         </div>
+        <button
+          v-else-if="incomplete || recovering"
+          type="button"
+          class="sidebar-item retry-plugins"
+          :title="t('tools.partialHint')"
+          :aria-label="t('tools.menuRetry')"
+          :disabled="recovering"
+          :aria-busy="recovering"
+          @click="retryMenu"
+        >
+          <ThemeIcon name="arrows-rotate" class="sidebar-icon"></ThemeIcon>
+          <span class="item-text">{{
+            t(recovering ? "tools.catalog" : "tools.menuRetry")
+          }}</span>
+        </button>
       </el-scrollbar>
     </nav>
 
-    <!-- Bottom Section -->
     <div class="sidebar-bottom">
-      <!-- Storage Widget - Temporarily disabled -->
-      <!-- <StorageWidget v-show="!collapsed" /> -->
-
-      <!-- Bottom Links -->
-      <div class="bottom-links">
-        <!-- <router-link to="/help" custom v-slot="{ isActive, navigate }">
-          <div class="sidebar-item" :class="{ 'sidebar-item-active': isActive }" @click="navigate">
-            <font-awesome-icon :icon="['fas', 'circle-question']" class="sidebar-icon" />
-            <span class="item-text">帮助中心</span>
-          </div>
-        </router-link> -->
-        <div class="sidebar-item logout-item" @click="handleLogout">
-          <font-awesome-icon
-            :icon="['fas', 'right-from-bracket']"
-            class="sidebar-icon"
-          ></font-awesome-icon>
-          <span class="item-text">{{ t("sidebar.logout") }}</span>
-        </div>
-      </div>
+      <button
+        class="sidebar-item logout-item"
+        type="button"
+        :title="t('sidebar.logout')"
+        :aria-label="t('sidebar.logout')"
+        @click="handleLogout"
+      >
+        <ThemeIcon name="right-from-bracket" class="sidebar-icon"></ThemeIcon>
+        <span class="item-text">{{ t("sidebar.logout") }}</span>
+      </button>
     </div>
 
     <!-- 退出登录确认弹窗 -->
@@ -588,7 +222,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, watchEffect } from "vue";
+import ThemeIcon from "@/components/ThemeIcon.vue";
+import { ref, computed, nextTick, useId, watch, watchEffect } from "vue";
+import { DeviceEnum } from "@/enums/DeviceEnum";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "@/components/Dialog/ConfirmDialog.vue";
@@ -596,6 +232,7 @@ import { useUserStore } from "@/store";
 import { useDomainStore } from "@/store/modules/domain";
 import { useAbility } from "@casl/vue";
 import { AbilityRouter } from "@/utils/ability";
+import { usePluginMenu } from "@/plugin-system/views/usePluginMenu";
 import { usePluginSystemStore } from "@/store/modules/plugin-system";
 import { useAppStoreHook } from "@/store/modules/app";
 import { resolveI18nName } from "@/plugin-system/utils/i18n";
@@ -609,37 +246,48 @@ import {
 const { t } = useI18n();
 const appStore = useAppStoreHook();
 
-defineProps({
+const props = defineProps({
   collapsed: {
     type: Boolean,
     default: false,
   },
 });
 
+const emit = defineEmits<{ toggle: [] }>();
+const sidebar = ref<HTMLElement>();
+const mobile = computed(() => appStore.device === DeviceEnum.MOBILE);
+const sectionPrefix = useId();
+const sectionId = (key: string) => sectionPrefix + "-" + key;
 const router = useRouter();
 const userStore = useUserStore();
 const domainStore = useDomainStore();
+const subtitleAccess = computed(
+  () =>
+    domainStore.subtitleEnabled &&
+    Boolean(userStore.userInfo?.id) &&
+    userStore.isUserPermissionGreater("admin")
+);
 const siteTitle = useSiteTitle();
 const ability = useAbility();
 const pluginStore = usePluginSystemStore();
 
-// Initialize plugin system
-const pluginSystemInitPromise = pluginStore.init();
+const { ensurePluginMenuAccess, retryMenu, incomplete, recovering, progress } =
+  usePluginMenu(pluginStore);
 
 // Auto-expand submenus based on current route
 const currentPath = computed(() => router.currentRoute.value.path);
 const isPrefabManagerRoute = computed(
   () => currentPath.value === PHOTOTYPE_PATH
 );
-const showPrefabManager = computed(
-  () =>
-    ability.can("open", new AbilityRouter("/phototype/list")) &&
-    pluginStore.configuredEnabledPlugins.some(
+const prefabAccess = computed(() => {
+  if (
+    !pluginStore.configuredEnabledPlugins.some(
       (plugin) => plugin.pluginId === PHOTOTYPE_PLUGIN_ID
-    ) &&
-    pluginStore.currentTokenPluginAccessStates[PHOTOTYPE_PLUGIN_ID] ===
-      "visible"
-);
+    )
+  )
+    return;
+  return pluginStore.currentTokenPluginAccessStates[PHOTOTYPE_PLUGIN_ID];
+});
 
 const logoIcon = computed(() => domainStore.icon || "/icon.png");
 const showLogoutDialog = ref(false);
@@ -649,96 +297,190 @@ const menuOpen = ref<Record<string, boolean>>({
   resource: currentPath.value.startsWith("/resource"),
   scene: currentPath.value.startsWith("/verse"),
   admin:
-    currentPath.value.startsWith("/manager") ||
-    currentPath.value.startsWith("/phototype") ||
-    isPrefabManagerRoute.value,
+    currentPath.value.startsWith("/phototype") || isPrefabManagerRoute.value,
   plugins:
     currentPath.value.startsWith("/plugins") && !isPrefabManagerRoute.value,
 });
 
-const pluginMenuAccessPreload = ref<Promise<void> | null>(null);
-
-const hasUnknownPluginMenuAccess = () => {
-  return pluginStore.configuredEnabledPlugins.some((plugin) => {
-    const accessState =
-      pluginStore.currentTokenPluginAccessStates[plugin.pluginId] ?? "unknown";
-
-    return accessState === "unknown";
-  });
+type MenuLink = {
+  id: string;
+  to: string | ReturnType<typeof phototypeLocation>;
+  label: string;
 };
+type MenuGroup = {
+  id: string;
+  label?: string;
+  links: MenuLink[];
+  restricted?: string;
+};
+type MenuEntry = {
+  id: string;
+  label: string;
+  icon: InstanceType<typeof ThemeIcon>["$props"]["name"];
+} & ({ to: string } | { groups: MenuGroup[] });
 
-const preloadPluginMenuAccess = async () => {
-  if (pluginMenuAccessPreload.value) {
-    await pluginMenuAccessPreload.value;
-    return;
+// 展开和折叠两种布局共享同一份经过权限与站点开关筛选的导航。
+const navigation = computed<MenuEntry[]>(() => {
+  const link = (id: string, to: string): MenuLink => ({
+    id,
+    to,
+    label: t("sidebar." + id),
+  });
+  const resources: MenuLink[] = [];
+  if (subtitleAccess.value)
+    resources.push(link("subtitle", "/resource/subtitle/index"));
+  resources.push(link("model", "/resource/polygen/index"));
+  if (domainStore.voxelEnabled)
+    resources.push(link("voxel", "/resource/voxel/index"));
+  resources.push(
+    link("picture", "/resource/picture/index"),
+    link("audio", "/resource/audio/index"),
+    link("video", "/resource/video/index")
+  );
+
+  const scenes = [link("selfCreated", "/verse/index")];
+  if (ability.can("root", "all")) scenes.push(link("allScenes", "/verse/all"));
+  if (ability.can("open", new AbilityRouter("/verse/organization"))) {
+    scenes.push(link("organizationScenes", "/verse/organization"));
+  }
+  scenes.push(link("systemRecommend", "/verse/public"));
+
+  const items: MenuEntry[] = [
+    { id: "home", label: t("sidebar.home"), icon: "home", to: "/home" },
+    {
+      id: "resource",
+      label: t("sidebar.resources"),
+      icon: "th-large",
+      groups: [{ id: "resources", links: resources }],
+    },
+    {
+      id: "entity",
+      label: t("sidebar.entity"),
+      icon: "puzzle-piece",
+      to: "/meta/list",
+    },
+    {
+      id: "scene",
+      label: t("sidebar.scene"),
+      icon: "layer-group",
+      groups: [{ id: "scenes", links: scenes }],
+    },
+  ];
+  if (ability.can("open", new AbilityRouter("/manager"))) {
+    const admin: MenuGroup = {
+      id: "adminLinks",
+      links: [],
+    };
+    if (
+      prefabAccess.value === "visible" &&
+      ability.can("open", new AbilityRouter("/phototype/list"))
+    ) {
+      admin.links.push({
+        id: PHOTOTYPE_PLUGIN_ID,
+        to: phototypeLocation(),
+        label: t("sidebar.prefabManagement"),
+      });
+    } else if (
+      prefabAccess.value === "forbidden" &&
+      pluginStore.pluginAccessScopes[PHOTOTYPE_PLUGIN_ID] === "root-only" &&
+      !ability.can("root", "all")
+    ) {
+      // Explain the old menu entry to admins without exposing a route.
+      admin.restricted = t("sidebar.prefabManagement");
+    }
+    if (admin.links.length || admin.restricted) {
+      items.push({
+        id: "admin",
+        label: t("sidebar.adminCenter"),
+        icon: "sliders",
+        groups: [admin],
+      });
+    }
   }
 
-  let preloadPromise: Promise<void> | null = null;
-  preloadPromise = (async () => {
-    await pluginSystemInitPromise;
+  const groups: MenuGroup[] = [];
+  for (const group of pluginStore.menuGroups) {
+    const links = (pluginStore.pluginsByGroup.get(group.id) ?? [])
+      .filter((plugin) => plugin.pluginId !== PHOTOTYPE_PLUGIN_ID)
+      .map((plugin) => ({
+        id: plugin.pluginId,
+        to: "/plugins/" + plugin.pluginId,
+        label: resolveI18nName(plugin.name, plugin.nameI18n, appStore.language),
+      }));
+    if (links.length)
+      groups.push({
+        id: "plugin-group-" + group.id,
+        label: resolveI18nName(group.name, group.nameI18n, appStore.language),
+        links,
+      });
+  }
+  if (groups.length) {
+    items.push({
+      id: "plugins",
+      label: t("sidebar.tools"),
+      icon: "toolbox",
+      groups,
+    });
+  }
+  return items;
+});
 
-    if (!pluginStore.hasConfiguredEnabledPlugins) {
-      return;
-    }
-
-    if (!hasUnknownPluginMenuAccess()) {
-      return;
-    }
-
-    await pluginStore.ensureAllEnabledPluginAccess();
-  })().finally(() => {
-    if (pluginMenuAccessPreload.value === preloadPromise) {
-      pluginMenuAccessPreload.value = null;
-    }
-  });
-
-  pluginMenuAccessPreload.value = preloadPromise;
-  await preloadPromise;
+const toggleSection = (
+  key: string,
+  open = props.collapsed || !menuOpen.value[key]
+) => {
+  if (key === "plugins" && open) ensurePluginMenuAccess();
+  menuOpen.value[key] = open;
+  // 收起时保留鼠标悬停菜单，点击、键盘和触屏均可展开原位菜单。
+  if (props.collapsed) emit("toggle");
 };
 
-const ensurePluginMenuAccess = () => {
-  if (!hasUnknownPluginMenuAccess()) {
-    return;
-  }
+const enterSection = async (key: string) => {
+  toggleSection(key, true);
+  await nextTick();
+  document
+    .getElementById(sectionId(key))
+    ?.querySelector<HTMLElement>(".sidebar-subitem")
+    ?.focus();
+};
 
-  void preloadPluginMenuAccess();
+const closeSection = (event: KeyboardEvent, key: string) => {
+  if (!menuOpen.value[key] || props.collapsed) return;
+  event.stopPropagation();
+  menuOpen.value[key] = false;
+  document.getElementById(sectionId(key) + "-trigger")?.focus();
+};
+
+const closeDrawer = async () => {
+  if (!mobile.value || props.collapsed || showLogoutDialog.value) return;
+  emit("toggle");
+  await nextTick();
+  document.getElementById("hamburger-container")?.focus();
+};
+
+// 窄屏时侧栏覆盖整个内容区，避免 Tab 移到遮罩后方。
+const cycleDrawerFocus = (event: KeyboardEvent) => {
+  if (!mobile.value || props.collapsed || !sidebar.value) return;
+  const first = sidebar.value.querySelector<HTMLElement>(".sidebar-item");
+  const last = sidebar.value.querySelector<HTMLElement>(".logout-item");
+  if (event.target !== (event.shiftKey ? first : last)) return;
+  event.preventDefault();
+  (event.shiftKey ? last : first)?.focus();
 };
 
 watch(
-  [
-    currentPath,
-    () => pluginStore.initialized,
-    () => pluginStore.hasConfiguredEnabledPlugins,
-  ],
-  () => {
-    void preloadPluginMenuAccess();
+  () => props.collapsed,
+  (collapsed) => {
+    if (mobile.value && !collapsed) {
+      sidebar.value?.querySelector<HTMLElement>(".sidebar-item")?.focus();
+    }
   },
-  { immediate: true }
+  { flush: "post" }
 );
 
-const toggleMenu = (key: string) => {
-  if (key === "plugins" && !menuOpen.value.plugins) {
-    ensurePluginMenuAccess();
-  }
-  menuOpen.value[key] = !menuOpen.value[key];
-};
-
-// Get plugins filtered by group
-const getPluginsByGroup = (groupId: string) => {
-  return (pluginStore.pluginsByGroup.get(groupId) ?? []).filter(
-    (plugin) => plugin.pluginId !== PHOTOTYPE_PLUGIN_ID
-  );
-};
-
-// 只显示有权限插件的分组
-const visibleMenuGroups = computed(() => {
-  return pluginStore.menuGroups.filter(
-    (group) => getPluginsByGroup(group.id).length > 0
-  );
-});
-
-const shouldShowPluginTools = computed(() => {
-  return visibleMenuGroups.value.length > 0;
+watch(currentPath, (path) => {
+  if (path.startsWith("/resource/")) menuOpen.value.resource = true;
+  if (path.startsWith("/verse/")) menuOpen.value.scene = true;
 });
 
 watchEffect(() => {
@@ -783,22 +525,13 @@ const confirmLogout = async () => {
   padding: 16px;
   background-color: var(--menu-background);
   border-right: var(--border-width, 1px) solid var(--sidebar-border);
-  transition: all 0.28s;
+  transition: padding 0.2s ease;
 
   &.collapsed {
     padding: 16px 8px; // Reduce padding in collapsed mode
 
-    // User Request: Compact icon arrangement when collapsed
-    // We target inner elements to reduce spacing
-
     :deep(.el-scrollbar__view) {
-      gap: 8px !important; // Increase gap for visual separation if needed, or decrease for compactness. Let's try 8px first as default was 4px, but user wants "compact" arrangement?
-      // Wait, user said "shorten menu container height, make icons arranged compactly"
-      // Looking at the referenced image (which I recall), the icons were grouped tighter vertically.
-      // Default gap in .sidebar-nav .el-scrollbar__view is 4px.
-      // .sidebar-item height is 44px.
-      // To make it compact, we should reduce gap or height.
-      // Let's keep gap minimal (4px is already small) but reduce item height.
+      gap: 8px !important;
     }
 
     .sidebar-logo {
@@ -889,15 +622,15 @@ const confirmLogout = async () => {
   .logo-text {
     width: 0;
     margin: 0;
+    overflow: hidden;
     opacity: 0;
-    // Removed display: none to allow transition
   }
 
   .item-text {
     width: 0;
     margin: 0;
+    overflow: hidden;
     opacity: 0;
-    // Removed display: none to allow transition
   }
 }
 
@@ -991,10 +724,70 @@ const confirmLogout = async () => {
   margin-top: auto;
 }
 
-.bottom-links {
+button.sidebar-item,
+button.sidebar-subitem {
+  width: 100%;
+  text-align: left;
+  background-color: transparent;
+  border: none;
+}
+
+.sidebar-item,
+.sidebar-subitem,
+.popover-item {
+  text-decoration: none;
+  overflow-wrap: anywhere;
+
+  &:focus-visible {
+    outline: 2px solid currentcolor;
+    outline-offset: -2px;
+  }
+}
+
+.plugin-progress {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  gap: 10px;
+  align-items: center;
+  min-height: var(--standard-row-height, 36px);
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--text-secondary, var(--ar-text-secondary));
+
+  .item-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .collapsed & {
+    gap: 0;
+    justify-content: center;
+  }
+}
+
+.popover-menu {
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.restricted-entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  color: var(--text-secondary, #626262);
+  pointer-events: none;
+
+  small {
+    flex: none;
+    padding: 0 6px;
+    margin-left: auto;
+    font-size: 11px;
+    line-height: 18px;
+    white-space: nowrap;
+    background: var(--bg-hover, rgb(127 127 127 / 10%));
+    border-radius: 6px;
+  }
 }
 
 .logout-item {

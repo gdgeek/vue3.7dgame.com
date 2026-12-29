@@ -1,5 +1,13 @@
+import { pageNumber } from "@/utils/pageNumber";
 import { logger } from "@/utils/logger";
-import { ref, reactive, computed, onMounted } from "vue";
+import {
+  ref,
+  reactive,
+  computed,
+  onMounted,
+  getCurrentScope,
+  onScopeDispose,
+} from "vue";
 import type { ViewMode } from "@/components/StandardPage/types";
 import type { FetchParams, FetchResponse } from "@/types/api";
 import { sortByMultilingualField } from "@/utils/multilingualSort";
@@ -34,17 +42,21 @@ export function usePageData<T = unknown>(options: UsePageDataOptions<T>) {
   // Data state
   const items = ref<T[] | null>(null);
   const loading = ref(false);
+  const loadFailed = ref(false);
 
   // Filter state
   const sorted = ref(defaultSort);
   const searched = ref("");
   const tags = ref<number[]>([]);
+  const filtered = computed(
+    () => !!searched.value.trim() || tags.value.length > 0
+  );
 
   // Pagination
   const pagination = reactive({
     current: 1,
     count: 1,
-    size: pageSize,
+    size: pageNumber(pageSize, 20),
     total: 0,
   });
 
@@ -55,50 +67,81 @@ export function usePageData<T = unknown>(options: UsePageDataOptions<T>) {
   const totalPages = computed(() => pagination.count || 1);
 
   // Fetch
+  let requestVersion = 0;
+  let lastSuccessfulRequest = 0;
+  let disposed = false;
+  if (getCurrentScope())
+    onScopeDispose(() => {
+      disposed = true;
+      requestVersion++;
+      loading.value = false;
+    });
   const refresh = async () => {
+    if (disposed) return;
+    const request = ++requestVersion;
     loading.value = true;
+    loadFailed.value = false;
     try {
       const params: FetchParams = {
         sort: sorted.value,
         search: searched.value,
-        page: pagination.current,
+        page: pageNumber(pagination.current),
       };
       if (tags.value.length > 0) {
-        params.tags = tags.value;
+        params.tags = [...tags.value];
       }
 
       const response = await fetchFn(params);
+      if (request !== requestVersion) return;
 
-      // Parse pagination headers
-      const currentPageHeader = response.headers["x-pagination-current-page"];
-      const pageCountHeader = response.headers["x-pagination-page-count"];
-      const pageSizeHeader = response.headers["x-pagination-per-page"];
-      const totalCountHeader = response.headers["x-pagination-total-count"];
+      const { data: rawItems, headers = {} } = response;
+      if (!Array.isArray(rawItems)) throw new Error("Invalid list response");
+      pagination.current = pageNumber(
+        headers["x-pagination-current-page"],
+        params.page
+      );
+      pagination.count = pageNumber(headers["x-pagination-page-count"]);
+      pagination.size = pageNumber(
+        headers["x-pagination-per-page"],
+        pageNumber(pageSize, 20)
+      );
+      pagination.total = pageNumber(headers["x-pagination-total-count"], 0, 0);
+      const descending = params.sort.startsWith("-");
+      const sortField = descending ? params.sort.slice(1) : params.sort;
 
-      pagination.current = parseInt(String(currentPageHeader ?? "1"));
-      pagination.count = parseInt(String(pageCountHeader ?? "1"));
-      pagination.size = parseInt(String(pageSizeHeader ?? pageSize));
-      pagination.total = parseInt(String(totalCountHeader ?? "0"));
-
-      const rawItems = response.data || [];
-      const descending = sorted.value.startsWith("-");
-      const sortField = descending ? sorted.value.slice(1) : sorted.value;
-
-      if (
-        localeSortFields.includes(sortField) &&
-        Array.isArray(rawItems) &&
-        rawItems.length > 0
-      ) {
+      if (localeSortFields.includes(sortField) && rawItems.length > 0) {
         items.value = sortByMultilingualField(rawItems, sortField, descending);
       } else {
         items.value = rawItems;
       }
-    } catch (error) {
-      logger.error("Failed to fetch data:", error);
+      lastSuccessfulRequest = request;
+    } catch {
+      if (request !== requestVersion) return;
+      logger.error("Failed to fetch page data");
+      loadFailed.value = true;
       items.value = [];
     } finally {
-      loading.value = false;
+      if (request === requestVersion) loading.value = false;
     }
+  };
+
+  // Only mutation callers opt into clamping a page made empty by removal.
+  const refreshAfterRemoval = async () => {
+    const pending = refresh();
+    const request = requestVersion;
+    await pending;
+    if (
+      request !== requestVersion ||
+      lastSuccessfulRequest !== request ||
+      items.value?.length !== 0 ||
+      pagination.current <= 1
+    )
+      return;
+    pagination.current = Math.max(
+      1,
+      Math.min(pagination.current - 1, pagination.count)
+    );
+    await refresh();
   };
 
   // Event handlers
@@ -114,7 +157,7 @@ export function usePageData<T = unknown>(options: UsePageDataOptions<T>) {
   };
 
   const handlePageChange = (page: number) => {
-    pagination.current = page;
+    pagination.current = pageNumber(page);
     refresh();
   };
 
@@ -137,6 +180,8 @@ export function usePageData<T = unknown>(options: UsePageDataOptions<T>) {
     // State
     items,
     loading,
+    loadFailed,
+    filtered,
     sorted,
     searched,
     tags,
@@ -146,6 +191,7 @@ export function usePageData<T = unknown>(options: UsePageDataOptions<T>) {
 
     // Methods
     refresh,
+    refreshAfterRemoval,
     handleSearch,
     handleSortChange,
     handlePageChange,

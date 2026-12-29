@@ -1,5 +1,6 @@
-import { computed, ref, watch } from "vue";
-import { getVerses, getVerse, type VerseData } from "@/api/v1/verse";
+import { computed, getCurrentScope, onScopeDispose, ref, watch } from "vue";
+import { useSceneOptions } from "./useSceneOptions";
+import { getVerse, type VerseData } from "@/api/v1/verse";
 import { getMeta } from "@/api/v1/meta";
 import type { MetaInfo } from "@/api/v1/types/meta";
 import type { ResourceInfo } from "@/api/v1/resources/model";
@@ -7,20 +8,15 @@ import { sortByMultilingualField } from "@/utils/multilingualSort";
 
 type ScopeMode = "all" | "scene";
 
-type SceneOption = {
-  id: number;
-  name: string;
-};
-
 type EntityOption = {
   id: number;
   name: string;
   resources?: ResourceInfo[];
 };
 
-type SceneDetail = VerseData & {
+type SceneDetail = Omit<VerseData, "resources" | "metas"> & {
   resources?: ResourceInfo[];
-  metas?: (MetaInfo & { resources?: ResourceInfo[] })[];
+  metas?: (Omit<MetaInfo, "resources"> & { resources?: ResourceInfo[] })[];
 };
 
 const RESOURCE_TYPE_ALIASES: Record<string, string[]> = {
@@ -50,10 +46,7 @@ const matchesResourceType = (resourceType: string, expectedType: string) => {
   return aliases.includes(resourceType);
 };
 
-const toSceneName = (scene: VerseData) =>
-  String(scene.name || `Scene-${scene.id}`).trim();
-
-const toEntityName = (meta: MetaInfo) =>
+const toEntityName = (meta: Pick<MetaInfo, "id" | "title" | "name">) =>
   String(meta.title || meta.name || `Meta-${meta.id}`).trim();
 
 const sortResources = (resources: ResourceInfo[], sortValue: string) => {
@@ -83,10 +76,10 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
   const selectedSceneId = ref<number | null>(null);
   const selectedEntityId = ref<number | null>(null);
 
-  const scenes = ref<SceneOption[]>([]);
+  const { scenes, loadingScenes, loadScenes } = useSceneOptions();
   const entities = ref<EntityOption[]>([]);
 
-  const loadingScenes = ref(false);
+  const scopeFailed = ref(false);
   const loadingSceneDetail = ref(false);
   const loadingEntityDetail = ref(false);
 
@@ -99,6 +92,74 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
 
   const sceneCache = new Map<number, SceneDetail>();
   const entityResourcesCache = new Map<number, ResourceInfo[]>();
+  let sceneRequest = 0;
+  let entityRequest = 0;
+  let disposed = false;
+  let mutationVersion = 0;
+  let loadSequence = 0;
+  const sceneLoads = new Map<number, number>();
+  const entityLoads = new Map<number, number>();
+  let pendingReads = 0;
+  const mutations: Array<{
+    version: number;
+    id: number;
+    patch: Partial<ResourceInfo> | null;
+  }> = [];
+
+  // The journal only bridges requests that started before a confirmed write.
+  // Do not retain every past rename, deletion or thumbnail for the page lifetime.
+  const trackRead = async <T>(read: () => Promise<T>) => {
+    pendingReads++;
+    try {
+      return await read();
+    } finally {
+      pendingReads--;
+      if (!pendingReads) mutations.length = 0;
+    }
+  };
+
+  // Reconcile reads started before a confirmed write, including cached copies.
+  const reconcileResources = (resources: ResourceInfo[] = [], since = 0) => {
+    let result = resources;
+    for (const mutation of mutations) {
+      if (mutation.version <= since) continue;
+      result = mutation.patch
+        ? result.map((item) =>
+            item.id === mutation.id
+              ? { ...item, ...mutation.patch, id: item.id }
+              : item
+          )
+        : result.filter((item) => item.id !== mutation.id);
+    }
+    return result;
+  };
+
+  const reconcileScene = (detail: SceneDetail, since: number): SceneDetail => ({
+    ...detail,
+    resources: reconcileResources(detail.resources, since),
+    metas: detail.metas?.map((meta) => ({
+      ...meta,
+      // An absent expansion must remain absent so entity selection can fetch it.
+      resources: Array.isArray(meta.resources)
+        ? reconcileResources(meta.resources, since)
+        : undefined,
+    })),
+  });
+
+  const invalidateRequests = () => {
+    scopeFailed.value = false;
+    sceneRequest += 1;
+    entityRequest += 1;
+    loadingSceneDetail.value = false;
+    loadingEntityDetail.value = false;
+  };
+
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      disposed = true;
+      invalidateRequests();
+    });
+  }
 
   const isFilterActive = computed(
     () => scopeMode.value === "scene" && selectedSceneId.value !== null
@@ -155,6 +216,7 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
   };
 
   const clearSceneScopedData = () => {
+    invalidateRequests();
     selectedSceneId.value = null;
     selectedEntityId.value = null;
     entities.value = [];
@@ -163,44 +225,20 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
     resetLocalState();
   };
 
-  const loadScenes = async () => {
-    loadingScenes.value = true;
-    try {
-      const allScenes: VerseData[] = [];
-      let page = 1;
-      let pageCount = 1;
-
-      do {
-        const response = await getVerses({
-          sort: "-updated_at",
-          page,
-          perPage: 100,
-        });
-
-        allScenes.push(...response.data);
-        pageCount = parseInt(
-          String(response.headers["x-pagination-page-count"] || "1")
-        );
-        page += 1;
-      } while (page <= pageCount);
-
-      scenes.value = allScenes.map((scene) => ({
-        id: scene.id,
-        name: toSceneName(scene),
-      }));
-    } finally {
-      loadingScenes.value = false;
-    }
-  };
-
-  const loadSceneDetail = async (sceneId: number) => {
-    if (sceneCache.has(sceneId)) {
+  const loadSceneDetail = async (sceneId: number, force = false) => {
+    if (!force && sceneCache.has(sceneId)) {
       return sceneCache.get(sceneId)!;
     }
-    const response = await getVerse(sceneId, "metas,resources");
-    const detail = response.data as SceneDetail;
-    sceneCache.set(sceneId, detail);
-    return detail;
+    const version = mutationVersion;
+    const load = ++loadSequence;
+    sceneLoads.set(sceneId, load);
+    return trackRead(async () => {
+      const response = await getVerse(sceneId, "metas,resources");
+      const detail = reconcileScene(response.data as SceneDetail, version);
+      if (!disposed && sceneLoads.get(sceneId) === load)
+        sceneCache.set(sceneId, detail);
+      return detail;
+    });
   };
 
   const syncSceneScopedData = (detail: SceneDetail) => {
@@ -220,7 +258,7 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
     entities.value = metaList.map((meta) => ({
       id: meta.id,
       name: toEntityName(meta),
-      resources: Array.isArray(meta.resources) ? meta.resources : [],
+      resources: Array.isArray(meta.resources) ? meta.resources : undefined,
     }));
   };
 
@@ -237,8 +275,12 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
   };
 
   const handleSceneChange = async (sceneId: number | null) => {
+    invalidateRequests();
+    const request = sceneRequest;
     selectedSceneId.value = sceneId;
     selectedEntityId.value = null;
+    entities.value = [];
+    scopedSceneResources.value = [];
     scopedEntityResources.value = [];
     resetLocalState();
 
@@ -251,40 +293,135 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
     loadingSceneDetail.value = true;
     try {
       const detail = await loadSceneDetail(sceneId);
-      syncSceneScopedData(detail);
+      if (
+        disposed ||
+        request !== sceneRequest ||
+        selectedSceneId.value !== sceneId ||
+        scopeMode.value !== "scene"
+      )
+        return;
+      // A confirmed write may have replaced a cache entry during the await,
+      // even if this read was fulfilled from the local cache.
+      syncSceneScopedData(sceneCache.get(sceneId) ?? detail);
+    } catch (error) {
+      if (!disposed && request === sceneRequest) {
+        scopeFailed.value = true;
+        throw error;
+      }
     } finally {
-      loadingSceneDetail.value = false;
+      if (request === sceneRequest) loadingSceneDetail.value = false;
     }
   };
 
+  const loadEntityResources = async (entityId: number) => {
+    if (entityResourcesCache.has(entityId)) {
+      return entityResourcesCache.get(entityId)!;
+    }
+    const selectedEntity = entities.value.find((item) => item.id === entityId);
+    if (selectedEntity && Array.isArray(selectedEntity.resources)) {
+      const resources = dedupeResources(selectedEntity.resources);
+      entityResourcesCache.set(entityId, resources);
+      return resources;
+    }
+    const version = mutationVersion;
+    const load = ++loadSequence;
+    entityLoads.set(entityId, load);
+    return trackRead(async () => {
+      const response = await getMeta(entityId, { expand: "resources" });
+      const resources = dedupeResources(
+        reconcileResources(response.data.resources || [], version)
+      );
+      if (!disposed && entityLoads.get(entityId) === load)
+        entityResourcesCache.set(entityId, resources);
+      return resources;
+    });
+  };
+
   const handleEntityChange = async (entityId: number | null) => {
+    scopeFailed.value = false;
+    const request = ++entityRequest;
+    const sceneId = selectedSceneId.value;
+    loadingEntityDetail.value = false;
     selectedEntityId.value = entityId;
     scopedEntityResources.value = [];
     resetLocalState();
 
-    if (!entityId) return;
-
-    if (entityResourcesCache.has(entityId)) {
-      scopedEntityResources.value = entityResourcesCache.get(entityId)!;
-      return;
-    }
-
-    const selectedEntity = entities.value.find((item) => item.id === entityId);
-    if (selectedEntity && Array.isArray(selectedEntity.resources)) {
-      const deduped = dedupeResources(selectedEntity.resources);
-      entityResourcesCache.set(entityId, deduped);
-      scopedEntityResources.value = deduped;
-      return;
-    }
+    if (!entityId || !isFilterActive.value) return;
 
     loadingEntityDetail.value = true;
     try {
-      const response = await getMeta(entityId, { expand: "resources" });
-      const deduped = dedupeResources(response.data.resources || []);
-      entityResourcesCache.set(entityId, deduped);
-      scopedEntityResources.value = deduped;
+      const resources = await loadEntityResources(entityId);
+      if (
+        disposed ||
+        request !== entityRequest ||
+        selectedSceneId.value !== sceneId ||
+        selectedEntityId.value !== entityId ||
+        !isFilterActive.value
+      )
+        return;
+      scopedEntityResources.value =
+        entityResourcesCache.get(entityId) ?? resources;
+    } catch (error) {
+      if (!disposed && request === entityRequest) {
+        scopeFailed.value = true;
+        throw error;
+      }
     } finally {
-      loadingEntityDetail.value = false;
+      if (request === entityRequest) loadingEntityDetail.value = false;
+    }
+  };
+
+  const refreshSelectedScope = async () => {
+    const sceneId = selectedSceneId.value;
+    if (!sceneId || !isFilterActive.value || disposed) return;
+    scopeFailed.value = false;
+    const request = ++sceneRequest;
+    const selectedEntity = selectedEntityId.value;
+    const entityVersion = ++entityRequest;
+    loadingSceneDetail.value = true;
+    loadingEntityDetail.value = false;
+    try {
+      const loaded = await loadSceneDetail(sceneId, true);
+      if (
+        disposed ||
+        request !== sceneRequest ||
+        selectedSceneId.value !== sceneId ||
+        !isFilterActive.value
+      )
+        return;
+      const detail = sceneCache.get(sceneId) ?? loaded;
+      syncSceneScopedData(detail);
+      detail.metas?.forEach((meta) => {
+        entityResourcesCache.delete(meta.id);
+        entityLoads.set(meta.id, ++loadSequence);
+      });
+      if (selectedEntity && entityVersion === entityRequest) {
+        if (!entities.value.some((entity) => entity.id === selectedEntity)) {
+          selectedEntityId.value = null;
+          scopedEntityResources.value = [];
+        } else {
+          const resources = await loadEntityResources(selectedEntity);
+          if (
+            !disposed &&
+            request === sceneRequest &&
+            entityVersion === entityRequest &&
+            selectedEntityId.value === selectedEntity
+          )
+            scopedEntityResources.value =
+              entityResourcesCache.get(selectedEntity) ?? resources;
+        }
+      }
+    } catch (error) {
+      if (
+        !disposed &&
+        request === sceneRequest &&
+        entityVersion === entityRequest
+      ) {
+        scopeFailed.value = true;
+        throw error;
+      }
+    } finally {
+      if (request === sceneRequest) loadingSceneDetail.value = false;
     }
   };
 
@@ -322,6 +459,11 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
     );
 
     if (deletedIds.size === 0) return;
+    if (pendingReads) {
+      for (const id of deletedIds) {
+        mutations.push({ version: ++mutationVersion, id, patch: null });
+      }
+    }
 
     scopedSceneResources.value = filterDeletedResources(
       scopedSceneResources.value,
@@ -334,14 +476,18 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
 
     entities.value = entities.value.map((entity) => ({
       ...entity,
-      resources: filterDeletedResources(entity.resources, deletedIds),
+      resources: Array.isArray(entity.resources)
+        ? filterDeletedResources(entity.resources, deletedIds)
+        : undefined,
     }));
 
     sceneCache.forEach((detail) => {
       detail.resources = filterDeletedResources(detail.resources, deletedIds);
       detail.metas = detail.metas?.map((meta) => ({
         ...meta,
-        resources: filterDeletedResources(meta.resources, deletedIds),
+        resources: Array.isArray(meta.resources)
+          ? filterDeletedResources(meta.resources, deletedIds)
+          : undefined,
       }));
     });
 
@@ -353,14 +499,36 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
     });
   };
 
-  watch(
-    showSceneSelect,
-    async (visible) => {
-      if (!visible || scenes.value.length > 0 || loadingScenes.value) return;
-      await loadScenes();
-    },
-    { immediate: true }
-  );
+  const updateResourceById = (
+    id: number | string,
+    patch: Partial<ResourceInfo>
+  ) => {
+    const resourceId = Number(id);
+    if (!Number.isFinite(resourceId)) return;
+    const since = mutationVersion;
+    mutations.push({ version: ++mutationVersion, id: resourceId, patch });
+    scopedSceneResources.value = reconcileResources(
+      scopedSceneResources.value,
+      since
+    );
+    scopedEntityResources.value = reconcileResources(
+      scopedEntityResources.value,
+      since
+    );
+    entities.value = entities.value.map((entity) => ({
+      ...entity,
+      resources: Array.isArray(entity.resources)
+        ? reconcileResources(entity.resources, since)
+        : undefined,
+    }));
+    sceneCache.forEach((detail, sceneId) => {
+      sceneCache.set(sceneId, reconcileScene(detail, since));
+    });
+    entityResourcesCache.forEach((resources, entityId) => {
+      entityResourcesCache.set(entityId, reconcileResources(resources, since));
+    });
+    if (!pendingReads) mutations.length = 0;
+  };
 
   return {
     scopeMode,
@@ -369,6 +537,7 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
     scenes,
     entities,
     loadingScenes,
+    scopeFailed,
     loadingSceneDetail,
     loadingEntityDetail,
     isFilterActive,
@@ -384,6 +553,8 @@ export function useResourceScopeFilter(resourceType: string, pageSize = 24) {
     handleScopedSort,
     handleScopedPageChange,
     removeResourcesByIds,
+    updateResourceById,
+    refreshSelectedScope,
     loadScenes,
   };
 }

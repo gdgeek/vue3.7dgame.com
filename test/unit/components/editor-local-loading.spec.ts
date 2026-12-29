@@ -102,10 +102,19 @@ describe("local editor loading", () => {
 
   it("loads dependent toolbar buttons independently while server history stays usable", async () => {
     const state = reactive({ loading: true, blocked: true });
+    const studio = reactive({ embedded: false, editable: false });
     const onRun = vi.fn();
     const onVersions = vi.fn();
     const onScript = vi.fn();
     const onPublications = vi.fn();
+    let finishSave!: (saved: boolean) => void;
+    const onSave = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishSave = resolve;
+        })
+    );
+    const onPublish = vi.fn(async () => {});
     const toolbar = useEditorVersionToolbar();
     toolbar.registerToolbar("local-loading-test", {
       getLoadingState: () => state,
@@ -113,8 +122,14 @@ describe("local editor loading", () => {
       onOpen: onVersions,
       onOpenScript: onScript,
       onOpenPublications: onPublications,
+      onSave,
+      onPublish,
+      canStudioWrite: () => studio.editable,
     });
-    const app = createApp(EditorVersionToolbar);
+    const app = createApp({
+      render: () =>
+        h(EditorVersionToolbar, { studioEmbedded: studio.embedded }),
+    });
     app.component(
       "ElTooltip",
       defineComponent({
@@ -152,6 +167,15 @@ describe("local editor loading", () => {
       "common.scriptDraft.entry",
       "route.project.scriptEditor",
     ];
+    const saveLabel = "common.button.save";
+    const publishLabel = "verse.view.sceneEditor.publishScene";
+    expect(button(saveLabel)).toBeNull();
+    expect(button(publishLabel)).toBeNull();
+    studio.embedded = true;
+    studio.editable = true;
+    await nextTick();
+    expect(button(saveLabel).disabled).toBe(true);
+    expect(button(publishLabel).disabled).toBe(true);
     for (const label of dependentLabels) {
       expect(button(label).disabled).toBe(true);
       expect(button(label).getAttribute("aria-busy")).toBe("true");
@@ -177,5 +201,46 @@ describe("local editor loading", () => {
     expect(onRun).toHaveBeenCalledOnce();
     expect(onVersions).toHaveBeenCalledOnce();
     expect(onScript).toHaveBeenCalledOnce();
+
+    studio.editable = false;
+    await nextTick();
+    expect(button(saveLabel).disabled).toBe(true);
+    expect(button(publishLabel).disabled).toBe(true);
+    await toolbar.runStudioWrite("save");
+    await toolbar.runStudioWrite("publish");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onPublish).not.toHaveBeenCalled();
+    studio.editable = true;
+    await nextTick();
+    button(saveLabel).click();
+    await nextTick();
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(button(saveLabel).getAttribute("aria-busy")).toBe("true");
+    expect(button(publishLabel).disabled).toBe(true);
+    await toolbar.runStudioWrite("publish");
+    expect(onPublish).not.toHaveBeenCalled();
+    finishSave(true);
+    await Promise.resolve();
+    await nextTick();
+    button(publishLabel).click();
+    expect(onPublish).toHaveBeenCalledOnce();
+
+    toolbar.registerToolbar("local-loading-test", {
+      getLoadingState: () => state,
+      onRunPreview: onRun,
+      onOpen: null,
+      onOpenScript: null,
+      onOpenPublications: null,
+    });
+    await nextTick();
+    expect(button("common.unityPreview.entry")).not.toBeNull();
+    for (const label of [
+      "common.scriptDraft.entry",
+      "route.project.scriptEditor",
+      "common.publicationHistory.title",
+      saveLabel,
+      publishLabel,
+    ])
+      expect(button(label)).toBeNull();
   });
 });

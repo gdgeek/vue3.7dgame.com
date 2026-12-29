@@ -3,28 +3,30 @@
     <!-- Icon button group -->
     <div class="actions-group">
       <button
+        type="button"
         class="icon-btn"
         @click="toggleFullscreen"
         :title="t('ui.fullscreen')"
         :aria-label="t('ui.fullscreen')"
+        :aria-pressed="isFullscreen"
       >
-        <font-awesome-icon
-          :icon="['fas', isFullscreen ? 'compress' : 'expand']"
-        ></font-awesome-icon>
+        <ThemeIcon :name="isFullscreen ? 'compress' : 'expand'"></ThemeIcon>
       </button>
 
       <!-- 主题切换下拉菜单 -->
       <el-dropdown
         @command="handleThemeChange"
         trigger="click"
+        :persistent="false"
         class="theme-dropdown"
       >
         <button
+          type="button"
           class="icon-btn"
           :title="t('ui.switchTheme')"
           :aria-label="t('ui.switchTheme')"
         >
-          <font-awesome-icon :icon="['fas', 'palette']"></font-awesome-icon>
+          <ThemeIcon name="palette"></ThemeIcon>
         </button>
         <template #dropdown>
           <el-dropdown-menu class="theme-menu">
@@ -33,9 +35,10 @@
               :key="theme.name"
               :command="theme.name"
               :class="{ 'is-active': currentThemeName === theme.name }"
+              v-bind="{ 'aria-current': currentThemeName === theme.name }"
             >
               <div class="theme-item">
-                <div class="theme-preview-mini" :class="theme.name"></div>
+                <ThemeMenuPreview :name="theme.name"></ThemeMenuPreview>
                 <div class="theme-info">
                   <span class="theme-name">{{ theme.displayName }}</span>
                   <span class="theme-desc">{{ theme.description }}</span>
@@ -57,9 +60,11 @@
       <el-dropdown
         @command="handleLanguageChange"
         trigger="click"
+        :persistent="false"
         class="language-dropdown"
       >
         <button
+          type="button"
           class="icon-btn"
           :title="t('ui.language')"
           :aria-label="t('ui.language')"
@@ -73,9 +78,12 @@
               :key="lang.value"
               :command="lang.value"
               :class="{ 'is-active': currentLocale === lang.value }"
+              v-bind="{ 'aria-current': currentLocale === lang.value }"
             >
               <div class="language-item">
-                <span class="language-name">{{ lang.label }}</span>
+                <span class="language-name" :lang="lang.value">{{
+                  lang.label
+                }}</span>
                 <span
                   v-if="currentLocale === lang.value"
                   class="language-check"
@@ -94,9 +102,11 @@
     <el-dropdown
       class="compact-actions-dropdown"
       trigger="click"
+      :persistent="false"
       @command="handleCompactCommand"
     >
       <button
+        type="button"
         class="icon-btn compact-actions-trigger"
         :title="t('ui.moreActions')"
         :aria-label="t('ui.moreActions')"
@@ -106,10 +116,10 @@
       <template #dropdown>
         <el-dropdown-menu class="compact-actions-menu">
           <el-dropdown-item command="fullscreen">
-            <font-awesome-icon
+            <ThemeIcon
               class="compact-menu-icon"
-              :icon="['fas', isFullscreen ? 'compress' : 'expand']"
-            ></font-awesome-icon>
+              :name="isFullscreen ? 'compress' : 'expand'"
+            ></ThemeIcon>
             {{ t("ui.fullscreen") }}
           </el-dropdown-item>
 
@@ -120,7 +130,13 @@
             v-for="theme in availableThemes"
             :key="`compact-theme-${theme.name}`"
             :command="`theme:${theme.name}`"
+            :class="{ 'is-active': currentThemeName === theme.name }"
+            v-bind="{ 'aria-current': currentThemeName === theme.name }"
           >
+            <ThemeMenuPreview
+              v-if="currentThemeName !== 'standard'"
+              :name="theme.name"
+            ></ThemeMenuPreview>
             <span class="compact-menu-label">{{ theme.displayName }}</span>
             <font-awesome-icon
               v-if="currentThemeName === theme.name"
@@ -136,8 +152,12 @@
             v-for="lang in languages"
             :key="`compact-language-${lang.value}`"
             :command="`language:${lang.value}`"
+            :class="{ 'is-active': currentLocale === lang.value }"
+            v-bind="{ 'aria-current': currentLocale === lang.value }"
           >
-            <span class="compact-menu-label">{{ lang.label }}</span>
+            <span class="compact-menu-label" :lang="lang.value">{{
+              lang.label
+            }}</span>
             <font-awesome-icon
               v-if="currentLocale === lang.value"
               class="compact-menu-check"
@@ -151,6 +171,8 @@
 </template>
 
 <script setup lang="ts">
+import ThemeIcon from "@/components/ThemeIcon.vue";
+import ThemeMenuPreview from "./ThemeMenuPreview.vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { useTheme } from "@/composables/useTheme";
@@ -224,6 +246,16 @@ const handleCompactCommand = async (command: string) => {
 
 :global(.compact-actions-menu) {
   min-width: 220px;
+}
+
+// 下拉框由 Element Plus 挂到 body。小屏和低窗口也应能选到最后一项。
+:global(.el-dropdown-menu.compact-actions-menu),
+:global(.el-dropdown-menu.language-menu),
+:global(.el-dropdown-menu.theme-menu) {
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
 }
 
 :global(.compact-actions-menu .el-dropdown-menu__item) {
@@ -304,166 +336,6 @@ const handleCompactCommand = async (command: string) => {
   align-items: center;
   width: 100%;
   padding: 10px 12px;
-}
-
-.theme-preview-mini {
-  position: relative;
-  display: flex;
-  flex-shrink: 0;
-  width: 40px;
-  height: 28px;
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-
-  // 日间模式
-  &.modern-blue {
-    background: linear-gradient(90deg, #fff 30%, #f0f4f8 30%);
-
-    &::after {
-      position: absolute;
-      top: 4px;
-      right: 4px;
-      width: 12px;
-      height: 8px;
-      content: "";
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      border-radius: 2px;
-    }
-  }
-
-  // 夜间模式
-  &.deep-space {
-    background: linear-gradient(90deg, #080a0f 30%, #0b0e14 30%);
-
-    &::after {
-      position: absolute;
-      top: 4px;
-      right: 4px;
-      width: 12px;
-      height: 8px;
-      content: "";
-      background: #151921;
-      border: 1px solid #21262d;
-      border-radius: 2px;
-    }
-
-    &::before {
-      position: absolute;
-      top: 6px;
-      left: 4px;
-      width: 3px;
-      height: 3px;
-      content: "";
-      background: #2d68ff;
-      border-radius: 50%;
-    }
-  }
-
-  // 赛博科技
-  &.cyber-tech {
-    background: linear-gradient(90deg, #080a0f 30%, #0b0e14 30%);
-    border-color: rgb(0 242 255 / 30%);
-
-    &::after {
-      position: absolute;
-      top: 4px;
-      right: 4px;
-      width: 12px;
-      height: 8px;
-      content: "";
-      background: rgb(18 24 32 / 85%);
-      border: 1px solid rgb(0 242 255 / 20%);
-      border-radius: 2px;
-      box-shadow: 0 0 4px rgb(0 242 255 / 30%);
-    }
-  }
-
-  // 教育友好
-  &.edu-friendly {
-    background: #fff8f5;
-
-    &::before {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      width: 30%;
-      content: "";
-      background: linear-gradient(180deg, #ff6b35, #ffb347);
-    }
-
-    &::after {
-      position: absolute;
-      top: 4px;
-      right: 4px;
-      width: 12px;
-      height: 8px;
-      content: "";
-      background: #fff;
-      border: 2px solid #ffe4db;
-      border-radius: 4px;
-    }
-  }
-
-  // 新粗犷主义
-  &.neo-brutalism {
-    background: #fafaf8;
-    border: 2px solid #000;
-    border-radius: 2px;
-
-    &::before {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      width: 30%;
-      content: "";
-      background: #fff;
-      border-right: 2px solid #000;
-    }
-
-    &::after {
-      position: absolute;
-      top: 4px;
-      right: 4px;
-      width: 10px;
-      height: 6px;
-      content: "";
-      background: #fff000;
-      border: 1px solid #000;
-      box-shadow: 2px 2px 0 #000;
-    }
-  }
-
-  // 极简纯净
-  &.minimal-pure {
-    background: #fff;
-    border-radius: 0;
-
-    &::before {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      width: 30%;
-      content: "";
-      background: #fafafa;
-      border-right: 1px solid #e0e0e0;
-    }
-
-    &::after {
-      position: absolute;
-      top: 4px;
-      right: 4px;
-      width: 12px;
-      height: 8px;
-      content: "";
-      background: #fff;
-      border: 1px solid #e0e0e0;
-    }
-  }
 }
 
 .theme-info {

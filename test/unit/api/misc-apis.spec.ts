@@ -35,43 +35,40 @@ describe("Upload API", () => {
     uploadFile = (await import("@/api/v1/upload")).uploadFile;
   });
 
-  it("calls POST /v1/upload/file", async () => {
-    await uploadFile({ name: "file.png" });
-    expect(request).toHaveBeenCalledWith(
-      expect.objectContaining({ url: "/v1/upload/file", method: "post" })
-    );
+  function makePayload() {
+    const form = new FormData();
+    form.append("file", new File(["contents"], "photo.png"));
+    return form;
+  }
+
+  it("posts multipart data to the file endpoint without cloning the form", async () => {
+    const data = makePayload();
+    await uploadFile(data);
+    expect(request).toHaveBeenCalledWith({
+      url: "/v1/upload/file",
+      method: "post",
+      headers: { "Content-Type": "multipart/form-data" },
+      data,
+    });
+    expect(request.mock.calls[0][0].data).toBe(data);
   });
 
-  it("forwards data payload", async () => {
-    const payload = { name: "photo.jpg", size: 1024 };
-    await uploadFile(payload);
-    expect(request.mock.calls[0][0].data).toEqual(payload);
-  });
-
-  it("calls logger.error with 'uploadFile' label", async () => {
+  it("returns the response without logging file data", async () => {
     const { logger } = await import("@/utils/logger");
-    await uploadFile("test-data");
-    expect(logger.error).toHaveBeenCalledWith("uploadFile");
+    const result = { data: { id: 99, url: "https://cdn/file.png" } };
+    request.mockResolvedValue(result);
+    await expect(uploadFile(makePayload())).resolves.toBe(result);
+    for (const log of Object.values(logger)) expect(log).not.toHaveBeenCalled();
   });
 
-  it("calls logger.error with the actual data", async () => {
+  it("propagates failures without logging the request body", async () => {
     const { logger } = await import("@/utils/logger");
-    const payload = { key: "value" };
-    await uploadFile(payload);
-    expect(logger.error).toHaveBeenCalledWith(payload);
-  });
-
-  it("returns the request result", async () => {
-    const mockResp = { data: { id: 99, url: "https://cdn/file.png" } };
-    request.mockResolvedValue(mockResp);
-    const result = await uploadFile({ name: "file.png" });
-    expect(result).toEqual(mockResp);
-  });
-
-  it("logger.error is called twice per invocation", async () => {
-    const { logger } = await import("@/utils/logger");
-    await uploadFile({ name: "x.glb" });
-    expect(logger.error).toHaveBeenCalledTimes(2);
+    const data = makePayload();
+    const error = { config: { data }, response: { status: 413 } };
+    request.mockRejectedValueOnce(error);
+    await expect(uploadFile(data)).rejects.toBe(error);
+    expect(request).toHaveBeenCalledTimes(1);
+    for (const log of Object.values(logger)) expect(log).not.toHaveBeenCalled();
   });
 });
 

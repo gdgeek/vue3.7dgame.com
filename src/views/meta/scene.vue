@@ -1,10 +1,5 @@
 <template>
-  <div class="verse-scene" :aria-busy="!editorLoading.ready.value">
-    <EditorLoadingOverlay
-      :blocked="!editorLoading.ready.value"
-      :failed="editorLoading.status.value === 'error'"
-      @retry="editorFrameKey += 1"
-    ></EditorLoadingOverlay>
+  <div class="verse-scene" :aria-busy="editorLoading.getState().loading">
     <phototype-dialog
       @selected="selectedPhototype"
       ref="phototypeDialogRef"
@@ -31,7 +26,7 @@
     <el-container class="editor-wrapper">
       <el-main
         class="editor-container"
-        v-bind="{ 'aria-busy': !editorLoading.ready.value }"
+        v-bind="{ 'aria-busy': editorLoading.getState().loading }"
       >
         <EditorLoadingOverlay
           :blocked="!editorLoading.ready.value"
@@ -41,8 +36,9 @@
         ></EditorLoadingOverlay>
         <iframe
           :key="editorFrameKey"
+          :title="t('route.meta.sceneEditor')"
           ref="editor"
-          :inert="!editorLoading.ready.value"
+          :inert="!editorLoading.ready.value || undefined"
           :tabindex="editorLoading.ready.value ? 0 : -1"
           id="editor"
           :src="src"
@@ -291,6 +287,10 @@ import type {
 } from "@/composables/useScriptEditorBase";
 import { useIframeMessaging } from "@/composables/useIframeMessaging";
 import { useSceneSaveGuard } from "@/composables/useSceneSaveGuard";
+import {
+  isStudioEditorEmbedRoute,
+  useStudioEditorBridge,
+} from "@/composables/useStudioEditorBridge";
 import { confirmEditorSave } from "@/utils/confirmEditorSave";
 import {
   sceneWriteFailure,
@@ -341,6 +341,7 @@ import type {
 } from "@/services/webmcp/entity-signal-tools";
 
 import pako from "pako";
+import { onBeforeMount } from "vue";
 import qs from "querystringify";
 
 // 组件状态
@@ -481,8 +482,12 @@ const activateToolbar = () => {
       if (editorLoading.ready.value) openVersionDialog();
     },
     onSave: () => {
-      if (editorLoading.ready.value) void requestManualSceneSave();
+      if (editorLoading.ready.value) return requestManualSceneSave();
     },
+    canStudioWrite: () =>
+      isStudioEditorEmbedRoute(route) &&
+      saveable(metaDetail.value) &&
+      !isSavingVersion.value,
     onOpenScript: () => {
       if (editorLoading.ready.value) void openScriptDrawer();
     },
@@ -1015,7 +1020,8 @@ const sceneDisplayName = (scene: VerseData): string => {
 };
 
 const getEntityScenes = async (
-  verseMetas: unknown
+  verseMetas: unknown,
+  signal: AbortSignal
 ): Promise<EntitySceneItem[]> => {
   const sceneIds = extractEntitySceneIds(verseMetas);
   if (sceneIds.length === 0) return [];
@@ -1027,13 +1033,18 @@ const getEntityScenes = async (
 
   try {
     do {
-      const response = await getVerses({
-        sort: "-updated_at",
-        page,
-        perPage: 100,
-      });
+      const response = await getVerses(
+        {
+          sort: "-updated_at",
+          page,
+          perPage: 100,
+        },
+        signal
+      );
 
+      if (signal.aborted) return [];
       const rows = Array.isArray(response.data) ? response.data : [];
+      if (!rows.length) break;
       rows.forEach((scene) => {
         if (sceneIdSet.has(scene.id) && !sceneNameMap.has(scene.id)) {
           sceneNameMap.set(scene.id, sceneDisplayName(scene));
@@ -1044,7 +1055,7 @@ const getEntityScenes = async (
       page += 1;
     } while (page <= pageCount && sceneNameMap.size < sceneIds.length);
   } catch (error) {
-    logger.error("Failed to load entity scenes", error);
+    if (!signal.aborted) logger.warn("Failed to load entity scenes");
   }
 
   return sceneIds.map((sceneId) => ({
@@ -1128,11 +1139,10 @@ const src = computed(() => {
   };
 
   const url =
-    `${env.editor}/three.js/editor/meta-editor.html` +
+    `${env.editor.replace(/\/+$/, "")}/three.js/editor/meta-editor.html` +
     qs.stringify(query, true);
 
   return url;
-  //return `${env.editor}/three.js/editor/meta-editor.html?language=${appStore.language}&timestamp=${Date.now()}`;
 });
 
 const selectedPhototype = async (
@@ -1217,6 +1227,10 @@ const webMcpRpc = createIframeRpc({
 const requestEditor = webMcpRpc.request;
 const editorLoading = useEditorLoading({
   initialized: editorInitialization.isReady,
+  onTimeout: () => {
+    editorInitialization.cancelPending();
+    webMcpRpc.cancel();
+  },
   target: () => `${id.value}:${src.value}:${editorFrameKey.value}`,
   probe: () => requestEditor("webmcp-get-entity-state"),
 });
@@ -1998,7 +2012,12 @@ const handleMessage = async (e: MessageEvent) => {
 
   switch (msg.type) {
     case "PLUGIN_READY":
-      if (!editorInitialization.acceptReady(payload)) break;
+      if (
+        !editorInitialization.acceptReady(
+          msg.payload === undefined ? {} : msg.payload
+        )
+      )
+        break;
       isSavingVersion.value = false;
       webMcpRpc.cancel("编辑器文档已重新加载");
       webMcpLifecycle?.abort();
@@ -2154,7 +2173,11 @@ const handleMessage = async (e: MessageEvent) => {
 
           router.push({
             path: "/verse/scene",
-            query: { id: sceneId, title: sceneTitle },
+            query: {
+              id: sceneId,
+              title: sceneTitle,
+              ...(isStudioEditorEmbedRoute(route) ? { studioEmbed: "1" } : {}),
+            },
           });
         }
       } else if (event === "upload-cover") {
@@ -2204,10 +2227,19 @@ const refresh = async () => {
   editorLoading.setPhase("data");
   webMcpRpc.cancel("编辑器正在重新初始化");
   try {
-    const metaResponse = await getMeta(ticket.owner, { expand: "verseMetas" });
+    const metaResponse = await getMeta(
+      ticket.owner,
+      { expand: "verseMetas" },
+      ticket.signal
+    );
     if (!editorInitialization.isCurrent(ticket)) return;
     const nextMetaDetail = metaResponse.data as metaInfo;
-    const nextEntityScenes = await getEntityScenes(nextMetaDetail.verseMetas);
+    if (nextMetaDetail?.id !== ticket.owner)
+      throw new Error("Unexpected entity");
+    const nextEntityScenes = await getEntityScenes(
+      nextMetaDetail.verseMetas,
+      ticket.signal
+    );
     if (!editorInitialization.isCurrent(ticket)) return;
     metaDetail.value = nextMetaDetail;
     entityScenes.value = nextEntityScenes;
@@ -2254,11 +2286,11 @@ watch(id, (newId, oldId) => {
 });
 
 // 生命周期钩子
+onBeforeMount(() => window.addEventListener("message", handleMessage));
 onMounted(() => {
   loadSceneDraftState();
   activateToolbar();
   restartAutoSaveTimer();
-  window.addEventListener("message", handleMessage);
   window.addEventListener("beforeunload", handleBeforeUnload);
   void syncUnsavedChangesForBeforeUnload();
   unsavedCheckPollingTimer = window.setInterval(() => {
@@ -3525,22 +3557,41 @@ onDeactivated(() => {
   webMcpRpc.cancel();
 });
 
-onBeforeRouteLeave(async (_to, _from, next) => {
-  if (!((await scriptDrawer.value?.resolveBeforeLeave()) ?? true)) {
-    next(false);
-    return;
-  }
-  const canLeave = await resolveUnsavedBeforeLeave();
-  if (canLeave) await scriptDrawer.value?.closeAfterNavigation();
-  next(canLeave);
-});
-
-onBeforeRouteUpdate(async (to, from) => {
-  if (to.query.id === from.query.id) return true;
+const prepareEditorClose = async () => {
   if (!((await scriptDrawer.value?.resolveBeforeLeave()) ?? true)) return false;
   if (!(await resolveUnsavedBeforeLeave())) return false;
   await scriptDrawer.value?.closeAfterNavigation();
   return true;
+};
+
+useStudioEditorBridge({
+  kind: "entity",
+  id: () => id.value,
+  enabled: () => isStudioEditorEmbedRoute(route),
+  title: () => {
+    const entity = metaDetail.value as metaInfo | null;
+    return entity?.id === id.value ? entity.title : undefined;
+  },
+  dirty: () => {
+    const scriptState = scriptDrawer.value?.getState();
+    return (
+      hasUnsavedChangesBeforeUnload.value ||
+      isSavingVersion.value ||
+      !!scriptState?.dirty ||
+      !!scriptState?.saving
+    );
+  },
+  prepareClose: prepareEditorClose,
+});
+onBeforeRouteLeave(prepareEditorClose);
+
+onBeforeRouteUpdate(async (to, from) => {
+  if (
+    to.query.id === from.query.id &&
+    to.query.studioEmbed === from.query.studioEmbed
+  )
+    return true;
+  return prepareEditorClose();
 });
 
 watch(toolbarStatus, (status) => {
@@ -3586,7 +3637,8 @@ onBeforeUnmount(() => {
 .verse-scene {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 60px);
+  height: calc(100vh - var(--app-navbar-height, 60px));
+  height: calc(100dvh - var(--app-navbar-height, 60px));
   overflow: hidden;
   border-radius: 0 !important;
 }

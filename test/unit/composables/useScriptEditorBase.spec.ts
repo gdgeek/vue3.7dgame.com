@@ -205,7 +205,7 @@ describe("useScriptEditorBase", () => {
       unmount();
     });
 
-    it("新脚本会话会主动重试 INIT，并在首个工作区更新后停止", async () => {
+    it("等待真实 READY，一次初始化，慢速工作区不会被重复 INIT 重置", async () => {
       vi.useFakeTimers();
       try {
         const onReady = vi.fn();
@@ -221,10 +221,19 @@ describe("useScriptEditorBase", () => {
           "verse:3520"
         );
 
-        await vi.advanceTimersByTimeAsync(0);
-        expect(onReady).toHaveBeenCalledTimes(1);
-
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(onReady).not.toHaveBeenCalled();
         const hostSessionId = result.getEditorInitState()!.hostSessionId;
+        const ready = {
+          source: contentWindow,
+          origin: "https://blockly.test",
+          data: { type: "PLUGIN_READY", payload: { hostSessionId } },
+        } as unknown as MessageEvent;
+        await result.handleMessage(ready);
+        await result.handleMessage(ready);
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(onReady).toHaveBeenCalledTimes(1);
+        expect(result.editorContentReady.value).toBe(false);
         await result.handleMessage({
           source: contentWindow,
           origin: "https://blockly.test",
@@ -244,6 +253,7 @@ describe("useScriptEditorBase", () => {
 
         await vi.advanceTimersByTimeAsync(3000);
         expect(onReady).toHaveBeenCalledTimes(1);
+        expect(result.editorContentReady.value).toBe(true);
         unmount();
       } finally {
         vi.useRealTimers();
@@ -481,18 +491,40 @@ describe("useScriptEditorBase", () => {
   // handleMessage
   // ----------------------------------------------------------------
   describe("handleMessage", () => {
-    it("iframe load 可作为 READY 的幂等本地兜底", () => {
+    const readyEvent = (source: Window) =>
+      ({
+        source,
+        origin: "https://blockly.test",
+        data: { type: "PLUGIN_READY" },
+      }) as unknown as MessageEvent;
+
+    it("iframe load 或 READY 之前的工作区更新不会解除编辑锁", async () => {
       const onReady = vi.fn();
       const { result, unmount } = withSetup(() =>
         useScriptEditorBase(makeOptions({ onReady }))
       );
-
-      result.handleEditorFrameLoad();
-      result.handleEditorFrameLoad();
-
-      expect(onReady).toHaveBeenCalledOnce();
-      expect(result.isReady()).toBe(true);
-      unmount();
+      const frame = document.createElement("iframe");
+      document.body.appendChild(frame);
+      result.editor.value = frame;
+      try {
+        frame.dispatchEvent(new Event("load"));
+        await result.handleMessage(
+          new MessageEvent("message", {
+            origin: "https://blockly.test",
+            source: frame.contentWindow,
+            data: {
+              type: "EVENT",
+              payload: { event: "update", lua: "", js: "", blocklyData: {} },
+            },
+          })
+        );
+        expect(onReady).not.toHaveBeenCalled();
+        expect(result.editorContentReady.value).toBe(false);
+        expect(result.isReady()).toBe(false);
+      } finally {
+        unmount();
+        frame.remove();
+      }
     });
 
     it("在组件挂载 iframe 前注册 message 监听器", () => {
@@ -516,7 +548,7 @@ describe("useScriptEditorBase", () => {
       app.unmount();
     });
 
-    it("接受带当前会话令牌的 READY，即使 iframe ref 尚未更新", async () => {
+    it("错误窗口即使携带本次会话标识也不能完成 READY", async () => {
       const onReady = vi.fn();
       const { result, unmount } = withSetup(() =>
         useScriptEditorBase(makeOptions({ onReady }))
@@ -537,8 +569,8 @@ describe("useScriptEditorBase", () => {
         },
       } as MockMessageEvent as MessageEvent);
 
-      expect(onReady).toHaveBeenCalledOnce();
-      expect(result.isReady()).toBe(true);
+      expect(onReady).not.toHaveBeenCalled();
+      expect(result.isReady()).toBe(false);
       unmount();
     });
 
@@ -1236,6 +1268,7 @@ describe("useScriptEditorBase", () => {
         { lua: "saved", js: "saved", blocklyData: { v: 0 } },
         "meta:1"
       );
+      await result.handleMessage(readyEvent(contentWindow));
       await result.handleMessage({
         source: contentWindow,
         origin: "https://blockly.test",
@@ -1275,6 +1308,7 @@ describe("useScriptEditorBase", () => {
       const contentWindow = window as unknown as Window;
       result.editor.value = { contentWindow } as HTMLIFrameElement;
 
+      await result.handleMessage(readyEvent(contentWindow));
       await result.handleMessage({
         source: contentWindow,
         origin: "https://blockly.test",
@@ -1298,6 +1332,7 @@ describe("useScriptEditorBase", () => {
       const originalPostMessage = contentWindow.postMessage;
       contentWindow.postMessage = vi.fn();
       result.editor.value = { contentWindow } as HTMLIFrameElement;
+      await result.handleMessage(readyEvent(contentWindow));
       const savePromise = result.save();
 
       await result.handleMessage({
@@ -1328,6 +1363,7 @@ describe("useScriptEditorBase", () => {
       );
       const contentWindow = window as unknown as Window;
       result.editor.value = { contentWindow } as HTMLIFrameElement;
+      await result.handleMessage(readyEvent(contentWindow));
       const payload = {
         event: "update",
         lua: "unsafe",
@@ -1362,6 +1398,7 @@ describe("useScriptEditorBase", () => {
         postMessage: vi.fn(),
       }) as unknown as Window;
       result.editor.value = { contentWindow } as HTMLIFrameElement;
+      await result.handleMessage(readyEvent(contentWindow));
       const directResponse = (v: number) =>
         result.handleMessage({
           source: contentWindow,
@@ -1410,6 +1447,7 @@ describe("useScriptEditorBase", () => {
       );
       const sessionId = result.getEditorInitState()!.hostSessionId;
 
+      await result.handleMessage(readyEvent(messageSource));
       await result.handleMessage({
         source: messageSource,
         origin: "https://blockly.test",
