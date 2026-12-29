@@ -8,7 +8,9 @@ type EditorVersionToolbarState = {
   owner: string | null;
   status: EditorToolbarStatus;
   getLoadingState: (() => { loading: boolean; blocked: boolean }) | null;
+  getUnsavedChanges: (() => boolean) | null;
   onRunPreview: (() => void) | null;
+  isPreparingWebXR: (() => boolean) | null;
   onSave: (() => void | Promise<boolean>) | null;
   onPublish: (() => Promise<void>) | null;
   canStudioWrite: (() => boolean) | null;
@@ -23,7 +25,9 @@ const state = reactive<EditorVersionToolbarState>({
   owner: null,
   status: "saved",
   getLoadingState: null,
+  getUnsavedChanges: null,
   onRunPreview: null,
+  isPreparingWebXR: null,
   onSave: null,
   onPublish: null,
   canStudioWrite: null,
@@ -40,7 +44,9 @@ const resetState = () => {
   state.owner = null;
   state.status = "saved";
   state.getLoadingState = null;
+  state.getUnsavedChanges = null;
   state.onRunPreview = null;
+  state.isPreparingWebXR = null;
   state.onSave = null;
   state.onPublish = null;
   state.canStudioWrite = null;
@@ -60,7 +66,9 @@ export const useEditorVersionToolbar = () => {
     state.owner = owner;
     state.status = payload.status || "saved";
     state.getLoadingState = payload.getLoadingState || null;
+    state.getUnsavedChanges = payload.getUnsavedChanges || null;
     state.onRunPreview = payload.onRunPreview || null;
+    state.isPreparingWebXR = payload.isPreparingWebXR || null;
     state.onSave = payload.onSave || null;
     state.onPublish = payload.onPublish || null;
     state.canStudioWrite = payload.canStudioWrite || null;
@@ -87,7 +95,7 @@ export const useEditorVersionToolbar = () => {
 
   const runPreview = () => {
     if (state.getLoadingState?.().blocked) return;
-    state.onRunPreview?.();
+    if (!state.isPreparingWebXR?.()) state.onRunPreview?.();
   };
 
   const openScript = () => {

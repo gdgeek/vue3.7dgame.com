@@ -114,7 +114,11 @@ class SubtitleEditor implements SubtitleEditorHandle {
   private rows = new Map<string, HTMLDivElement>();
   private rafPending = false;
 
-  constructor(container: HTMLElement, input: SubtitleInput, opts: SubtitleEditorOptions) {
+  constructor(
+    container: HTMLElement,
+    input: SubtitleInput,
+    opts: SubtitleEditorOptions
+  ) {
     this.opts = opts;
     if (opts.locale) setLocale(opts.locale);
     injectStyles();
@@ -172,7 +176,9 @@ class SubtitleEditor implements SubtitleEditorHandle {
     }
     fmt.value = this.doc.format;
     fmt.title = t("format");
-    fmt.addEventListener("change", () => this.setFormat(fmt.value as SubtitleFormat));
+    fmt.addEventListener("change", () =>
+      this.setFormat(fmt.value as SubtitleFormat)
+    );
     bar.appendChild(fmt);
 
     bar.appendChild(this.button(t("loadVideo"), () => this.pickVideo()));
@@ -247,7 +253,10 @@ class SubtitleEditor implements SubtitleEditorHandle {
     const scrollTop = this.scrollEl.scrollTop;
     const viewH = this.scrollEl.clientHeight || 400;
     const first = Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN);
-    const last = Math.min(cues.length - 1, Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN);
+    const last = Math.min(
+      cues.length - 1,
+      Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN
+    );
 
     const needed = new Set<string>();
     for (let i = first; i <= last; i += 1) {
@@ -288,14 +297,27 @@ class SubtitleEditor implements SubtitleEditorHandle {
   private fillRow(row: HTMLDivElement, cue: Cue, index: number): void {
     const sep = this.doc.format === "vtt" ? "." : ",";
     (row.children[0] as HTMLElement).textContent = String(index + 1);
-    (row.children[1] as HTMLElement).textContent = formatTimestamp(cue.startMs, sep);
-    (row.children[2] as HTMLElement).textContent = formatTimestamp(cue.endMs, sep);
-    (row.children[3] as HTMLElement).textContent = ((cue.endMs - cue.startMs) / 1000).toFixed(1);
+    (row.children[1] as HTMLElement).textContent = formatTimestamp(
+      cue.startMs,
+      sep
+    );
+    (row.children[2] as HTMLElement).textContent = formatTimestamp(
+      cue.endMs,
+      sep
+    );
+    (row.children[3] as HTMLElement).textContent = (
+      (cue.endMs - cue.startMs) /
+      1000
+    ).toFixed(1);
     const c = cps(cue);
     const cpsCell = row.children[4] as HTMLElement;
     cpsCell.textContent = c ? c.toFixed(0) : "";
-    cpsCell.className = "se-cell se-cps" + (c > CPS_BAD ? " bad" : c > CPS_WARN ? " warn" : "");
-    (row.children[5] as HTMLElement).textContent = cue.text.replace(/\n/g, " ⏎ ");
+    cpsCell.className =
+      "se-cell se-cps" + (c > CPS_BAD ? " bad" : c > CPS_WARN ? " warn" : "");
+    (row.children[5] as HTMLElement).textContent = cue.text.replace(
+      /\n/g,
+      " ⏎ "
+    );
     row.classList.toggle("sel", cue.id === this.selectedId);
     row.classList.toggle("playing", cue.id === this.playingId);
   }
@@ -310,7 +332,8 @@ class SubtitleEditor implements SubtitleEditorHandle {
 
   private select(id: string): void {
     if (this.selectedId === id) return;
-    const invalidTime = this.detailEl.querySelector<HTMLInputElement>("input:invalid");
+    const invalidTime =
+      this.detailEl.querySelector<HTMLInputElement>("input:invalid");
     if (invalidTime) {
       invalidTime.reportValidity();
       return;
@@ -330,7 +353,8 @@ class SubtitleEditor implements SubtitleEditorHandle {
     const viewTop = this.scrollEl.scrollTop;
     const viewH = this.scrollEl.clientHeight;
     if (top < viewTop) this.scrollEl.scrollTop = top;
-    else if (top + ROW_H > viewTop + viewH) this.scrollEl.scrollTop = top + ROW_H - viewH;
+    else if (top + ROW_H > viewTop + viewH)
+      this.scrollEl.scrollTop = top + ROW_H - viewH;
   }
 
   private renderDetail(): void {
@@ -346,31 +370,45 @@ class SubtitleEditor implements SubtitleEditorHandle {
       this.timeField(t("start"), formatTimestamp(cue.startMs, sep), (v) => {
         const ms = parseTimestamp(v);
         if (!Number.isNaN(ms)) this.updateCue(cue.id, { startMs: ms });
-      }),
+      })
     );
     times.appendChild(
       this.timeField(t("end"), formatTimestamp(cue.endMs, sep), (v) => {
         const ms = parseTimestamp(v);
         if (!Number.isNaN(ms)) this.updateCue(cue.id, { endMs: ms });
-      }),
+      })
     );
-    if (!this.opts.standaloneSrt) times.appendChild(
-      this.timeField(t("duration"), ((cue.endMs - cue.startMs) / 1000).toFixed(3), (v) => {
-        const secs = parseFloat(v);
-        if (!Number.isNaN(secs)) this.updateCue(cue.id, { endMs: cue.startMs + Math.round(secs * 1000) });
-      }),
-    );
+    if (!this.opts.standaloneSrt)
+      times.appendChild(
+        this.timeField(
+          t("duration"),
+          ((cue.endMs - cue.startMs) / 1000).toFixed(3),
+          (v) => {
+            const secs = parseFloat(v);
+            if (!Number.isNaN(secs))
+              this.updateCue(cue.id, {
+                endMs: cue.startMs + Math.round(secs * 1000),
+              });
+          }
+        )
+      );
     this.detailEl.appendChild(times);
 
     const ta = document.createElement("textarea");
     ta.value = cue.text;
     ta.setAttribute("aria-label", t("text"));
     ta.spellcheck = false;
-    ta.addEventListener("input", () => this.updateCue(cue.id, { text: ta.value }, /*fromText*/ true));
+    ta.addEventListener("input", () =>
+      this.updateCue(cue.id, { text: ta.value }, /*fromText*/ true)
+    );
     this.detailEl.appendChild(ta);
   }
 
-  private timeField(label: string, value: string, onCommit: (v: string) => void): HTMLElement {
+  private timeField(
+    label: string,
+    value: string,
+    onCommit: (v: string) => void
+  ): HTMLElement {
     const wrap = el("label", "se-field", label);
     const input = document.createElement("input");
     input.value = value;
@@ -400,7 +438,8 @@ class SubtitleEditor implements SubtitleEditorHandle {
   }
 
   private addCue(): void {
-    const invalidTime = this.detailEl.querySelector<HTMLInputElement>("input:invalid");
+    const invalidTime =
+      this.detailEl.querySelector<HTMLInputElement>("input:invalid");
     if (invalidTime) {
       invalidTime.reportValidity();
       return;
@@ -409,7 +448,9 @@ class SubtitleEditor implements SubtitleEditorHandle {
     const sel = this.selectedCue();
     const startMs = sel ? sel.endMs : (this.video?.currentTime ?? 0) * 1000;
     const cue = blankCue(Math.round(startMs));
-    const insertAt = sel ? this.doc.cues.indexOf(sel) + 1 : this.doc.cues.length;
+    const insertAt = sel
+      ? this.doc.cues.indexOf(sel) + 1
+      : this.doc.cues.length;
     this.doc.cues.splice(insertAt, 0, cue);
     this.renderList();
     this.select(cue.id);
@@ -545,7 +586,10 @@ class SubtitleEditor implements SubtitleEditorHandle {
 
   private onKeydown = (e: KeyboardEvent): void => {
     const target = e.target as HTMLElement;
-    const typing = target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT";
+    const typing =
+      target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.tagName === "SELECT";
     if (typing) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -564,7 +608,10 @@ class SubtitleEditor implements SubtitleEditorHandle {
 
   private moveSelection(delta: number): void {
     const i = this.doc.cues.findIndex((c) => c.id === this.selectedId);
-    const next = Math.max(0, Math.min(this.doc.cues.length - 1, (i < 0 ? 0 : i) + delta));
+    const next = Math.max(
+      0,
+      Math.min(this.doc.cues.length - 1, (i < 0 ? 0 : i) + delta)
+    );
     const cue = this.doc.cues[next];
     if (cue) this.select(cue.id);
   }
@@ -625,7 +672,7 @@ function el(tag: string, className = "", text = ""): HTMLElement {
 export function createSubtitleEditor(
   container: HTMLElement,
   input: SubtitleInput,
-  opts: SubtitleEditorOptions = {},
+  opts: SubtitleEditorOptions = {}
 ): SubtitleEditorHandle {
   return new SubtitleEditor(container, input, opts);
 }

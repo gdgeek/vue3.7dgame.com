@@ -101,10 +101,15 @@ export function setupPermission() {
       if (
         resume &&
         to.path === window.location.pathname &&
-        (to.path === "/site/login" || to.path.startsWith("/web/"))
+        (to.path === "/site/login" ||
+          to.path === "/site/register" ||
+          to.path.startsWith("/web/"))
       ) {
         const version = authClient.getSessionVersion();
-        const target = await afterSignIn(to.query.redirect, () =>
+        // The retired registration page never accepts legacy redirect inputs.
+        const redirect =
+          to.path === "/site/register" ? undefined : to.query.redirect;
+        const target = await afterSignIn(redirect, () =>
           useUserStore().getUserInfo()
         ).catch(() => undefined);
         // A marker authorizes no route. The replacement navigation still
@@ -175,37 +180,37 @@ export function setupPermission() {
               )
             : [];
 
+          const protectedPage =
+            requiredCapabilities.length > 0 ||
+            requiredRoles.length > 0 ||
+            to.meta.requiresOrganization === true;
+
           // Redirect routes do not run their own guards. Preserve the existing
           // phototype capability on direct plugin URLs and legacy bookmarks.
           if (to.params.pluginId === PHOTOTYPE_PLUGIN_ID) {
             requiredCapabilities.push(PHOTOTYPE_CAPABILITY);
           }
 
-          if (
-            requiredCapabilities.length > 0 ||
-            requiredRoles.length > 0 ||
-            to.meta.requiresOrganization === true
-          ) {
+          if (protectedPage || requiredCapabilities.length) {
             const userStore = useUserStore();
-            let userInfo = userStore.userInfo;
-
-            if (!userInfo && typeof userStore.getUserInfo === "function") {
-              try {
-                const loadedUserInfo = await userStore.getUserInfo();
-                if (loadedUserInfo) userInfo = loadedUserInfo;
-              } catch (error) {
-                if (cancelIfSessionChanged()) return;
-                next(
-                  isTransientProfileError(error)
-                    ? profileRecoveryRoute(to.fullPath)
-                    : "/401"
-                );
-                NProgress.done();
-                return;
-              }
+            // Native protected pages must re-read current roles. In the iframe
+            // host this is only an early denial: usePluginRoute checks the live
+            // plugin session before mounting, including after a role change.
+            let userInfo = protectedPage ? null : userStore.userInfo;
+            try {
+              userInfo ??= (await userStore.getUserInfo()) ?? null;
+            } catch (error) {
               if (cancelIfSessionChanged()) return;
+              next(
+                isTransientProfileError(error)
+                  ? profileRecoveryRoute(to.fullPath)
+                  : "/401"
+              );
+              NProgress.done();
+              return;
             }
 
+            if (cancelIfSessionChanged()) return;
             const hasAccess =
               requiredCapabilities.length > 0
                 ? hasRouteCapabilityAccess(userInfo, requiredCapabilities)
@@ -271,9 +276,8 @@ function redirectToLogin(
   to: RouteLocationNormalized,
   next: NavigationGuardNext
 ) {
-  const params = new URLSearchParams(to.query as Record<string, string>);
-  const queryString = params.toString();
-  const redirect = queryString ? `${to.path}?${queryString}` : to.path;
+  // Vue Router already encoded nested plugin links, repeated keys and hashes.
+  const redirect = to.fullPath;
   next(`/web/index?redirect=${encodeURIComponent(redirect)}`);
 }
 

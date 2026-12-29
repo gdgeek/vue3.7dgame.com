@@ -37,7 +37,11 @@ const DEFAULT_CONFIG_KEYS = new Set([
   "style",
   "features",
 ]);
-const FEATURE_CONFIG_KEYS = new Set(["voxel", "subtitle", "legacyCompatibility"]);
+const FEATURE_CONFIG_KEYS = new Set([
+  "voxel",
+  "subtitle",
+  "legacyCompatibility",
+]);
 const LOCALIZED_CONFIG_KEYS = new Set([
   "author",
   "description",

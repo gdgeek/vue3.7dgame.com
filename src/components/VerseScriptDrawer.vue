@@ -10,6 +10,7 @@
     save-label-key="verse.view.script.save"
     @closed="$emit('closed')"
     @saved="$emit('saved', $event)"
+    @state-change="$emit('state-change', $event)"
   >
     <template #title="{ title: sceneTitle }">
       <SceneTitle :name="sceneTitle"></SceneTitle>
@@ -21,7 +22,10 @@
 import { defineAsyncComponent, ref } from "vue";
 import EditorScriptDrawer from "./EditorScriptDrawer.vue";
 import SceneTitle from "./SceneTitle.vue";
-import type { ScriptDrawerHandle } from "./script-drawer-types";
+import type {
+  ScriptDrawerHandle,
+  ScriptDrawerStateChange,
+} from "./script-drawer-types";
 
 const VerseScriptEditor = defineAsyncComponent(() =>
   import("@/views/verse/script.vue").then((module) => module.default)
@@ -31,9 +35,13 @@ defineProps<{
   verseId: number;
   title: string;
   sceneData?: unknown;
-  beforePublish?: () => Promise<void>;
+  beforePublish?: () => Promise<void | string>;
 }>();
-defineEmits<{ closed: []; saved: [payload: unknown] }>();
+defineEmits<{
+  closed: [];
+  saved: [payload: unknown];
+  "state-change": [payload: ScriptDrawerStateChange];
+}>();
 const drawer = ref<ScriptDrawerHandle>();
 
 defineExpose({

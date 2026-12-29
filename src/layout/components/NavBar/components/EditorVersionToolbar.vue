@@ -71,6 +71,9 @@ const loadingState = computed(
       blocked: false,
     }
 );
+const preparingWebXR = computed(
+  () => editorVersionToolbarState.isPreparingWebXR?.() ?? false
+);
 const sceneInfoButtonClass = computed(() =>
   isSceneEditor.value && editorVersionToolbarState.status === "dirty"
     ? "toolbar-entry-btn toolbar-entry-btn--scene-info is-dirty"
@@ -148,18 +151,22 @@ const actions = computed<EditorAction[]>(() => [
     ? [
         {
           id: "run",
-          label: t(
-            isSceneEditor.value
-              ? "verse.toolbar.run"
-              : "common.unityPreview.entry"
-          ),
-          tooltip: t("common.unityPreview.entry"),
+          label: editorVersionToolbarState.isPreparingWebXR
+            ? t("verse.toolbar.webxr")
+            : t(
+                isSceneEditor.value
+                  ? "verse.toolbar.run"
+                  : "common.unityPreview.entry"
+              ),
+          tooltip: editorVersionToolbarState.isPreparingWebXR
+            ? t("verse.toolbar.webxr")
+            : t("common.unityPreview.entry"),
           icon: faPlay,
           primary: true,
           class: "toolbar-entry-btn toolbar-entry-btn--run",
           onClick: runPreview,
-          loading: loadingState.value.loading,
-          disabled: loadingState.value.blocked,
+          loading: loadingState.value.loading || preparingWebXR.value,
+          disabled: loadingState.value.blocked || preparingWebXR.value,
         },
       ]
     : []),

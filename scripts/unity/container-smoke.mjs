@@ -95,6 +95,30 @@ try {
   assert.ok(
     !embed.headers["content-security-policy"].includes("plugins.xrugc.com")
   );
+  assert.doesNotMatch(
+    embed.headers["content-security-policy"],
+    /webgl\.7dgame\.com/
+  );
+  for (const [host, staticAssetsAllowed] of [
+    ["d.dev.xrugc.com", true],
+    ["d.xrugc.com", true],
+    ["d.xiading.cc", false],
+    ["d.xrugc.com.example.test", false],
+  ]) {
+    const runner = await request(`${origin}${active.entrypoint}`, {
+      headers: { Host: host },
+    });
+    assert.equal(runner.status, 200, host);
+    const connectSrc = runner.headers["content-security-policy"]
+      .split(";")
+      .find((directive) => directive.trim().startsWith("connect-src "));
+    assert.ok(connectSrc, `${host} runner must define connect-src`);
+    assert.equal(
+      connectSrc.trim().split(/\s+/).includes("https://webgl.7dgame.com"),
+      staticAssetsAllowed,
+      `${host} runner static asset CSP`
+    );
+  }
   const sw = await request(`${origin}${prefix}sw.js`, { collect: true });
   assert.equal(sw.status, 200);
   assert.equal(
@@ -201,6 +225,7 @@ try {
           "four real Unity files over HTTP",
           "MIME/encoding/Range/404",
           "active pointer/cache policy",
+          "runner CSP for exact static asset hosts",
           "release-scoped SW",
           "old-plugin DNS blocked",
         ],

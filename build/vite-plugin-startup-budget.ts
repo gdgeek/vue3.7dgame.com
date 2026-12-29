@@ -6,6 +6,7 @@ interface Chunk {
   fileName: string;
   imports: string[];
   isEntry: boolean;
+  facadeModuleId?: string | null;
   moduleIds: string[];
 }
 
@@ -21,7 +22,16 @@ const routes = [
 export function measureStartup(chunks: Chunk[]) {
   const byName = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
   const sizes = new Map<string, number>();
-  const entries = chunks.filter((chunk) => chunk.isEntry);
+  // WebXR is a separate document. Count its imports only for that window,
+  // unless a static dependency of the workbench actually references them.
+  const preview = chunks.filter(
+    (chunk) =>
+      chunk.isEntry &&
+      /(?:^|[\\/])webxr\.html$/.test(chunk.facadeModuleId ?? "")
+  );
+  const entries = chunks.filter(
+    (chunk) => chunk.isEntry && !preview.includes(chunk)
+  );
   if (!entries.length) throw new Error("No entry chunk");
   const findModule = (suffix: string) => {
     const chunk = chunks.find((item) =>
@@ -33,12 +43,8 @@ export function measureStartup(chunks: Chunk[]) {
     return chunk;
   };
   const layout = findModule("layout/index.vue");
-  return routes.map(([name, path, limit]) => {
-    const files = new Set(entries);
-    if (path) {
-      files.add(layout);
-      files.add(findModule(path));
-    }
+  const measure = (name: string, initial: Chunk[], limit: number) => {
+    const files = new Set(initial);
     let bytes = 0;
     for (const chunk of files) {
       for (const file of chunk.imports) {
@@ -51,7 +57,16 @@ export function measureStartup(chunks: Chunk[]) {
       bytes += sizes.get(chunk.fileName)!;
     }
     return { name, files: files.size, bytes, limit: limit * 1024 };
-  });
+  };
+  const results = routes.map(([name, path, limit]) =>
+    measure(
+      name,
+      path ? [...entries, layout, findModule(path)] : entries,
+      limit
+    )
+  );
+  if (preview.length) results.push(measure("webxr", preview, routes[0][2]));
+  return results;
 }
 
 export function startupBudget(): Plugin {

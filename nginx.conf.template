@@ -2,10 +2,30 @@
 
 # __LB_HTTP_BLOCK__
 
+# The ingress briefly returns 404 while replacing a backend container.
+# Only these two GET routes are guaranteed to exist on every healthy node.
+map "$request_method:$uri" $backend_health_get {
+    default 0;
+    ~^GET:/api(-auth)?/health$ 1;
+}
+
+# A gateway error may arrive after a committed write. Never replay that
+# operation on the other node. $uri is evaluated before stripping the prefix.
+map "$request_method:$uri" $allow_identity_failover {
+    default 1;
+    ~^(POST|PUT|PATCH|DELETE):/api(-auth)?/v1/(auth|user|people|plugin-user|organization|password|email|wechat|plugin-campus/users/password)(/|$) 0;
+}
+
 # Generated from public/config/domains/*.json at build time. Nginx `hostnames`
 # maps select the longest matching domain suffix, so any subdomain resolves to
 # the nearest checked-in white-label config and unknown hosts use default.json.
 include /usr/share/nginx/html/config/domains/white-label-nginx-map.conf;
+
+map $host $webgl_static_asset_origin {
+    default "";
+    "d.dev.xrugc.com" " https://webgl.7dgame.com";
+    "d.xrugc.com" " https://webgl.7dgame.com";
+}
 
 server {
     listen 80;
@@ -94,7 +114,7 @@ server {
             add_header Cache-Control "no-cache, must-revalidate" always;
             add_header X-Content-Type-Options "nosniff" always;
             add_header Referrer-Policy "no-referrer" always;
-            add_header Content-Security-Policy "connect-src 'self' https://data.7dgame.com https://7dgame-public-1251022382.cos.ap-nanjing.myqcloud.com https://mrpp-1257979353.cos.ap-chengdu.myqcloud.com blob:; frame-src 'self' blob:; worker-src 'self' blob:" always;
+            add_header Content-Security-Policy "connect-src 'self' https://data.7dgame.com https://7dgame-public-1251022382.cos.ap-nanjing.myqcloud.com https://mrpp-1257979353.cos.ap-chengdu.myqcloud.com${webgl_static_asset_origin} blob:; frame-src 'self' blob:; worker-src 'self' blob:" always;
             try_files $uri =404;
         }
         location ~ (?:/sw\.js|\.json)$ {
@@ -117,7 +137,13 @@ server {
     # __API_LOCATIONS__
 
     # ============ 反向代理 - 统一认证 API (由 docker-entrypoint.sh 动态生成) ============
+    location ~* ^/api-auth/internal/session(/|$) { return 404; }
     # __AUTH_LOCATIONS__
+
+    # Keep private downloads out of the SPA and asset caches when AIUI is off.
+    location = /api-aiui { return 404; }
+    location ^~ /api-aiui/ { return 404; }
+    # __AIUI_LOCATIONS__
 
     # ============ 反向代理 - 配置 API (由 docker-entrypoint.sh 动态生成) ============
     # __CONFIG_LOCATIONS__

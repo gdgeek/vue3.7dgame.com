@@ -169,7 +169,7 @@ export const useUserStore = defineStore(
         return applyProfile(response.data.data);
       } catch (error) {
         if (version !== writeVersion) return;
-        logger.error("Error updating user info");
+        logger.error("Failed to update user information");
         throw error instanceof Error
           ? error
           : new Error("Error fetching user info");

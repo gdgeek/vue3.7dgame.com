@@ -3,6 +3,9 @@ declare module "spark-md5" {
     constructor();
     append(data: ArrayBuffer | string): void;
     end(raw?: boolean): string;
-    static ArrayBuffer(): SparkMD5;
+    static ArrayBuffer: {
+      new (): SparkMD5;
+      hash(data: ArrayBuffer, raw?: boolean): string;
+    };
   }
 }

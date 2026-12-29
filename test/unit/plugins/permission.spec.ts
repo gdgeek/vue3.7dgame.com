@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { afterSignIn } from "@/services/auth/signInTarget";
 import type { NavigationGuardNext, RouteLocationNormalized } from "vue-router";
+import { managerRoutes } from "@/router/modules/manager";
 import { resourceRoutes } from "@/router/modules/resource";
 import { verseRoutes } from "@/router/modules/verse";
 
@@ -88,9 +89,10 @@ import NProgress from "@/utils/nprogress";
 // ── 辅助函数 ────────────────────────────────────────────────────────────────
 const makeTo = (overrides: Partial<TestRoute> = {}): TestRoute => ({
   path: "/home/index",
+  fullPath: overrides.path ?? "/home/index",
   params: {},
   query: {},
-  meta: {},
+  meta: {} as Record<string, unknown>,
   matched: [{}],
   name: "Home",
   ...overrides,
@@ -102,6 +104,12 @@ const makeFrom = (overrides: Partial<PreviousRoute> = {}): PreviousRoute => ({
   ...overrides,
 });
 
+const prefabRoute = managerRoutes.children!.find(
+  (route) => route.path === "/phototype/list"
+)!;
+const makePrefabRoute = () =>
+  makeTo({ path: prefabRoute.path, meta: { ...prefabRoute.meta } });
+
 // ── 全局 beforeEach ──────────────────────────────────────────────────────────
 beforeEach(() => {
   vi.clearAllMocks();
@@ -110,7 +118,7 @@ beforeEach(() => {
   mockUserInfo = null;
   mockGetAccessToken.mockReturnValue(null);
   mockGetSessionVersion.mockReturnValue(0);
-  mockGetUserInfo.mockReset();
+  mockGetUserInfo.mockReset().mockImplementation(async () => mockUserInfo);
   mockDomainStore.defaultInfo = null;
   mockDomainStore.voxelEnabled = false;
   mockDomainStore.subtitleEnabled = false;
@@ -178,6 +186,24 @@ describe("sign-in interrupted by a reload", () => {
     expect(mockGetUserInfo).toHaveBeenCalledOnce();
     mockRouter.beforeResolve.mock.calls.at(-1)![0]();
     expect(window.history.state).toEqual({ position: 3 });
+  });
+
+  it("resumes a registration interrupted after token acceptance without trusting a legacy redirect", async () => {
+    window.history.replaceState(
+      { signInStartedAt: Date.now() },
+      "",
+      "/site/register"
+    );
+    mockGetUserInfo.mockResolvedValue({ id: 7, roles: ["user"] });
+    setupPermission();
+    const next = vi.fn();
+    await capturedBeforeEach!(
+      makeTo({ path: "/site/register", query: { redirect } }),
+      makeFrom(),
+      next
+    );
+    expect(next).toHaveBeenCalledWith("/home/index");
+    expect(mockGetUserInfo).toHaveBeenCalledOnce();
   });
 
   it.each([undefined, "recent", Date.now() - 90_000, Date.now() + 90_000])(
@@ -487,14 +513,7 @@ describe("beforeEach 守卫 — 有 token 时", () => {
   it("Ordinary_User 直接访问受保护路由时进入 /401", async () => {
     mockUserInfo = { roles: ["user"], perms: [] };
     const next = vi.fn();
-    await capturedBeforeEach!(
-      makeTo({
-        path: "/manager/user",
-        meta: { requiredCapabilities: ["platform.users.manage"] },
-      }),
-      makeFrom(),
-      next
-    );
+    await capturedBeforeEach!(makePrefabRoute(), makeFrom(), next);
     expect(next).toHaveBeenCalledWith("/401");
   });
 
@@ -520,6 +539,18 @@ describe("beforeEach 守卫 — 有 token 时", () => {
       }
     }
   );
+
+  it("does not fetch a second host profile before plugin verification", async () => {
+    mockUserInfo = { roles: ["root"], perms: [] };
+    const next = vi.fn();
+    await capturedBeforeEach!(
+      makeTo({ path: "/plugins/phototype", params: { pluginId: "phototype" } }),
+      makeFrom(),
+      next
+    );
+    expect(next).toHaveBeenCalledWith();
+    expect(mockGetUserInfo).not.toHaveBeenCalled();
+  });
 
   it("预制体插件直达时等待加载身份并保留显式 capability 语义", async () => {
     mockGetUserInfo.mockResolvedValue({
@@ -599,6 +630,29 @@ describe("beforeEach 守卫 — 有 token 时", () => {
     }
   );
 
+  it.each(["revoked", "unavailable", "missing"])(
+    "does not reuse a stale privileged role when authorization is %s",
+    async (state) => {
+      mockUserInfo = { roles: ["root"], perms: [] };
+      if (state === "unavailable")
+        mockGetUserInfo.mockRejectedValueOnce(new Error("unavailable"));
+      else
+        mockGetUserInfo.mockResolvedValueOnce(
+          state === "missing" ? undefined : { roles: ["user"] }
+        );
+      const next = vi.fn();
+      await capturedBeforeEach!(makePrefabRoute(), makeFrom(), next);
+      expect(next).toHaveBeenCalledWith("/401");
+    }
+  );
+
+  it("root 可直接访问受保护路由", async () => {
+    mockUserInfo = { roles: ["root"], perms: [] };
+    const next = vi.fn();
+    await capturedBeforeEach!(makePrefabRoute(), makeFrom(), next);
+    expect(next).toHaveBeenCalledWith();
+  });
+
   it.each([
     { roles: ["manager"], organizations: [{ id: 3 }], allowed: true },
     { roles: ["manager"], organizations: [], allowed: false },
@@ -651,16 +705,9 @@ describe("beforeEach 守卫 — 有 token 时", () => {
 
   it("用户信息未加载时仅加载身份后再做路由授权", async () => {
     mockUserInfo = null;
-    mockGetUserInfo.mockResolvedValue({ roles: ["admin"], perms: [] });
+    mockGetUserInfo.mockResolvedValue({ roles: ["root"], perms: [] });
     const next = vi.fn();
-    await capturedBeforeEach!(
-      makeTo({
-        path: "/manager/user",
-        meta: { requiredCapabilities: ["platform.users.manage"] },
-      }),
-      makeFrom(),
-      next
-    );
+    await capturedBeforeEach!(makePrefabRoute(), makeFrom(), next);
     expect(mockGetUserInfo).toHaveBeenCalledOnce();
     expect(next).toHaveBeenCalledWith();
   });
@@ -734,14 +781,7 @@ describe("beforeEach 守卫 — 有 token 时", () => {
     mockUserInfo = null;
     mockGetUserInfo.mockRejectedValue(new Error("identity unavailable"));
     const next = vi.fn();
-    await capturedBeforeEach!(
-      makeTo({
-        path: "/manager/user",
-        meta: { requiredCapabilities: ["platform.users.manage"] },
-      }),
-      makeFrom(),
-      next
-    );
+    await capturedBeforeEach!(makePrefabRoute(), makeFrom(), next);
     expect(next).toHaveBeenCalledWith("/401");
   });
 });
@@ -830,10 +870,28 @@ describe("beforeEach 守卫 — 无 token 时", () => {
 
   it("非白名单路由带 query 参数时 redirect 包含 queryString", async () => {
     const next = vi.fn();
-    const to = makeTo({ path: "/secret", query: { foo: "bar" } });
+    const to = makeTo({
+      path: "/secret",
+      fullPath: "/secret?foo=bar",
+      query: { foo: "bar" },
+    });
     await capturedBeforeEach!(to, makeFrom(), next);
     const redirectArg = next.mock.calls[0][0] as string;
     expect(redirectArg).toContain("foo%3Dbar");
+  });
+
+  it("preserves nested plugin URLs, repeated keys and fragments through the login redirect", async () => {
+    const fullPath =
+      "/plugins/phototype?pluginUrl=%2Fprefabs%3Fname%3Da%2520b&tag=1&tag=2#active";
+    const next = vi.fn();
+    await capturedBeforeEach!(
+      makeTo({ path: "/plugins/phototype", fullPath }),
+      makeFrom(),
+      next
+    );
+    expect(next).toHaveBeenCalledWith(
+      "/web/index?redirect=" + encodeURIComponent(fullPath)
+    );
   });
 
   it("非白名单路由不调用 next() 无参", async () => {

@@ -1,3 +1,4 @@
+import { needsResourceInfoRepair } from "@/utils/resourceInfoRepair";
 import type { MetaInfo } from "@/api/v1/types/meta";
 import type { RegisterSceneEditorWebMcpOptions } from "./scene-editor-tools";
 import { buildEntityAssetUsage } from "./entity-asset-lifecycle-tools";
@@ -83,6 +84,8 @@ export function inspectEntityReadiness(entity: MetaInfo) {
             ? "present"
             : "unknown"
           : "not_applicable",
+      infoIncomplete:
+        used && needsResourceInfoRepair(resource.type, resource.info),
       initialization: "unknown",
       accessibility: "not_probed",
       runtimeCompatibility: "not_verified",
@@ -169,11 +172,20 @@ export async function checkSceneReadiness(
     blockers: [...new Set(blockers)],
     entities,
     failures,
+    resourceInfoWarnings: entities.flatMap((entity) =>
+      entity.assets
+        .filter((asset) => asset.infoIncomplete)
+        .map((asset) => ({
+          entityId: entity.entityId,
+          resourceId: asset.resourceId,
+          type: asset.resourceType,
+        }))
+    ),
     metadataReady: blockers.length === 0,
     runtimeReady: "unknown",
     limitations: [
       "No asset bytes fetched",
-      "Initialization status is not exposed by the resource API",
+      "Resource info is checked locally. Publication checks the current server data.",
       "Script behavior and target runtime require separate execution tests",
     ],
   };
@@ -230,7 +242,7 @@ export function createSceneReliabilityTools(
     ),
     read(
       "xrugc_get_scene_runtime_diagnostics",
-      "读取当前页面 Unity 预览诊断；区分加载、桥接就绪与运行，不代表线上插件或头显验收。",
+      "读取当前页面运行预览诊断；区分加载、桥接就绪与运行，不代表线上插件或头显验收。",
       () => {
         const state = options.getPreviewStatus();
         return {

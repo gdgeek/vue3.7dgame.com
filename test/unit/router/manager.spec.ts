@@ -29,8 +29,12 @@ describe("managerRoutes 路由模块", () => {
       expect(managerRoutes.component).toBeNull();
     });
 
-    it("redirect 为 /manager/user", () => {
-      expect(managerRoutes.redirect).toBe("/manager/user");
+    it("管理中心默认进入预制体管理，沿用预制体权限", () => {
+      expect(managerRoutes.redirect).toBe("/phototype/list");
+      expect(managerRoutes.meta?.roles).toEqual(["root"]);
+      expect(managerRoutes.meta?.requiredCapabilities).toEqual([
+        "platform.phototypes.manage",
+      ]);
     });
   });
 
@@ -58,16 +62,10 @@ describe("managerRoutes 路由模块", () => {
       expect(managerRoutes.children!.length).toBeGreaterThan(0);
     });
 
-    it("包含 /manager/user 子路由", () => {
-      const route = managerRoutes.children!.find(
-        (r) => r.path === "/manager/user"
-      );
-      expect(route).toBeDefined();
-      expect(route?.name).toBe("ManagerUser");
-      expect(route?.meta?.roles).toEqual(["admin", "root"]);
-      expect(route?.meta?.requiredCapabilities).toEqual([
-        "platform.users.manage",
-      ]);
+    it("不再注册内置的用户管理页面", () => {
+      expect(
+        managerRoutes.children?.some((route) => route.path === "/manager/user")
+      ).toBe(false);
     });
 
     it("包含 /phototype/list 子路由", () => {
@@ -87,7 +85,7 @@ describe("managerRoutes 路由模块", () => {
       );
       expect(route).toBeDefined();
       expect(route?.name).toBe("PhototypeEdit");
-      expect((route?.meta as any)?.private).toBe(true);
+      expect(route?.meta?.private).toBe(true);
       expect(route?.meta?.requiredCapabilities).toEqual([
         "platform.phototypes.manage",
       ]);
@@ -203,7 +201,7 @@ describe("gameRoutes 路由模块", () => {
     });
 
     it("meta.private 为 true", () => {
-      expect((gameRoutes.meta as any)?.private).toBe(true);
+      expect(gameRoutes.meta?.private).toBe(true);
     });
   });
 

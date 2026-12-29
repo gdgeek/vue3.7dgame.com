@@ -1,8 +1,5 @@
 import axios, { type AxiosError } from "axios";
-import { ElMessage } from "element-plus";
 import { useDomainStoreHook } from "@/store/modules/domain";
-import i18n from "@/lang";
-import { isCanceledRequest } from "./requestPolicy";
 import { parseHttpUrl } from "./requestUrl";
 
 const service = axios.create({
@@ -36,25 +33,10 @@ service.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+// WordPress provides optional content. Its callers handle missing content locally.
 service.interceptors.response.use(
   (response) => response,
-  (error: AxiosError<{ message?: unknown }>) => {
-    if (isCanceledRequest(error)) return Promise.reject(error);
-    const { response } = error;
-    // 文档站点独立认证。其 401 不代表平台会话已失效。
-    if (!error.config?.skipErrorMessage && response?.status !== 401) {
-      let message = error.message;
-      if (!response) {
-        message = i18n.global.t("request.networkError");
-      } else if (response.status >= 500) {
-        message = i18n.global.t("request.serverError");
-      } else if (typeof response.data?.message === "string") {
-        message = response.data.message;
-      }
-      if (message) ElMessage.error({ message, duration: 5000 });
-    }
-    return Promise.reject(response ?? error);
-  }
+  (error: AxiosError) => Promise.reject(error.response ?? error)
 );
 
 export default service;

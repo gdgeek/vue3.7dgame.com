@@ -2,7 +2,10 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="upgrade-insecure-requests" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="upgrade-insecure-requests"
+    />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <link rel="icon" href="/favicon.ico" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,7 +14,9 @@
     <title>XR UGC</title>
     <script src="/__env.js"></script>
     <style>
-      html, body, #app {
+      html,
+      body,
+      #app {
         position: relative;
         display: flex;
         align-items: center;
@@ -20,7 +25,9 @@
         height: 100%;
       }
       #app-startup {
-        font: 14px/1.6 system-ui, sans-serif;
+        font:
+          14px/1.6 system-ui,
+          sans-serif;
         text-align: center;
         color: #484848;
         padding: 24px;
@@ -36,12 +43,23 @@
         border-radius: 50%;
         animation: spin 0.8s linear infinite;
       }
-      @keyframes spin { to { transform: rotate(360deg); } }
-      @media (prefers-reduced-motion: reduce) {
-        #app-startup [role="status"]::before { animation: none; }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
       }
-      #app-startup [role="alert"], #app-startup[data-failed] [role="status"] { display: none; }
-      #app-startup[data-failed] [role="alert"] { display: block; }
+      @media (prefers-reduced-motion: reduce) {
+        #app-startup [role="status"]::before {
+          animation: none;
+        }
+      }
+      #app-startup [role="alert"],
+      #app-startup[data-failed] [role="status"] {
+        display: none;
+      }
+      #app-startup[data-failed] [role="alert"] {
+        display: block;
+      }
       #app-startup button {
         padding: 8px 18px;
         font: inherit;
@@ -70,12 +88,30 @@
       (() => {
         const root = document.getElementById("app-startup");
         const languages = {
-          "en-US": ["Loading workspace…", "Could not load the workspace. Check the connection and try again.", "Reload"],
-          "zh-TW": ["正在載入工作區…", "工作區載入時間過長，請檢查網路後重試。", "重新載入"],
-          "ja-JP": ["読み込み中…", "接続を確認して、もう一度お試しください。", "再読み込み"],
-          "th-TH": ["กำลังโหลดพื้นที่ทำงาน…", "ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง", "โหลดใหม่"]
+          "en-US": [
+            "Loading workspace…",
+            "Could not load the workspace. Check the connection and try again.",
+            "Reload",
+          ],
+          "zh-TW": [
+            "正在載入工作區…",
+            "工作區載入時間過長，請檢查網路後重試。",
+            "重新載入",
+          ],
+          "ja-JP": [
+            "読み込み中…",
+            "接続を確認して、もう一度お試しください。",
+            "再読み込み",
+          ],
+          "th-TH": [
+            "กำลังโหลดพื้นที่ทำงาน…",
+            "ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง",
+            "โหลดใหม่",
+          ],
         };
-        const language = new URLSearchParams(location.search).get("lang") || navigator.language;
+        const language =
+          new URLSearchParams(location.search).get("lang") ||
+          navigator.language;
         const retry = root.querySelector("button");
         if (Object.hasOwn(languages, language)) {
           document.documentElement.lang = language;

@@ -70,6 +70,11 @@ export const publicRoutes: RouteRecordRaw[] = [
       },
       {
         path: "/site/register",
+        // Discard old WeChat scan tokens, invite codes and redirect targets.
+        beforeEnter: (to) =>
+          to.hash || Object.keys(to.query).length
+            ? { path: "/site/register", query: {}, hash: "", replace: true }
+            : true,
         component: () => import("@/views/site/register/index.vue"),
       },
     ],

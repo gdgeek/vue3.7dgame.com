@@ -52,7 +52,13 @@ it.each([true, false])(
       "subtitles/7"
     );
     expect(mocks.privateHandler).not.toHaveBeenCalled();
-    expect(mocks.url).toHaveBeenCalledWith("digest", ".json", handler, "subtitles/7", false);
+    expect(mocks.url).toHaveBeenCalledWith(
+      "digest",
+      ".json",
+      handler,
+      "subtitles/7",
+      false
+    );
     expect(mocks.upload).toHaveBeenCalledTimes(exists ? 0 : 1);
     const file = mocks.hash.mock.calls[0][0] as File;
     expect(file.size).toBe(new TextEncoder().encode(json).length);

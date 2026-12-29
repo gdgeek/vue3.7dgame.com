@@ -79,12 +79,75 @@ body.theme-standard {
       animation: none;
     }
 
+    .login-content {
+      width: min(100%, 348px);
+      min-height: 0;
+      margin: 0 auto;
+    }
+
     .login-card {
+      --el-card-padding: 0;
+
       border: none;
       box-shadow: none;
     }
 
-    .login-button {
+    .login-button-item {
+      margin-bottom: 0;
+    }
+
+    .login-button,
+    .wechat-login-button {
+      border-radius: var(--radius-full);
+
+      &:hover {
+        box-shadow: none;
+        transform: none;
+      }
+    }
+
+    .wechat-container .wechat-login-button {
+      min-height: 42px;
+      color: var(--text-primary);
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+
+      .wechat-icon {
+        color: var(--success-color);
+      }
+
+      &:hover {
+        background: var(--bg-hover);
+        border-color: var(--border-color-hover);
+      }
+    }
+  }
+
+  .mini-login {
+    --el-color-primary: var(--primary-color);
+
+    .agreement a {
+      color: var(--accent-color);
+      text-underline-offset: 2px;
+    }
+
+    .bind-form {
+      max-height: min(70vh, calc(100dvh - 120px));
+      overscroll-behavior: contain;
+    }
+  }
+
+  .registration-guide {
+    color: var(--text-secondary);
+
+    h2 {
+      font-size: clamp(22px, 2vw, 28px);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .el-button {
+      min-height: 42px;
       border-radius: var(--radius-full);
     }
   }

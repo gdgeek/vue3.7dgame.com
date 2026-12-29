@@ -56,6 +56,25 @@ describe("scene publication WebMCP tools", () => {
     expect(completeScenePublication).not.toHaveBeenCalled();
   });
 
+  it("reports cancellation during resource confirmation and consumes the draft", async () => {
+    const completeScenePublication = vi.fn().mockRejectedValue("cancel");
+    const tools = createScenePublicationTools({
+      getSceneId: () => 1420,
+      stageScenePublication: vi.fn().mockResolvedValue(preview),
+      confirmScenePublication: vi.fn().mockResolvedValue(true),
+      completeScenePublication,
+    });
+    const { draftId } = (await tools[0].execute({})) as { draftId: string };
+    await expect(tools[1].execute({ draftId })).resolves.toMatchObject({
+      status: "cancelled",
+      draftId,
+    });
+    await expect(tools[1].execute({ draftId })).resolves.not.toMatchObject({
+      status: "completed",
+    });
+    expect(completeScenePublication).toHaveBeenCalledOnce();
+  });
+
   it("blocks a draft after the scene changes", async () => {
     let sceneId = 1420;
     const completeScenePublication = vi.fn();

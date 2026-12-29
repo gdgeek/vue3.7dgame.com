@@ -532,6 +532,31 @@ describe("plugin-system store access-scope visibility", () => {
     expect(store.enabledPlugins).toHaveLength(2);
   });
 
+  it("keeps navigation usable during a management recheck, then denies the revoked role", async () => {
+    const { usePluginSystemStore } = await import(
+      "@/store/modules/plugin-system"
+    );
+    const store = usePluginSystemStore();
+    mockVerifyPluginHostSession.mockResolvedValueOnce({
+      data: { roles: ["root"] },
+    });
+    await store.ensureAllEnabledPluginAccess();
+    let finish!: (value: unknown) => void;
+    mockVerifyPluginHostSession.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const check = store.ensurePluginAccess("system-admin", { force: true });
+    expect(store.enabledPlugins).toHaveLength(2);
+    const other = store.ensurePluginAccess("user-management");
+    expect(mockVerifyPluginHostSession).toHaveBeenCalledTimes(2);
+    finish({ data: { roles: ["admin"] } });
+    await expect(check).resolves.toMatchObject({ status: "forbidden" });
+    await expect(other).resolves.toMatchObject({ status: "visible" });
+    expect(mockVerifyPluginHostSession).toHaveBeenCalledTimes(2);
+  });
+
   it("does not let an older same-token verification win against a forced recheck", async () => {
     const { usePluginSystemStore } = await import(
       "@/store/modules/plugin-system"

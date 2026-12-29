@@ -55,6 +55,7 @@
       :meta-data="scriptMetaData"
       @closed="handleScriptDrawerClosed"
       @saved="handleScriptSaved"
+      @state-change="handleScriptStateChange"
     ></MetaScriptDrawer>
     <ScriptDraftDialog
       :model-value="versionDialogVisible"
@@ -73,6 +74,11 @@
 </template>
 
 <script setup lang="ts">
+import {
+  useScriptPersistenceGuard,
+  scriptPersistenceVersion,
+} from "@/composables/useScriptPersistenceGuard";
+import type { ScriptDrawerStateChange } from "@/components/script-drawer-types";
 import {
   createWriteOptions,
   applyWriteRevision,
@@ -273,6 +279,7 @@ import { useFileStore } from "@/store/modules/config";
 import { postFile } from "@/api/v1/files";
 import { AbilityEdit } from "@/utils/ability";
 import { useAbility } from "@casl/vue";
+import { saveWithResourceInfo } from "@/services/repairResourceInfo";
 import { useUserStore } from "@/store/modules/user";
 import { useSettingsStore } from "@/store/modules/settings";
 import { ThemeEnum } from "@/enums/ThemeEnum";
@@ -385,6 +392,25 @@ const entityTitle = computed(
   () => (metaDetail.value as metaInfo | null)?.title ?? ""
 );
 
+const scriptPersistence = useScriptPersistenceGuard(() => {
+  const entity = metaDetail.value as metaInfo | null;
+  return {
+    id: entity?.id ?? null,
+    revision: entity?.serverRevision ?? null,
+    scriptVersion: scriptPersistenceVersion(entity?.metaCode),
+    session: getHostSessionId(),
+  };
+});
+const handleScriptStateChange = (change: ScriptDrawerStateChange) => {
+  if (
+    !entityViewActive ||
+    !scriptDrawerActive.value ||
+    change.editorKey !== id.value
+  )
+    return;
+  scriptPersistence.update(change);
+};
+
 const handleScriptSaved = (result: unknown) => {
   const entity = metaDetail.value as metaInfo | null;
   if (
@@ -399,6 +425,7 @@ const handleScriptSaved = (result: unknown) => {
     typeof result.serverRevision !== "string"
   )
     return;
+  scriptPersistence.clear();
   // A script write advances the same entity revision without saving its 3D edits.
   entity.serverRevision = result.serverRevision;
   if (
@@ -1110,12 +1137,20 @@ useEntityWorkspaceWebMcp({
         Boolean(pendingRestorePayload.value),
       saving: isSavingVersion.value,
     },
-    script: scriptDrawer.value?.getState() ?? {
-      open: false,
-      ready: false,
-      dirty: false,
-      saving: false,
-      tab: null,
+    script: {
+      ...(scriptDrawer.value?.getState() ?? {
+        open: false,
+        ready: false,
+        dirty: false,
+        saving: false,
+        tab: null,
+      }),
+      needsPersistence:
+        scriptPersistence.needsPersistence.value ||
+        Boolean(
+          scriptDrawer.value?.getState().open &&
+            scriptDrawer.value?.getState().needsPersistence
+        ),
     },
   }),
   openScriptEditor: openScriptDrawerOrThrow,
@@ -1749,15 +1784,27 @@ const saveMeta = async (
 
   markPersistenceUnverified();
   try {
-    const savedResponse = await putMeta(
-      savedOwnerId,
-      {
-        data: meta,
-        events: events as import("@/api/v1/types/meta").Events | null,
-      },
-      write ??
-        createWriteOptions(
-          (metaDetail.value as metaInfo | null)?.serverRevision
+    const owner = savedOwner as metaInfo;
+    const options = write ?? createWriteOptions(owner.serverRevision);
+    const actor = userStore.userInfo?.id;
+    const canSave = () =>
+      savedOwnerId === id.value &&
+      savedOwner === metaDetail.value &&
+      getHostSessionId() === savedSession &&
+      userStore.userInfo?.id === actor &&
+      saveable(owner);
+    const savedResponse = await saveWithResourceInfo(
+      { kind: "entity", data: meta, resources: owner.resources },
+      actor,
+      canSave,
+      () =>
+        putMeta(
+          savedOwnerId,
+          {
+            data: meta,
+            events: events as import("@/api/v1/types/meta").Events | null,
+          },
+          options
         )
     );
     onServerSaved?.();
@@ -2281,6 +2328,7 @@ watch(
 );
 
 watch(id, (newId, oldId) => {
+  scriptPersistence.clear();
   if (!Number.isFinite(newId) || newId === oldId) return;
   resetEditorStateForSceneChange();
 });
@@ -3552,6 +3600,7 @@ onActivated(() => {
 });
 onDeactivated(() => {
   entityViewActive = false;
+  scriptPersistence.clear();
   unregisterToolbar(toolbarOwner);
   webMcpLifecycle?.abort();
   webMcpRpc.cancel();
@@ -3615,6 +3664,7 @@ watch(
 
 onBeforeUnmount(() => {
   entityViewActive = false;
+  scriptPersistence.clear();
   editorInitialization.reset();
   webMcpLifecycle?.abort();
   webMcpLifecycle = null;

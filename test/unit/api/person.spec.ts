@@ -1,6 +1,6 @@
 /**
  * Unit tests for src/api/v1/person.ts
- * Covers: postPerson, deletePerson, putPerson, getPerson
+ * Covers shared getPerson lookups
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
@@ -17,90 +17,6 @@ describe("Person API", () => {
     >;
     request.mockResolvedValue({ data: {} });
     personApi = await import("@/api/v1/person");
-  });
-
-  // -------------------------------------------------------------------------
-  // postPerson()
-  // -------------------------------------------------------------------------
-  describe("postPerson()", () => {
-    it("calls POST /v1/people with data", async () => {
-      const data = { username: "alice", role: "student" };
-      await personApi.postPerson(data);
-      expect(request).toHaveBeenCalledWith(
-        expect.objectContaining({ url: "/v1/people", method: "post", data })
-      );
-    });
-
-    it("returns the request result", async () => {
-      const mockResp = { data: { id: 1, username: "alice" } };
-      request.mockResolvedValue(mockResp);
-      const result = await personApi.postPerson({ username: "alice" });
-      expect(result).toEqual(mockResp);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // deletePerson()
-  // -------------------------------------------------------------------------
-  describe("deletePerson()", () => {
-    it("calls DELETE /v1/people/{id}", async () => {
-      await personApi.deletePerson(9);
-      expect(request).toHaveBeenCalledWith(
-        expect.objectContaining({ url: "/v1/people/9", method: "delete" })
-      );
-    });
-
-    it("returns the request result", async () => {
-      const mockResp = { data: null };
-      request.mockResolvedValue(mockResp);
-      const result = await personApi.deletePerson(9);
-      expect(result).toEqual(mockResp);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // putPerson()
-  // -------------------------------------------------------------------------
-  describe("putPerson()", () => {
-    it("calls PUT /v1/people/auth with data", async () => {
-      const data = { id: 3, auth: "teacher" };
-      await personApi.putPerson(data);
-      expect(request).toHaveBeenCalledWith(
-        expect.objectContaining({ url: "/v1/people/auth", method: "put", data })
-      );
-    });
-
-    it("returns the request result", async () => {
-      const mockResp = { data: { id: 3, auth: "teacher" } };
-      request.mockResolvedValue(mockResp);
-      const result = await personApi.putPerson({ id: 3, auth: "teacher" });
-      expect(result).toEqual(mockResp);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // putPersonNickname()
-  // -------------------------------------------------------------------------
-  describe("putPersonNickname()", () => {
-    it("calls PUT /v1/people/{id} with nickname only", async () => {
-      await personApi.putPersonNickname(7, { nickname: "Alice" });
-      expect(request).toHaveBeenCalledWith(
-        expect.objectContaining({
-          url: "/v1/people/7",
-          method: "put",
-          data: { nickname: "Alice" },
-        })
-      );
-    });
-
-    it("returns the request result", async () => {
-      const mockResp = { data: { success: true } };
-      request.mockResolvedValue(mockResp);
-      const result = await personApi.putPersonNickname(7, {
-        nickname: "Alice",
-      });
-      expect(result).toEqual(mockResp);
-    });
   });
 
   // -------------------------------------------------------------------------

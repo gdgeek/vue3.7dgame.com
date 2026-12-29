@@ -212,6 +212,13 @@ export function usePluginVisibility(
       apply(key, hostSession.value);
       return Promise.resolve();
     }
+    // A foreground check blocks the new frame, but should not blank the
+    // rest of a verified menu or interrupt a second selection during the read.
+    const keepMenu =
+      force &&
+      target &&
+      hostSession.value &&
+      hostSessionFingerprint.value === key;
     pending?.controller.abort();
     pending = undefined;
     hostSession.value = null;
@@ -227,7 +234,7 @@ export function usePluginVisibility(
       return Promise.resolve();
     }
     const controller = new AbortController();
-    apply(key, "loading");
+    if (!keepMenu) apply(key, "loading");
     const promise = check(key, controller);
     pending = { fingerprint: key, controller, forced: force, promise };
     return promise;

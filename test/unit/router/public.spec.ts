@@ -3,6 +3,7 @@
  * 验证 Web 首页、SSO、隐私政策等公共路由的结构完整性
  */
 import { describe, it, expect } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { publicRoutes } from "@/router/modules/public";
 
 describe("publicRoutes 路由模块", () => {
@@ -100,6 +101,26 @@ describe("publicRoutes 路由模块", () => {
       );
       expect(logoutRoute).toBeDefined();
       expect(typeof logoutRoute?.component).toBe("function");
+    });
+
+    it("drops old invitation codes, scan tokens, redirects and fragments before registration", async () => {
+      const registration = siteRoute()?.children?.find(
+        (r) => r.path === "/site/register"
+      )!;
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          {
+            path: registration.path,
+            beforeEnter: registration.beforeEnter,
+            component: {},
+          },
+        ],
+      });
+      await router.push(
+        "/site/register?token=old&invite=legacy&redirect=/profile#secret"
+      );
+      expect(router.currentRoute.value.fullPath).toBe("/site/register");
     });
 
     it("/site/register 子路由 component 是函数", () => {

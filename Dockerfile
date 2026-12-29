@@ -23,7 +23,9 @@ RUN corepack enable && corepack prepare pnpm@9.15.0 --activate
 RUN pnpm install --frozen-lockfile
 COPY . .
 ARG BUILD_MODE=production
+ARG VITE_WEBXR_PREVIEW=false
 RUN pnpm exec vue-tsc --noEmit && pnpm exec vite build --mode "$BUILD_MODE"
+RUN if [ "$VITE_WEBXR_PREVIEW" = true ]; then test -s dist/webxr.html; else test ! -f dist/webxr.html; fi
 
 FROM node:24-alpine@sha256:d32cdf619f63fe0471182d08996dd516c6275bb5fd31ae06e55a570bd9e1ad43 AS dev
 WORKDIR /app

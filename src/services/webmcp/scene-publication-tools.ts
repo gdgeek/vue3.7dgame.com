@@ -130,6 +130,7 @@ export const createScenePublicationTools = (
           };
         } catch (error) {
           drafts.delete(draftId);
+          if (error === "cancel") return { status: "cancelled", draftId };
           return completionFailure(error, draftId);
         }
       },

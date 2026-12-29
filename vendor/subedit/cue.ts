@@ -42,7 +42,11 @@ export function newCueId(): string {
 }
 
 // A blank cue at the given start, one second long, for "insert cue".
-export function blankCue(startMs: number, endMs = startMs + 1000, text = ""): Cue {
+export function blankCue(
+  startMs: number,
+  endMs = startMs + 1000,
+  text = ""
+): Cue {
   return { id: newCueId(), startMs, endMs, text };
 }
 

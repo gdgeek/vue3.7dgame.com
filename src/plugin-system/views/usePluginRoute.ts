@@ -11,6 +11,7 @@ import { usePluginSystemStore } from "@/store/modules/plugin-system";
 import { useAppStoreHook } from "@/store/modules/app";
 import { useTheme } from "@/composables/useTheme";
 import { pluginSystem } from "@/plugin-system";
+import { PHOTOTYPE_PLUGIN_ID } from "@/plugin-system/utils/phototype";
 import { normalizePluginUrlQuery } from "@/plugin-system/utils/pluginUrl";
 import { resolvePluginHostAction } from "./pluginHostActions";
 import type { PluginMessage } from "@/plugin-system/types";
@@ -129,6 +130,13 @@ export function usePluginRoute() {
   async function present(retry = false, reconnect = false): Promise<void> {
     if (!reconnect) lastReconnect = -Infinity;
     const id = pluginId.value;
+    // The first activation shares the sidebar's pending verification. When
+    // entering a management tool from a live workspace, refresh its authority
+    // before any iframe receives a credential, even if the token is unchanged.
+    const recheckManagement =
+      (id === PHOTOTYPE_PLUGIN_ID || id === "user-management") &&
+      store.hostSessionResolved &&
+      accessStatus.value === "visible";
     const current = ++sequence;
     const valid = () => current === sequence && id === pluginId.value;
     const previous = release();
@@ -154,7 +162,7 @@ export function usePluginRoute() {
       }
       const access = await store.ensurePluginAccess(
         id,
-        retry ? { force: true } : {}
+        retry || recheckManagement ? { force: true } : {}
       );
       if (!valid()) return;
       if (access.status !== "visible") {

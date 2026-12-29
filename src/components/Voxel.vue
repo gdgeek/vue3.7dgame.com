@@ -12,6 +12,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { VOXLoader, VOXMesh } from "@/assets/js/voxel/VOXLoader.js";
 import { convertToHttps } from "@/assets/js/helper";
+import { getVoxelBounds } from "@/utils/voxelMetadata";
 
 const props = defineProps({
   file: {
@@ -113,11 +114,7 @@ const refresh = () => {
       logger.error(chunks);
       const mesh = new VOXMesh(chunk);
 
-      const box = new THREE.Box3().setFromObject(mesh);
-      const center = new THREE.Vector3();
-      box.getCenter(center);
-      const size = new THREE.Vector3();
-      box.getSize(size);
+      const { center, size } = getVoxelBounds(mesh);
       const scale = props.target / size.x;
       mesh.position.set(
         -center.x * scale,

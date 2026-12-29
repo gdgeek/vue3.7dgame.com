@@ -144,14 +144,17 @@ export function UpdateAbility(
       can("people", AbilityRole.name, { role: "manager" }); //管理员可以管理用户
       can("people", AbilityRole.name, { role: "user" }); //管理员可以管理用户
       can("manager", "all");
-      menu = menu.concat([/^\/manager(\/|$)/]);
     }
 
     if (roles.some((role) => root.includes(role))) {
       can("root", "all");
       can("people", AbilityRole.name, { role: "admin" }); //超级管理员可以管理管理员
       can("phototype", "all");
-      menu = menu.concat([/^\/phototype(\/|$)/, /^\/verse\/all(\/|$)/]);
+      menu = menu.concat([
+        "/manager",
+        /^\/phototype(\/|$)/,
+        /^\/verse\/all(\/|$)/,
+      ]);
     }
 
     menu.forEach((item) => {

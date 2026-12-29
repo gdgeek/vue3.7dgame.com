@@ -281,6 +281,7 @@ import {
   useEditorVersionToolbar,
   type EditorToolbarStatus,
 } from "@/composables/useEditorVersionToolbar";
+import { saveWithResourceInfo } from "@/services/repairResourceInfo";
 import { useUserStore } from "@/store/modules/user";
 
 import {
@@ -377,6 +378,7 @@ const initEditor = (overrideData?: unknown) => {
         data: overrideData ?? initState.data,
         code: initState.code,
         persisted: initState.persisted,
+        editingBaseline: initState.editingBaseline,
         hostSessionId: initState.hostSessionId,
         userInfo: {
           id: userStore.userInfo?.id || null,
@@ -419,10 +421,21 @@ const postScript = async (
     lua: message.lua,
     js: message.js,
   };
-  const savedResponse = await putMetaCode(
-    meta.value.id,
-    metaCode,
-    context.write ?? createWriteOptions(savedOwner?.serverRevision)
+  const options = context.write ?? createWriteOptions(previousRevision);
+  const actor = userStore.userInfo?.id;
+  const session = getEditorInitState()?.hostSessionId;
+  const canSave = () =>
+    isScriptViewActive &&
+    meta.value === savedOwner &&
+    savedOwner.id === id.value &&
+    savedOwner.editable &&
+    userStore.userInfo?.id === actor &&
+    getEditorInitState()?.hostSessionId === session;
+  const savedResponse = await saveWithResourceInfo(
+    { kind: "entity", data: savedOwner.data, resources: savedOwner.resources },
+    actor,
+    canSave,
+    () => putMetaCode(savedOwner.id, metaCode, options)
   );
   if (meta.value === savedOwner) applyWriteRevision(savedOwner, savedResponse);
 
@@ -455,6 +468,7 @@ const {
   JavaScriptCode,
   resolveUnsavedChangesBeforeLeave,
   hasUnsavedChanges,
+  needsPersistence = ref(false),
   draftVersions,
   versionDialogVisible,
   autoSaveEnabled,
@@ -607,6 +621,7 @@ const registerMetaScriptTools = () => {
       editable: Boolean(meta.value?.editable),
       ready: isScriptViewActive && editorContentReady.value,
       dirty: hasUnsavedChanges.value,
+      needsPersistence: needsPersistence.value,
       saving: isSaving.value,
     }),
     getMetaScript: async ({ includeWorkspace, includeGeneratedCode }) => {
@@ -818,6 +833,7 @@ const registerScriptBlockTools = () => {
       editable: Boolean(meta.value?.editable),
       ready: isScriptViewActive && editorContentReady.value,
       dirty: hasUnsavedChanges.value,
+      needsPersistence: needsPersistence.value,
       saving: isSaving.value,
     }),
     getBlockCatalog: async (filters) =>
@@ -942,6 +958,7 @@ const activateToolbar = () => {
   if (props.embedded) return;
   registerToolbar(toolbarOwner, {
     status: toolbarStatus.value,
+    getUnsavedChanges: () => hasUnsavedChanges.value,
     getLoadingState: () => ({
       loading: editorContentLoading.value,
       blocked: editorContentLoading.value,
@@ -1133,6 +1150,8 @@ defineExpose({
   isSaving,
   editorContentLoading,
   hasUnsavedChanges,
+  needsPersistence,
+  ownerRevision: computed(() => meta.value?.serverRevision ?? null),
   activeName,
   resolveBeforeClose: () =>
     resolveUnsavedChangesBeforeLeave({ showDiscardInfo: true }),

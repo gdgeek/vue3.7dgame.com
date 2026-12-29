@@ -3,6 +3,11 @@ export default {
   verse: {
     toolbar: {
       run: "実行",
+      webxr: "WebXR を実行",
+      webxrBlocked: "WebXR を実行するにはポップアップを許可してください。",
+      webxrLoadFailed: "WebXR シーンを読み込めません。再試行してください。",
+      webxrAssetDenied:
+        "許可されていないリソース URL があるため、WebXR テストを開始できません。",
       versions: "バージョン",
       history: "履歴",
       script: "スクリプト",
@@ -300,6 +305,17 @@ export default {
         },
       },
       sceneEditor: {
+        resourceInfoWarning: {
+          title: "素材の情報が不足しています",
+          notice:
+            "以下の素材の情報を自動で補完できませんでした。公開後に正しく再生または表示されない可能性があります。このまま公開しますか？",
+          reference: "素材 #{resourceId} · エンティティ #{entityId}",
+          duration: "再生時間が未設定または無効です",
+          size: "画像の幅または高さが未設定または無効です",
+          bounds: "モデルのサイズまたは中心点が未設定または無効です",
+          info: "素材の情報が未設定または無効です",
+          publish: "このまま公開",
+        },
         error1: "エディターがありません",
         info3: "保存権限がありません",
         saveAndPublishConfirm: "保存に成功しました。公開しますか？",

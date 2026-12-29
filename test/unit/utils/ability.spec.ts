@@ -297,14 +297,17 @@ describe("UpdateAbility", () => {
     ["root", true],
     ["manager", false],
     ["user", false],
-  ])("grants subtitle navigation to %s only when authorized", (role, allowed) => {
-    UpdateAbility(mockAbility, [role], 7, { subtitleEnabled: true });
-    const ability = createMongoAbility(mockAbility.update.mock.calls[0][0]);
-    const subtitles = new AbilityRouter("/resource/subtitle/index");
+  ])(
+    "grants subtitle navigation to %s only when authorized",
+    (role, allowed) => {
+      UpdateAbility(mockAbility, [role], 7, { subtitleEnabled: true });
+      const ability = createMongoAbility(mockAbility.update.mock.calls[0][0]);
+      const subtitles = new AbilityRouter("/resource/subtitle/index");
 
-    expect(ability.can("open", subtitles)).toBe(allowed);
-    expect(ability.can("goto", subtitles)).toBe(allowed);
-  });
+      expect(ability.can("open", subtitles)).toBe(allowed);
+      expect(ability.can("goto", subtitles)).toBe(allowed);
+    }
+  );
 
   it.each(["user", "manager", "admin", "root"])(
     "allows %s to open and edit voxel resources without matching other prefixes",
@@ -461,6 +464,23 @@ describe("UpdateAbility", () => {
       )
     ).toBe(true);
   });
+
+  it.each(["user", "manager", "admin", "root"])(
+    "limits management navigation to prefabs for %s",
+    (role) => {
+      const ability = createMongoAbility();
+      UpdateAbility(ability, [role], 1);
+      expect(ability.can("open", new AbilityRouter("/manager/user"))).toBe(
+        false
+      );
+      expect(ability.can("open", new AbilityRouter("/manager"))).toBe(
+        role === "root"
+      );
+      expect(ability.can("open", new AbilityRouter("/phototype/list"))).toBe(
+        role === "root"
+      );
+    }
+  );
 
   it("adds root-only phototype menu visibility rule", () => {
     UpdateAbility(mockAbility, ["root"], 1);

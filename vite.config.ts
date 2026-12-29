@@ -116,6 +116,16 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
               },
             }
           : {}),
+        // Local browser pairing POSTs must preserve the page's Origin.
+        ...(env.VITE_APP_API_URL === "http://localhost:8081"
+          ? {
+              "/api/v1/wechat/mini/": {
+                target: env.VITE_APP_API_URL,
+                changeOrigin: false,
+                rewrite: (path: string) => path.slice("/api".length),
+              },
+            }
+          : {}),
         "/api-config": {
           changeOrigin: true,
           target: configApiProxyTarget,
@@ -233,7 +243,10 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
     ],
     // 预加载项目必需的组件
     optimizeDeps: {
+      // Fengari reads this Node environment setting even in browser workers.
+      esbuildOptions: { define: { "process.env.FENGARICONF": "undefined" } },
       include: [
+        "fengari",
         "vue",
         "vue-router",
         "pinia",
@@ -258,6 +271,10 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
         transformMixedEsModules: true,
       },
       rollupOptions: {
+        input:
+          env.VITE_WEBXR_PREVIEW === "true" || mode === "development"
+            ? ["index.html", "webxr.html"]
+            : "index.html",
         output: {
           // 手动分割第三方库到独立 chunk
           manualChunks: {

@@ -35,14 +35,12 @@ describe("public document requests", () => {
   });
 
   it.each(["en-US", "ja-JP", "zh-TW", "th-TH", "zh-CN"])(
-    "uses the current language %s for transport errors without reloading",
+    "keeps transport errors local to the document view for %s",
     async (locale) => {
       mocks.locale = locale;
       adapter.mockRejectedValueOnce(new AxiosError("Network Error"));
       await expect(request.get("/posts")).rejects.toThrow();
-      expect(mocks.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: `${locale}:request.networkError` })
-      );
+      expect(mocks.toast).not.toHaveBeenCalled();
     }
   );
 

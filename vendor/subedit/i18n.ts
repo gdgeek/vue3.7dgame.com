@@ -11,7 +11,8 @@ const en: Dict = {
   save: "Save",
   loadVideo: "Load video / audio",
   noVideo: "No video loaded",
-  loadVideoHint: "Load a video or audio file to preview and time your subtitles.",
+  loadVideoHint:
+    "Load a video or audio file to preview and time your subtitles.",
   addCue: "Add cue",
   removeCue: "Remove cue",
   shiftTimes: "Shift all times…",
@@ -34,7 +35,8 @@ const en: Dict = {
   emptyTitle: "No subtitle file open",
   emptyHint: "Open an .srt or .vtt file, or start a new empty one.",
   newFile: "New empty file",
-  shiftPrompt: "Shift all cues by how many milliseconds? (negative moves earlier)",
+  shiftPrompt:
+    "Shift all cues by how many milliseconds? (negative moves earlier)",
   cps: "characters per second",
   errRead: "This file could not be read as subtitles:",
   overlapsFixed: "Fixed {n} overlapping cue(s).",
@@ -47,7 +49,8 @@ const fr: Dict = {
   save: "Enregistrer",
   loadVideo: "Charger une vidéo / un audio",
   noVideo: "Aucune vidéo chargée",
-  loadVideoHint: "Chargez une vidéo ou un audio pour prévisualiser et caler vos sous-titres.",
+  loadVideoHint:
+    "Chargez une vidéo ou un audio pour prévisualiser et caler vos sous-titres.",
   addCue: "Ajouter un sous-titre",
   removeCue: "Supprimer le sous-titre",
   shiftTimes: "Décaler tous les temps…",
@@ -70,7 +73,8 @@ const fr: Dict = {
   emptyTitle: "Aucun fichier de sous-titres ouvert",
   emptyHint: "Ouvrez un fichier .srt ou .vtt, ou créez-en un nouveau.",
   newFile: "Nouveau fichier vide",
-  shiftPrompt: "Décaler tous les sous-titres de combien de millisecondes ? (négatif = plus tôt)",
+  shiftPrompt:
+    "Décaler tous les sous-titres de combien de millisecondes ? (négatif = plus tôt)",
   cps: "caractères par seconde",
   errRead: "Ce fichier n'a pas pu être lu comme des sous-titres :",
   overlapsFixed: "{n} chevauchement(s) corrigé(s).",
@@ -83,7 +87,8 @@ const ja: Dict = {
   save: "保存",
   loadVideo: "動画 / 音声を読み込む",
   noVideo: "動画が読み込まれていません",
-  loadVideoHint: "動画または音声を読み込むと、字幕をプレビューしてタイミングを合わせられます。",
+  loadVideoHint:
+    "動画または音声を読み込むと、字幕をプレビューしてタイミングを合わせられます。",
   addCue: "字幕を追加",
   removeCue: "字幕を削除",
   shiftTimes: "全体の時間をずらす…",
@@ -114,13 +119,24 @@ const ja: Dict = {
 };
 
 const zh: Dict = {
-  addCue: "新增字幕", removeCue: "删除所选字幕", shiftTimes: "整体平移时间",
-  fixOverlaps: "修正重叠", colIndex: "序号", colStart: "开始", colEnd: "结束",
-  colDuration: "秒数", colCps: "字/秒", colText: "正文", start: "开始时间",
-  end: "结束时间", text: "字幕正文", selectCue: "选择一条字幕开始编辑。",
+  addCue: "新增字幕",
+  removeCue: "删除所选字幕",
+  shiftTimes: "整体平移时间",
+  fixOverlaps: "修正重叠",
+  colIndex: "序号",
+  colStart: "开始",
+  colEnd: "结束",
+  colDuration: "秒数",
+  colCps: "字/秒",
+  colText: "正文",
+  start: "开始时间",
+  end: "结束时间",
+  text: "字幕正文",
+  selectCue: "选择一条字幕开始编辑。",
   noCues: "当前没有字幕。点击「新增字幕」添加第一条。",
   shiftPrompt: "所有字幕平移多少毫秒？负数表示提前。",
-  overlapsFixed: "已修正 {n} 处重叠", cueCount: "共 {n} 条",
+  overlapsFixed: "已修正 {n} 处重叠",
+  cueCount: "共 {n} 条",
 };
 
 const LOCALES: Record<string, Dict> = { en, fr, ja, zh };
@@ -130,7 +146,7 @@ let current: Dict = en;
 function detect(): Dict {
   const langs =
     typeof navigator !== "undefined"
-      ? navigator.languages ?? [navigator.language]
+      ? (navigator.languages ?? [navigator.language])
       : [];
   for (const lang of langs) {
     const base = (lang || "").toLowerCase().split("-")[0];
@@ -148,6 +164,8 @@ export function setLocale(code: string): void {
 
 export function t(key: string, vars?: Record<string, string | number>): string {
   let s = current[key] ?? en[key] ?? key;
-  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, String(v));
+  if (vars)
+    for (const [k, v] of Object.entries(vars))
+      s = s.replace(`{${k}}`, String(v));
   return s;
 }

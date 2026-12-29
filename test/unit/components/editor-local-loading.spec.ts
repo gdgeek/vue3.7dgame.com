@@ -104,6 +104,7 @@ describe("local editor loading", () => {
     const state = reactive({ loading: true, blocked: true });
     const studio = reactive({ embedded: false, editable: false });
     const onRun = vi.fn();
+    const webxr = reactive({ preparing: false });
     const onVersions = vi.fn();
     const onScript = vi.fn();
     const onPublications = vi.fn();
@@ -119,6 +120,7 @@ describe("local editor loading", () => {
     toolbar.registerToolbar("local-loading-test", {
       getLoadingState: () => state,
       onRunPreview: onRun,
+      isPreparingWebXR: () => webxr.preparing,
       onOpen: onVersions,
       onOpenScript: onScript,
       onOpenPublications: onPublications,
@@ -162,8 +164,10 @@ describe("local editor loading", () => {
     });
     const button = (label: string) =>
       root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    expect(button("Unity WebGL")).toBeNull();
+    expect(button("common.unityPreview.entry")).toBeNull();
     const dependentLabels = [
-      "common.unityPreview.entry",
+      "verse.toolbar.webxr",
       "common.scriptDraft.entry",
       "route.project.scriptEditor",
     ];
@@ -202,6 +206,15 @@ describe("local editor loading", () => {
     expect(onVersions).toHaveBeenCalledOnce();
     expect(onScript).toHaveBeenCalledOnce();
 
+    webxr.preparing = true;
+    await nextTick();
+    expect(button("verse.toolbar.webxr").disabled).toBe(true);
+    expect(button("verse.toolbar.webxr").getAttribute("aria-busy")).toBe(
+      "true"
+    );
+    toolbar.runPreview();
+    expect(onRun).toHaveBeenCalledOnce();
+
     studio.editable = false;
     await nextTick();
     expect(button(saveLabel).disabled).toBe(true);
@@ -234,6 +247,8 @@ describe("local editor loading", () => {
     });
     await nextTick();
     expect(button("common.unityPreview.entry")).not.toBeNull();
+    expect(button("verse.toolbar.webxr")).toBeNull();
+    expect(toolbar.editorVersionToolbarState.isPreparingWebXR).toBeNull();
     for (const label of [
       "common.scriptDraft.entry",
       "route.project.scriptEditor",

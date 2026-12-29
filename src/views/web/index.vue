@@ -174,6 +174,7 @@ import { logger } from "@/utils/logger";
 import "@/assets/font/font.css";
 import { useRouter, useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
+import { isMiniLoginTrialLink } from "@/api/auth/wechatMini";
 import LoginDialog from "@/components/Account/LoginDialog.vue";
 import LangSelect from "@/components/LangSelect/index.vue";
 import { ThemeEnum } from "@/enums/ThemeEnum";
@@ -379,9 +380,9 @@ onMounted(() => {
       return;
     }
     openLoginDialog();
-  }
-  // 如果设置了 homepage，自动跳转（本地开发环境跳过）
-  if (!studioTarget && domainStore.homepage && !import.meta.env.DEV) {
+  } else if (isMiniLoginTrialLink(route.path, route.query.miniLogin)) {
+    openLoginDialog();
+  } else if (domainStore.homepage && !import.meta.env.DEV) {
     const homepageUrl = buildHomepageRedirectUrl(
       domainStore.homepage,
       appStore.language

@@ -76,7 +76,10 @@ vi.mock("@/store/modules/plugin-system", () => ({
     activatePlugin: mockActivatePlugin,
     deactivatePlugin: mockDeactivatePlugin,
     plugins: mockPlugins,
+    hostSessionResolved: true,
     currentTokenPluginAccessStates: {
+      phototype: "visible",
+      "user-management": "visible",
       "ai-3d-generator-v3": "visible",
       "plugin-b": "visible",
     },
@@ -194,6 +197,33 @@ describe("plugin-system/views/PluginLayout.vue", () => {
     );
     expect(el.querySelector(".plugin-page__iframe")).not.toBeNull();
   });
+
+  it.each(["phototype", "user-management"])(
+    "rechecks cached management access and never mounts a revoked %s frame",
+    async (id) => {
+      mockRoute.params.pluginId = id;
+      mockRoute.path = "/plugins/" + id;
+      mockPlugins.set(id, {
+        pluginId: id,
+        state: "unloaded",
+        lastError: undefined,
+      });
+      try {
+        mockEnsurePluginAccess.mockResolvedValueOnce({
+          status: "forbidden",
+          accessScope: "root-only",
+        });
+        const { el } = await mountView();
+        expect(mockEnsurePluginAccess).toHaveBeenCalledWith(id, {
+          force: true,
+        });
+        expect(mockActivatePlugin).not.toHaveBeenCalled();
+        expect(el.textContent).toContain("无权限访问插件");
+      } finally {
+        mockPlugins.delete(id);
+      }
+    }
+  );
 
   it("checks plugin access before activation", async () => {
     mockEnsurePluginAccess.mockResolvedValue({

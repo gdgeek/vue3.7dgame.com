@@ -240,6 +240,7 @@
           @restore="restoreDraftVersion"
         ></ScriptDraftDialog>
         <UnityPreviewDialog
+          v-if="!webxrEnabled"
           ref="unityPreviewDialog"
           v-model="unityPreviewVisible"
           :frame-visible="unityPreviewFrameVisible"
@@ -309,10 +310,12 @@ import {
   useEditorVersionToolbar,
   type EditorToolbarStatus,
 } from "@/composables/useEditorVersionToolbar";
+import { saveWithResourceInfo } from "@/services/repairResourceInfo";
 import { useUserStore } from "@/store/modules/user";
 import { translateRouteTitle } from "@/utils/i18n";
 import { registerWebMcpTools } from "@/services/webmcp/model-context";
 import { createSceneRuntimePreviewTools } from "@/services/webmcp/scene-runtime-preview-tools";
+import { webxrEnabled, usePreviewWindow } from "@/webxr/previewWindow";
 import UnityPreviewDialog from "@/components/UnityPreviewDialog.vue";
 import { useUnityPreviewBridge } from "@/composables/useUnityPreviewBridge";
 import { normalizeUnityPreviewVerseLua } from "@/utils/unityPreviewLua";
@@ -349,7 +352,7 @@ const props = withDefaults(
     embedded?: boolean;
     verseId?: number;
     sceneData?: VerseData["data"];
-    beforePublish?: () => Promise<void>;
+    beforePublish?: () => Promise<void | string>;
   }>(),
   { embedded: false }
 );
@@ -591,6 +594,7 @@ const initEditor = (overrideData?: unknown) => {
         data: overrideData ?? initState.data,
         code: initState.code,
         persisted: initState.persisted,
+        editingBaseline: initState.editingBaseline,
         hostSessionId: initState.hostSessionId,
         userInfo: {
           id: userStore.userInfo?.id || null,
@@ -632,20 +636,29 @@ const postScript = async (
   const savedOwnerId = savedOwner.id;
   const savedSession = getEditorInitState()?.hostSessionId;
   const savedLoadSequence = verseLoadSequence;
+  const actor = userStore.userInfo?.id;
   const isCurrentSave = () =>
+    userStore.userInfo?.id === actor &&
     isScriptViewActive &&
     id.value === savedOwnerId &&
     verse.value === savedOwner &&
     verseLoadSequence === savedLoadSequence &&
     getEditorInitState()?.hostSessionId === savedSession;
-  const savedResponse = await putVerseCode(
-    savedOwnerId,
-    {
-      blockly: blocklyData,
-      js: message.js,
-      lua: message.lua,
-    },
-    context.write ?? createWriteOptions(savedOwner?.serverRevision)
+  const options = context.write ?? createWriteOptions(previousRevision);
+  const savedResponse = await saveWithResourceInfo(
+    { kind: "scene", data: savedOwner.data, metas: savedOwner.metas },
+    actor,
+    () => isCurrentSave() && savedOwner.editable,
+    () =>
+      putVerseCode(
+        savedOwnerId,
+        {
+          blockly: blocklyData,
+          js: message.js,
+          lua: message.lua,
+        },
+        options
+      )
   );
   // A late receipt belongs to the original editor session, including when the
   // same scene has been reopened. It must not start UI work in its replacement.
@@ -680,11 +693,28 @@ const postScript = async (
     )
       .then(async () => {
         if (!isCurrentSave() || !savedOwner.editable) return;
-        await props.beforePublish?.();
+        if (needsPersistence.value || hasUnsavedChanges.value || isSaving.value)
+          throw new Error("请先保存当前 Blockly 工作区，再发布场景");
+        const preparedRevision = await props.beforePublish?.();
         if (!isCurrentSave() || !savedOwner.editable) return;
+        if (needsPersistence.value || hasUnsavedChanges.value || isSaving.value)
+          throw new Error("请先保存当前 Blockly 工作区，再发布场景");
+        const publicationWrite = createWriteOptions(
+          preparedRevision ?? savedOwner.serverRevision
+        );
+        // Saving the parent 3D workspace may have advanced the same scene.
+        // Adopt its acknowledged revision only in the still-current script session.
+        if (typeof preparedRevision === "string")
+          savedOwner.serverRevision = publicationWrite.expectedRevision;
         const publication = await takePhoto(
           savedOwnerId,
-          createWriteOptions(savedOwner.serverRevision)
+          publicationWrite,
+          () =>
+            isCurrentSave() &&
+            savedOwner.editable &&
+            !needsPersistence.value &&
+            !hasUnsavedChanges.value &&
+            !isSaving.value
         );
         const verification = await readBackScenePublication({
           sceneId: savedOwnerId,
@@ -698,9 +728,17 @@ const postScript = async (
         if (isCurrentSave())
           ElMessage.success(t("verse.view.sceneEditor.publishSuccess"));
       })
-      .catch(() => {
-        if (isCurrentSave())
+      .catch((error) => {
+        if (!isCurrentSave()) return;
+        if (error === "cancel" || error === "close") {
           ElMessage.info(t("verse.view.sceneEditor.publishCanceled"));
+        } else {
+          ElMessage.error(
+            error instanceof Error
+              ? error.message
+              : t("verse.view.sceneEditor.publishFailed")
+          );
+        }
       });
   }
 };
@@ -718,6 +756,7 @@ const {
   unsavedBlocklyData,
   resolveUnsavedChangesBeforeLeave,
   hasUnsavedChanges,
+  needsPersistence = ref(false),
   draftVersions,
   versionDialogVisible,
   autoSaveEnabled,
@@ -869,6 +908,7 @@ const registerVerseScriptTools = () => {
       editable: Boolean(verse.value?.editable),
       ready: isScriptViewActive && editorContentReady.value,
       dirty: hasUnsavedChanges.value,
+      needsPersistence: needsPersistence.value,
       saving: isSaving.value,
     }),
     getVerseScript: async ({ includeWorkspace, includeGeneratedCode }) => {
@@ -1080,6 +1120,7 @@ const registerScriptBlockTools = () => {
       editable: Boolean(verse.value?.editable),
       ready: isScriptViewActive && editorContentReady.value,
       dirty: hasUnsavedChanges.value,
+      needsPersistence: needsPersistence.value,
       saving: isSaving.value,
     }),
     getBlockCatalog: async (filters) =>
@@ -1204,10 +1245,13 @@ const activateToolbar = () => {
   if (props.embedded) return;
   registerToolbar(toolbarOwner, {
     status: toolbarStatus.value,
+    getUnsavedChanges: () => hasUnsavedChanges.value,
     getLoadingState: () => ({
       loading: editorContentLoading.value,
       blocked: editorContentLoading.value,
     }),
+    onRunPreview: webxrEnabled ? runSceneRuntimePreview : null,
+    isPreparingWebXR: webxrEnabled ? () => xr.preparing.value : null,
     onOpen: openVersionDialog,
   });
 };
@@ -1217,15 +1261,15 @@ onActivated(activateToolbar);
 onDeactivated(() => {
   isScriptViewActive = false;
   verseLoadSequence += 1;
-  unregisterToolbar(toolbarOwner);
+  if (!props.embedded) unregisterToolbar(toolbarOwner);
 });
 
 watch(toolbarStatus, (status) => {
-  updateToolbarStatus(toolbarOwner, status);
+  if (!props.embedded) updateToolbarStatus(toolbarOwner, status);
 });
 
 onBeforeUnmount(() => {
-  unregisterToolbar(toolbarOwner);
+  if (!props.embedded) unregisterToolbar(toolbarOwner);
 });
 
 // ---------- resource computed（Verse 专有：构建事件 inputs/outputs）----------
@@ -1341,6 +1385,8 @@ const buildUnityPreviewPayload = () => {
   };
 };
 
+const xr = usePreviewWindow(t);
+watch([id, () => userStore.userInfo?.id], xr.close, { flush: "sync" });
 const unityPreview = useUnityPreviewBridge({
   ensureRuntimeData: ensureUnityPreviewRuntimeData,
   buildPayload: buildUnityPreviewPayload,
@@ -1442,6 +1488,7 @@ if (!props.embedded) {
     next(canLeave ? undefined : false);
   });
   onBeforeRouteLeave(async () => {
+    xr.close();
     await unityPreview.close();
   });
 }
@@ -1450,16 +1497,16 @@ let runtimeWebMcpLifecycle: AbortController | null = null;
 const getSceneRuntimePreviewStatus = () => ({
   sceneId: verse.value?.id ?? null,
   sceneName: verse.value?.name ?? null,
-  ...unityPreview.runtimeState.value,
+  ...(webxrEnabled ? xr.status() : unityPreview.runtimeState.value),
 });
 
-const startSceneRuntimePreview = async () => {
+const validateRuntimePreview = async () => {
   if (props.embedded)
     throw new Error("请先关闭脚本编辑抽屉，再从场景编辑器运行场景");
   const session = getEditorInitState()?.hostSessionId;
   if (!isScriptViewActive || !editorContentReady.value || !verse.value)
     throw new Error("场景脚本尚未准备完成");
-  if (hasUnsavedChanges.value || isSaving.value)
+  if (needsPersistence.value || hasUnsavedChanges.value || isSaving.value)
     throw new Error("请先保存当前 Blockly 工作区，再启动场景运行预览");
   const response = requireSuccessfulWebMcpResponse(
     await requestBlocklyEditor("webmcp-validate-scene-script", {
@@ -1470,7 +1517,36 @@ const startSceneRuntimePreview = async () => {
     throw new Error("脚本包含阻塞错误，请先修复");
   if (!isScriptViewActive || session !== getEditorInitState()?.hostSessionId)
     throw new Error("编辑器会话已经切换");
-  await unityPreview.open();
+  if (needsPersistence.value || hasUnsavedChanges.value || isSaving.value)
+    throw new Error("请先保存当前 Blockly 工作区，再启动场景运行预览");
+  return session;
+};
+const startSceneRuntimePreview = async () => {
+  if (webxrEnabled) {
+    await xr.open(async (signal) => {
+      const session = await validateRuntimePreview();
+      signal.throwIfAborted();
+      await ensureUnityPreviewRuntimeData(signal);
+      signal.throwIfAborted();
+      if (
+        !isScriptViewActive ||
+        session !== getEditorInitState()?.hostSessionId
+      )
+        throw new Error("编辑器会话已经切换");
+      if (needsPersistence.value || hasUnsavedChanges.value || isSaving.value)
+        throw new Error("请先保存当前 Blockly 工作区，再启动场景运行预览");
+      const payload = buildUnityPreviewPayload();
+      return {
+        ...payload,
+        protocolVersion: 1,
+        sceneType: "verse",
+        resources: payload.resources ?? [],
+      };
+    });
+  } else {
+    await validateRuntimePreview();
+    await unityPreview.open();
+  }
   return getSceneRuntimePreviewStatus();
 };
 const runSceneRuntimePreview = () => {
@@ -1495,6 +1571,7 @@ const registerRuntimeTools = () => {
       getPreviewStatus: getSceneRuntimePreviewStatus,
       startPreview: startSceneRuntimePreview,
       stopPreview: async () => {
+        xr.close();
         await unityPreview.close();
         return getSceneRuntimePreviewStatus();
       },
@@ -1502,6 +1579,7 @@ const registerRuntimeTools = () => {
   ]);
 };
 const stopWebMcpTools = () => {
+  xr.close();
   runtimeWebMcpLifecycle?.abort();
   unityPreview.close();
   webMcpLifecycle?.abort();
@@ -1537,6 +1615,8 @@ defineExpose({
   isSaving,
   editorContentLoading,
   hasUnsavedChanges,
+  needsPersistence,
+  ownerRevision: computed(() => verse.value?.serverRevision ?? null),
   activeName,
   resolveBeforeClose: () =>
     resolveUnsavedChangesBeforeLeave({ showDiscardInfo: true }),

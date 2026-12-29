@@ -39,6 +39,36 @@ describe("startup budget", () => {
     expect(stats[2].bytes).toBe(stats[3].bytes);
     expect(stats.every((item) => item.bytes < item.limit)).toBe(true);
   });
+  it.each(["/work/webxr.html", "C:\\work\\webxr.html"])(
+    "measures a separate WebXR entry and keeps the workbench budget intact (%s)",
+    (facadeModuleId) => {
+      const popup = {
+        ...chunk("popup", ["renderer"]),
+        facadeModuleId,
+        isEntry: true,
+      };
+      const renderer = chunk("renderer", ["math"]);
+      const math = chunk("math");
+      const extra = [popup, renderer, math];
+      const stats = measureStartup([...chunks, ...extra]);
+      expect(stats.slice(0, -1)).toEqual(measureStartup(chunks));
+      expect(stats.at(-1)).toEqual({
+        name: "webxr",
+        files: 3,
+        bytes: extra.reduce((sum, item) => sum + gzipSync(item.code).length, 0),
+        limit: stats[0].limit,
+      });
+      // Loading preview code from the app must still count against its budget.
+      const coupled = { ...chunks[0], imports: ["shared", "renderer"] };
+      expect(
+        measureStartup([coupled, ...chunks.slice(1), ...extra])[0].files
+      ).toBe(4);
+      expect(() => measureStartup([...chunks.slice(1), ...extra])).toThrow(
+        "No entry"
+      );
+    }
+  );
+
   it("does not report misleading savings if a view or entry moves", () => {
     expect(() => measureStartup(chunks.slice(1))).toThrow("No entry");
     expect(() =>

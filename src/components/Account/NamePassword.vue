@@ -4,7 +4,7 @@
     :class="{ 'dark-theme': isDark }"
     v-loading="loading"
   >
-    <el-card class="login-card" :body-style="{ padding: '20px' }">
+    <el-card class="login-card">
       <el-form
         ref="formRef"
         class="login-form"
@@ -294,7 +294,7 @@ const forgotRules = computed<Record<string, FormItemRule[]>>(() => {
   };
 });
 
-const emit = defineEmits(["login-success", "switch-to-register"]);
+const emit = defineEmits(["login-success"]);
 
 const submit = async (event: Event) => {
   event.preventDefault();

@@ -2,8 +2,6 @@ import request from "@/utils/request";
 import type {
   LoginRequest,
   LoginResponse,
-  RegisterRequest,
-  RegisterResponse,
   RefreshTokenResponse,
   LinkAccountRequest,
   TokenInfo,
@@ -32,13 +30,6 @@ export const refresh = (refreshToken: string) => {
 export const link = (data: LinkAccountRequest) => {
   return request<LinkAccountResponse>({
     url: `/v1/auth/link`,
-    method: "post",
-    data,
-  });
-};
-export const register = (data: RegisterRequest) => {
-  return request<RegisterResponse>({
-    url: `/v1/auth/register`,
     method: "post",
     data,
   });

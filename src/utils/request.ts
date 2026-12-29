@@ -1,5 +1,7 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
+import { v4 as uuidv4 } from "uuid";
 import { ElMessage } from "element-plus";
+import { publicationWarning } from "@/api/v1/publication-warning";
 import env from "@/environment";
 import i18n from "@/lang";
 import { useRouter } from "@/router";
@@ -55,6 +57,16 @@ service.interceptors.request.use(
     config.auth = undefined;
     config.headers.delete("Authorization");
     if (policy === "public") return config;
+
+    if (
+      /^(post|put|patch|delete)$/i.test(config.method ?? "") &&
+      /^\/v1\/(user|people|password|email|wechat|plugin-user|organization)(\/|\?|$)/.test(
+        config.url ?? ""
+      ) &&
+      !config.headers.has("Idempotency-Key")
+    ) {
+      config.headers.set("Idempotency-Key", uuidv4());
+    }
 
     const token = authClient.getTokenInfo();
     if (!token) return config;
@@ -149,7 +161,7 @@ service.interceptors.response.use(
       const serverError = i18n.global.t("request.serverError");
       logger.error(serverError, { status: response.status });
       if (!silent) showErrorMessage(serverError);
-    } else if (!silent) {
+    } else if (!silent && !publicationWarning(error)) {
       if (response.status === 404) {
         showErrorMessage(i18n.global.t("request.error404"));
       } else {

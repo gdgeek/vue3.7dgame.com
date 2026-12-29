@@ -123,6 +123,22 @@ describe("request interceptor logic", () => {
     expect(result).toBe(config);
   });
 
+  it.each(["/v1/people/auth", "/v1/password/change", "/v1/email/unbind"])(
+    "retains the original key on repeated interceptor passes for %s",
+    async (url) => {
+      mockAuthClient.getTokenInfo.mockReturnValue(null);
+      await import("@/utils/request");
+      const intercept = mockService.interceptors.request.use.mock.calls[0][0];
+      const headers = new Map<string, string>();
+      const config = { url, method: "post", headers };
+      await intercept(config);
+      const key = headers.get("Idempotency-Key");
+      expect(key).toBeTruthy();
+      await intercept(config);
+      expect(headers.get("Idempotency-Key")).toBe(key);
+    }
+  );
+
   it("sets Authorization header when token exists", async () => {
     mockAuthClient.getTokenInfo.mockReturnValue({
       accessToken: "my-access-token",

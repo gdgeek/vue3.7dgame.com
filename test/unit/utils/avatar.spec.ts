@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getDefaultAvatarUrl, getUserAvatarUrl } from "@/utils/avatar";
 
 describe("local profile and audio placeholders", () => {
@@ -19,5 +19,26 @@ describe("local profile and audio placeholders", () => {
   it("keeps a supplied image URL including its original query", () => {
     const url = "/user/profile.jpg?variant=small";
     expect(getUserAvatarUrl(url, "user")).toBe(url);
+  });
+});
+
+describe("avatar URLs", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  it("uses only the local icon inside the isolated attestor", () => {
+    vi.stubGlobal("__task51RecordForbiddenChannel", () => {});
+
+    expect(getDefaultAvatarUrl("alice")).toBe("/icon.png");
+    expect(getUserAvatarUrl(null, "alice")).toBe("/icon.png");
+    expect(getUserAvatarUrl("https://example.com/avatar.png", "alice")).toBe(
+      "/icon.png"
+    );
+  });
+
+  it("does not switch avatars for an invalid attestor marker", () => {
+    vi.stubGlobal("__task51RecordForbiddenChannel", true);
+
+    expect(getDefaultAvatarUrl("alice")).toMatch(/^data:image\/svg\+xml/);
   });
 });

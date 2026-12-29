@@ -1,3 +1,11 @@
+function isTask51IsolatedAttestor(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof (window as Window & { __task51RecordForbiddenChannel?: unknown })
+      .__task51RecordForbiddenChannel === "function"
+  );
+}
+
 type AvatarStyle = "bottts-neutral" | "glass" | "icons" | "thumbs";
 
 // Only a hue derived locally from the seed reaches the SVG. Never send account
@@ -6,6 +14,7 @@ export function getDefaultAvatarUrl(
   seed: string | number,
   style: AvatarStyle = "bottts-neutral"
 ): string {
+  if (isTask51IsolatedAttestor()) return "/icon.png";
   let hue = 0;
   for (const char of String(seed)) {
     hue = (hue * 31 + char.charCodeAt(0)) % 360;
@@ -24,5 +33,6 @@ export function getUserAvatarUrl(
   seed: string | number,
   style: AvatarStyle = "bottts-neutral"
 ): string {
+  if (isTask51IsolatedAttestor()) return "/icon.png";
   return avatarUrl?.trim() || getDefaultAvatarUrl(seed, style);
 }

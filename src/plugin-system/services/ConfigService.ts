@@ -184,8 +184,8 @@ export class ConfigService {
     try {
       return await pluginRead(async (signal) => {
         const response = await fetch(
-          `/config/plugins.json?time=${Date.now()}`,
-          { signal }
+          `/config/plugins.json?v=${__APP_INFO__.buildTimestamp}`,
+          { signal, cache: "no-cache" }
         );
         if (!response.ok) throw new Error("Local catalog unavailable");
         return normalizeConfig(await response.json(), true);

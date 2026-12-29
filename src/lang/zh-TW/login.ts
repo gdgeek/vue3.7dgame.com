@@ -2,7 +2,12 @@
 export default {
   login: {
     title: "載入中...",
-    register: "平台註冊/登錄",
+    officialLogin: "微信公眾號登入",
+    miniSignInOrRegister: "微信小程式登入或註冊",
+    miniRegistrationGuide:
+      "請用微信掃碼，並在手機上核對網域與六位確認碼。確認後，若微信尚未關聯帳號，請選擇「註冊新帳號」。",
+    miniRegistrationClosed:
+      "新帳號須透過微信小程式註冊。本站暫未開放註冊，已有帳號可直接登入。如需新帳號，請聯絡管理員。",
     h1: "歡迎！",
     h4: "準備好出發了么？",
     registerHeroTitle: "開啟混合現實創作",
@@ -12,7 +17,6 @@ export default {
     registerFeatureWorkspace: "空間編程",
     registerFeatureAssets: "3D 構建",
     registerFeaturePlugins: "即時協作",
-    registerFormHint: "填寫以下資訊，開啟你的創作之旅",
     registerSecurityHint:
       "我們會對你的帳號進行加密保護，並嚴格保護你的隱私安全。",
     username: "用戶名",
@@ -21,6 +25,44 @@ export default {
     showPassword: "顯示密碼",
     hidePassword: "隱藏密碼",
     login: "登錄",
+    miniLogin: "微信小程式登入",
+    miniScanTip: "用微信掃碼開啟「不加班AR打卡平台」小程式。",
+    miniScanned: "已掃碼，請在手機上確認登入。",
+    miniVerify: "請核對手機上的網域和六位數確認碼，完全一致後再確認。",
+    miniCancelled: "已在手機上取消登入。請更新二維碼後重新掃描。",
+    miniFallback:
+      "暫時無法比對原帳號，請返回並使用公眾號掃碼或原帳號密碼登入。",
+    miniFallbackAccount: "暫時無法比對原帳號，請返回並使用原帳號密碼登入。",
+    miniBindFallback: "此微信尚未綁定開發站帳號。",
+    miniBindExistingOnly:
+      "此微信已透過公眾號關聯帳號。請輸入原使用者名稱和密碼，綁定並登入。",
+    miniBind: "綁定已有帳號",
+    miniBindPassword: "原帳號密碼",
+    miniBindConsent:
+      "請確認剛才掃碼的是你本人的微信。綁定後可用此微信掃碼登入這個帳號。",
+    miniBindConfirm: "綁定並登入",
+    miniBindFailed: "未能綁定，請核對使用者名稱和密碼，或使用密碼登入。",
+    miniBindOwnerMismatch:
+      "此帳號與微信原先關聯的開發站帳號不符。請改用原帳號的使用者名稱和密碼。",
+    miniBindConflict:
+      "此微信與目前的帳號無法綁定。請先登入原帳號確認綁定狀態。",
+    miniBindWaitRescan: "嘗試次數過多。請在 {seconds} 秒後重新掃碼。",
+    miniBindWait: "嘗試次數過多。請在 {seconds} 秒後重新送出，無需再次掃碼。",
+    miniBindLimited: "暫時無法送出，服務未提供可重試時間。請稍後重新掃碼。",
+    miniRegister: "註冊新帳號",
+    miniNewUsername: "新使用者名稱",
+    miniRegisterConsent:
+      "請確認剛才掃碼的是你本人的微信。註冊後會綁定此微信並自動登入，日後可掃碼登入。",
+    miniRegisterConfirm: "註冊、綁定並登入",
+    miniRegisterConflict:
+      "未能註冊並綁定。請更換使用者名稱，或選擇綁定已有帳號。",
+    miniRegisterRejected:
+      "註冊未完成。請檢查使用者名稱是否已被使用、密碼是否符合要求，或切換到綁定已有帳號。",
+    miniUnavailable: "未能核實微信授權或帳號歸屬。請使用帳號密碼登入。",
+    miniBindInvalidUser: "請輸入有效的使用者名稱，最多 255 個字元。",
+    miniBindUncertain:
+      "暫時無法確認是否成功。請先使用剛才的使用者名稱和密碼登入，避免重複操作。",
+    miniPasswordLogin: "返回密碼登入",
     loginCode: "登錄碼",
     scanTip: "請使用平板掃描二維碼登錄",
     loginCodeUsed: "登錄碼已使用，請刷新二維碼",

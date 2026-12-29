@@ -1,3 +1,4 @@
+import { publicationWarning } from "./publication-warning";
 import { guardedWrite, type WriteOptions } from "./write-protocol";
 import request from "@/utils/request";
 import qs from "querystringify";
@@ -58,6 +59,7 @@ export type VerseMetasWithJsCode = {
   uuid: string;
   data: string;
   code: string;
+  verseCode?: { lua?: string; js?: string; blockly?: unknown };
   resources: ResourceInfo[];
 };
 
@@ -280,18 +282,41 @@ export const removeTag = (id: number | string, tagsId: number | string) => {
  * 为 verse 拍照生成快照
  * POST /v1/verses/{id}/take-photo
  */
-export const takePhoto = (verseId: number, write?: WriteOptions) => {
-  if (write)
-    return guardedWrite<Record<string, unknown>>(
-      `/v1/verses/${verseId}/take-photo`,
-      "post",
-      {},
-      { targetType: "verse", targetId: verseId },
-      "publish",
-      write
-    );
-  return request({
-    url: `/v1/verses/${verseId}/take-photo`,
-    method: "post",
-  });
+export const takePhoto = async (
+  verseId: number,
+  write?: WriteOptions,
+  isCurrent?: () => boolean | Promise<boolean>
+) => {
+  const url = `/v1/verses/${verseId}/take-photo`;
+  const submit = (data: { confirmResourceInfo?: string }) =>
+    write
+      ? guardedWrite<Record<string, unknown>>(
+          url,
+          "post",
+          data,
+          { targetType: "verse", targetId: verseId },
+          "publish",
+          write
+        )
+      : request({ url, method: "post", data });
+
+  // A 422 challenge writes no snapshot. Keep the original operation and revision.
+  let confirmation: string | undefined;
+  for (;;) {
+    try {
+      return await submit(
+        confirmation ? { confirmResourceInfo: confirmation } : {}
+      );
+    } catch (error) {
+      const warning = publicationWarning(error);
+      if (!warning || warning.confirmationKey === confirmation) throw error;
+      const { confirmResourceInfo } = await import(
+        "@/utils/confirmResourceInfo"
+      );
+      if (isCurrent && !(await isCurrent())) throw "cancel";
+      if (!(await confirmResourceInfo(warning.warnings))) throw "cancel";
+      if (isCurrent && !(await isCurrent())) throw "cancel";
+      confirmation = warning.confirmationKey;
+    }
+  }
 };

@@ -108,7 +108,9 @@ describe("getConfiguredGLTFLoader()", () => {
   });
 
   it("releases the temporary GL context even if support detection fails", async () => {
-    mockDetectSupport.mockImplementationOnce(() => { throw new Error("no WebGL"); });
+    mockDetectSupport.mockImplementationOnce(() => {
+      throw new Error("no WebGL");
+    });
     const { getConfiguredGLTFLoader } = await import("@/lib/three/loaders");
     getConfiguredGLTFLoader();
     expect(mockRendererDispose).toHaveBeenCalledOnce();
