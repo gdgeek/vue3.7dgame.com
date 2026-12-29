@@ -156,6 +156,11 @@ const resolveMapSegments = (
       { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
       { key: "sidebar.resources" },
     ],
+    "/resource/subtitle/index": [
+      { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
+      { key: "sidebar.resources" },
+      { key: "sidebar.subtitle" },
+    ],
     "/resource/polygen/index": [
       { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
       { key: "sidebar.resources" },
@@ -217,6 +222,11 @@ const resolveMapSegments = (
       { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
       { key: "sidebar.scene" },
       { key: "sidebar.allScenes" },
+    ],
+    "/verse/organization": [
+      { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
+      { key: "sidebar.scene" },
+      { key: "sidebar.organizationScenes" },
     ],
     "/help": [{ key: "breadcrumb.support" }],
     "/help/index": [
@@ -359,9 +369,14 @@ const breadcrumbItems = computed<BreadcrumbSegment[]>(() => {
 
   if (path === "/verse/scene") {
     const name = editorName || String(t("route.project.sceneEditor"));
+    const organization = route.query.scope === "organization";
     return buildSegments([
       { label: workspace, to: HOME_PATH, clickable: true },
-      { label: scene, to: SCENE_LIST_PATH, clickable: true },
+      {
+        label: organization ? String(t("sidebar.organizationScenes")) : scene,
+        to: organization ? { path: "/verse/organization" } : SCENE_LIST_PATH,
+        clickable: true,
+      },
       { label: name, primary: true },
     ]);
   }

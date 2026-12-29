@@ -230,19 +230,42 @@ describe("layout/components/NavBar/components/Breadcrumb.vue", () => {
     expect(crumb!.textContent).toContain("breadcrumb.workspace");
   });
 
-  it("labels the all-scenes page as its own scene destination", async () => {
-    mockRoute.path = "/verse/all";
+  it.each([
+    ["/verse/all", "sidebar.scene", "sidebar.allScenes"],
+    ["/verse/organization", "sidebar.scene", "sidebar.organizationScenes"],
+    ["/resource/subtitle/index", "sidebar.resources", "sidebar.subtitle"],
+  ])("labels %s with its sidebar destination", async (path, section, label) => {
+    mockRoute.path = path;
     const { el } = await mount();
     const crumbs = Array.from(el.querySelectorAll(".crumb-link")).map((node) =>
       node.textContent?.trim()
     );
 
-    expect(crumbs).toEqual([
-      "breadcrumb.workspace",
-      "sidebar.scene",
-      "sidebar.allScenes",
-    ]);
+    expect(crumbs).toEqual(["breadcrumb.workspace", section, label]);
+    expect(el.querySelector('[aria-current="page"]')?.textContent).toContain(
+      label
+    );
   });
+
+  it.each([
+    ["organization", "sidebar.organizationScenes", "/verse/organization"],
+    [undefined, "sidebar.scene", "/verse/index"],
+  ])(
+    "returns a scene to the right list for scope %s",
+    async (scope, label, path) => {
+      mockRoute.path = "/verse/scene";
+      mockRoute.query = { scope, id: "1", title: "图书馆" };
+      const { el } = await mount();
+      const parent =
+        el.querySelectorAll<HTMLButtonElement>("button.crumb-link")[1];
+      expect(parent.textContent?.trim()).toBe(label);
+      parent.click();
+      expect(mockPush).toHaveBeenCalledWith({ path });
+      expect(el.querySelector('[aria-current="page"]')?.textContent).toContain(
+        "图书馆"
+      );
+    }
+  );
 
   it("navigates when clicking clickable breadcrumb item", async () => {
     mockRoute.path = "/meta/script";
