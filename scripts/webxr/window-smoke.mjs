@@ -43,13 +43,45 @@ try {
   const draft = page.frameLocator("#editor").getByRole("textbox");
   await draft.fill("before");
   const preview = page.frameLocator("dialog:modal iframe");
+  const desktop = preview.getByText("桌面预览", { exact: true });
+  const restart = preview.getByRole("button", { name: "重新运行" });
   for (const close of ["button", "escape"]) {
     await page.getByRole("button", { name: "Run" }).click();
-    await preview
-      .getByText("桌面预览", { exact: true })
-      .waitFor({ timeout: 20000 });
+    await desktop.waitFor({ timeout: 20000 });
     await page.getByText("running", { exact: true }).waitFor();
     assert.equal(page.url(), editorUrl);
+    if (close === "button") {
+      const runner = page
+        .frames()
+        .find((f) => f.url() === origin + "webxr.html");
+      assert(runner);
+      for (const width of [746, 1280, 746]) {
+        await page.setViewportSize({ width, height: 720 });
+        const previous = await preview.locator("canvas").elementHandle();
+        await restart.click();
+        await desktop.waitFor();
+        assert.equal(
+          await previous.evaluate((node) => node.isConnected),
+          false
+        );
+        assert.equal(await preview.locator("canvas").count(), 1);
+        assert(!runner.isDetached());
+      }
+      // A page lifecycle event isn't an instruction to dismiss the modal.
+      await runner.evaluate(() => {
+        for (const type of ["pagehide", "pageshow"])
+          window.dispatchEvent(
+            new PageTransitionEvent(type, { persisted: true })
+          );
+      });
+      await restart.click();
+      await runner.goto(origin + "webxr.html");
+      await desktop.waitFor();
+      await page.getByText("running", { exact: true }).waitFor();
+      assert.equal(await page.locator("dialog:modal iframe").count(), 1);
+      assert.equal(await preview.locator("canvas").count(), 1);
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
     await preview.getByRole("button", { name: /运行日志/ }).click();
     if (close === "button") {
       await preview.getByText("XR_END", { exact: true }).waitFor();
@@ -70,7 +102,7 @@ try {
   assert(!requests.some((path) => path.startsWith("/webgl-preview/")));
   assert.deepEqual(errors, []);
   console.log(
-    "WebXR modal passed: scene interaction, close, reopen, Escape, editor preserved, no popup or Unity requests"
+    "WebXR modal passed: restart, resize, runner reload, scene interaction, close, reopen, Escape, editor preserved, no popup or Unity requests"
   );
 } finally {
   await browser?.close();

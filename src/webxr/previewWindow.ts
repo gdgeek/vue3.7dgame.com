@@ -23,6 +23,8 @@ export function usePreviewWindow(t: (key: string) => string) {
   let sequence = 0;
   let controller: AbortController | null = null;
   let acknowledge: (() => void) | undefined;
+  let documentId: string | undefined;
+  let snapshot: UnityPreviewPayload | undefined;
   const preparing = ref(false);
   let phase: SceneRuntimePreviewStatus["phase"] = "closed";
   let error = "";
@@ -46,23 +48,42 @@ export function usePreviewWindow(t: (key: string) => string) {
     window.removeEventListener("message", receive);
     window.removeEventListener("pagehide", close);
     session.value = 0;
+    snapshot = undefined;
+    documentId = undefined;
     acknowledge?.();
     acknowledge = undefined;
     phase = "closed";
     error = "";
   }
+  function sendSnapshot(player: Window) {
+    phase = "loading";
+    error = "";
+    player.postMessage(
+      { type: "WEBXR_SCENE", documentId, payload: snapshot },
+      location.origin
+    );
+  }
   function receive(event: MessageEvent) {
+    const player = frame.value?.contentWindow;
     if (
       !session.value ||
-      !event.source ||
-      event.source !== frame.value?.contentWindow ||
+      !player ||
+      event.source !== player ||
       event.origin !== location.origin
     )
       return;
+    const incoming = event.data?.documentId;
+    if (typeof incoming !== "string" || !incoming) return;
+    if (event.data.type === "WEBXR_READY") {
+      if (incoming === documentId) return;
+      documentId = incoming;
+      // A new document in the same modal needs the already validated scene.
+      if (snapshot) sendSnapshot(player);
+      else acknowledge?.();
+      return;
+    }
+    if (incoming !== documentId) return;
     switch (event.data?.type) {
-      case "WEBXR_READY":
-        acknowledge?.();
-        break;
       case "WEBXR_STATUS":
         error = String(event.data.error || "");
         phase = error
@@ -110,10 +131,8 @@ export function usePreviewWindow(t: (key: string) => string) {
           prepareWebXRResources(entity.resources);
       const player = frame.value?.contentWindow;
       if (!player) throw new Error(t("verse.toolbar.webxrLoadFailed"));
-      player.postMessage(
-        { type: "WEBXR_SCENE", payload: prepareScenePreviewPayload(payload) },
-        location.origin
-      );
+      snapshot = prepareScenePreviewPayload(payload);
+      sendSnapshot(player);
     } catch (cause) {
       if (active.signal.aborted) return;
       close();

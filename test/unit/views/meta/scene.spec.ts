@@ -370,10 +370,11 @@ const openPopup = vi.fn();
 const previewMessage = (
   source: Window,
   type: string,
-  origin = location.origin
+  origin = location.origin,
+  documentId = "first"
 ) =>
   window.dispatchEvent(
-    new MessageEvent("message", { source, origin, data: { type } })
+    new MessageEvent("message", { source, origin, data: { type, documentId } })
   );
 vi.mock("@/composables/useUnityPreviewBridge", async (importOriginal) => ({
   ...(await importOriginal<
@@ -1009,6 +1010,32 @@ describe("views/meta/scene.vue", () => {
       await nextTick();
       expect(el.querySelector("dialog")).toBeNull();
       expect(el.querySelector("#editor")).toBe(frame);
+    });
+    it("replays one checked snapshot on runner reload and ignores late close messages", async () => {
+      const { toolbar, respond, el } = await mountPreview();
+      toolbar.onRunPreview();
+      await respond();
+      const frame = el.querySelector<HTMLIFrameElement>("dialog iframe")!;
+      const player = frame.contentWindow!;
+      const reads = mockGetVerse.mock.calls.length;
+      previewMessage(player, "WEBXR_READY");
+      previewMessage(player, "WEBXR_READY", "https://other.invalid", "second");
+      expect(mockWebXRPayload).toHaveBeenCalledOnce();
+      previewMessage(player, "WEBXR_READY", location.origin, "second");
+      previewMessage(player, "WEBXR_READY", location.origin, "second");
+      expect(mockWebXRPayload).toHaveBeenCalledTimes(2);
+      expect(mockWebXRPayload.mock.calls[1][0]).toBe(
+        mockWebXRPayload.mock.calls[0][0]
+      );
+      expect(mockGetVerse).toHaveBeenCalledTimes(reads);
+      previewMessage(player, "WEBXR_CLOSE");
+      await nextTick();
+      expect(el.querySelector("dialog[open] iframe")).toBe(frame);
+      previewMessage(player, "WEBXR_CLOSE", location.origin, "second");
+      await nextTick();
+      expect(el.querySelector("dialog")).toBeNull();
+      previewMessage(player, "WEBXR_READY", location.origin, "third");
+      expect(mockWebXRPayload).toHaveBeenCalledTimes(2);
     });
     it("dismisses the modal and reports a runner that never connects", async () => {
       const { toolbar, respond, el } = await mountPreview();
