@@ -1,7 +1,7 @@
 <template>
   <div class="header-actions">
     <!-- Icon button group -->
-    <div class="actions-group">
+    <div class="actions-group" :class="{ 'studio-actions': isDshStudio }">
       <button
         type="button"
         class="icon-btn"
@@ -15,6 +15,7 @@
 
       <!-- 主题切换下拉菜单 -->
       <el-dropdown
+        v-if="!isDshStudio"
         @command="handleThemeChange"
         trigger="click"
         :persistent="false"
@@ -58,6 +59,7 @@
       </el-dropdown>
 
       <el-dropdown
+        v-if="!isDshStudio"
         @command="handleLanguageChange"
         trigger="click"
         :persistent="false"
@@ -100,6 +102,7 @@
     </div>
 
     <el-dropdown
+      v-if="!isDshStudio"
       class="compact-actions-dropdown"
       trigger="click"
       :persistent="false"
@@ -171,6 +174,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDshStudio } from "@/utils/dshStudio";
 import ThemeIcon from "@/components/ThemeIcon.vue";
 import ThemeMenuPreview from "./ThemeMenuPreview.vue";
 import { computed } from "vue";
@@ -286,7 +290,7 @@ const handleCompactCommand = async (command: string) => {
 // look like a compact device. Other navbar content can still respond to the
 // space available inside app-navbar.
 @media (width <= 1280px) {
-  .actions-group {
+  .actions-group:not(.studio-actions) {
     display: none;
   }
 

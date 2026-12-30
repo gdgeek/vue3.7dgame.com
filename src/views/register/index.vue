@@ -23,7 +23,7 @@
             <span style="margin-left: 5px">X.com</span>
           </el-link>-->
         </div>
-        <div class="header-right">
+        <div v-if="!isDshStudio" class="header-right">
           <div class="top-bar">
             <el-switch
               v-model="isDark"
@@ -89,7 +89,7 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <div class="header-right">
+        <div v-if="!isDshStudio" class="header-right">
           <div :class="['top-bar', { mobile: isMobile }]">
             <el-switch
               v-model="isDark"
@@ -144,6 +144,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDshStudio } from "@/utils/dshStudio";
 import { Moon, Sunny } from "@element-plus/icons-vue";
 import "@/assets/font/font.css";
 import {} from "vue-router";

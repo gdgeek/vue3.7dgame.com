@@ -278,7 +278,10 @@
           ],
         };
         const params = new URLSearchParams(location.search);
-        const language = params.get("lang") || navigator.language;
+        const studio = window.__DSH_XRUGC_STUDIO__ === true;
+        const language = studio
+          ? "zh-CN"
+          : params.get("lang") || navigator.language;
         if (
           /^\/(web|site|login|auth|sso|studio|embed|session)(\/|$)/.test(
             location.pathname
@@ -296,7 +299,9 @@
         }
         // Storage may be unavailable in private or embedded contexts.
         try {
-          const theme = params.get("theme") || localStorage.getItem("appTheme");
+          const theme = studio
+            ? "standard"
+            : params.get("theme") || localStorage.getItem("appTheme");
           if (theme === "deep-space" || theme === "cyber-tech") {
             root.dataset.dark = "";
           }

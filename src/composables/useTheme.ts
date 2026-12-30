@@ -20,6 +20,7 @@ import {
 } from "@/styles/themes";
 import { useSettingsStore } from "@/store/modules/settings";
 import { ThemeEnum } from "@/enums/ThemeEnum";
+import { isDshStudio } from "@/utils/dshStudio";
 import { currentThemeName } from "./themeState";
 
 // 选择日间主色时保留文字、页面底色和状态色。浅色按钮用深色字，并在悬停时变亮。
@@ -283,6 +284,7 @@ function createTheme() {
     applyColorVariables();
 
     // 设置主题类名到 body
+    document.body.toggleAttribute("data-dsh-studio", isDshStudio);
     document.body.setAttribute("data-theme", theme.name);
     document.body.setAttribute("data-mode", theme.isDark ? "dark" : "light");
 
@@ -316,7 +318,7 @@ function createTheme() {
    * 切换主题
    */
   function setTheme(themeName: string) {
-    if (!getTheme(themeName)) return;
+    if (isDshStudio || !getTheme(themeName)) return;
 
     // 域名配置可能紧接着读取偏好，首次显式选择默认主题也需要同步保存。
     try {

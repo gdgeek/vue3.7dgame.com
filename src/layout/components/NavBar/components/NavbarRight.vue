@@ -18,7 +18,7 @@
       </el-tooltip> -->
 
       <!-- 语言选择 -->
-      <lang-select class="setting-item"></lang-select>
+      <lang-select v-if="!isDshStudio" class="setting-item"></lang-select>
     </template>
     <div>
       <!-- 或者独立使用它，不从父级获取属性 -->
@@ -72,6 +72,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { isDshStudio } from "@/utils/dshStudio";
 import { logger } from "@/utils/logger";
 import { useAppStore, useUserStore, useSettingsStore } from "@/store";
 import ProfileAvatar from "./ProfileAvatar.vue";

@@ -4,9 +4,9 @@
     size="300"
     :title="$t('settings.project')"
   >
-    <el-divider>{{ $t("settings.theme") }}</el-divider>
+    <el-divider v-if="!isDshStudio">{{ $t("settings.theme") }}</el-divider>
 
-    <div class="flex-center">
+    <div v-if="!isDshStudio" class="flex-center">
       <el-switch
         v-model="isDark"
         :active-icon="Moon"
@@ -17,7 +17,7 @@
 
     <el-divider>{{ $t("settings.interface") }}</el-divider>
 
-    <div class="settings-option">
+    <div v-if="!isDshStudio" class="settings-option">
       <span class="text-xs">{{ $t("settings.themeColor") }}</span>
       <ThemeColorPicker
         v-model="settingsStore.themeColor"
@@ -57,6 +57,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDshStudio } from "@/utils/dshStudio";
 import { Moon, Sunny } from "@element-plus/icons-vue";
 import { useSettingsStore, usePermissionStore, useAppStore } from "@/store";
 import { LayoutEnum } from "@/enums/LayoutEnum";

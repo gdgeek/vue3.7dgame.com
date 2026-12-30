@@ -43,7 +43,7 @@
         </div>
       </div>
       <div class="nav-right">
-        <div class="theme-switch" v-if="!isMobile">
+        <div class="theme-switch" v-if="!isMobile && !isDshStudio">
           <el-switch
             :model-value="isDark"
             :ariaLabel="t('ui.switchTheme')"
@@ -53,7 +53,7 @@
             @change="toggleTheme"
           ></el-switch>
         </div>
-        <div class="lang-select" v-if="!isMobile">
+        <div class="lang-select" v-if="!isMobile && !isDshStudio">
           <LangSelect></LangSelect>
         </div>
         <el-button
@@ -105,7 +105,7 @@
         <span class="sidebar-company-name">{{ siteTitle }}</span>
       </div>
       <div class="sidebar-items">
-        <div class="theme-switch-mobile">
+        <div v-if="!isDshStudio" class="theme-switch-mobile">
           <span v-if="!isStandardTheme">{{ t("ui.switchTheme") }}</span>
           <el-switch
             :model-value="isDark"
@@ -116,7 +116,7 @@
             @change="toggleTheme"
           ></el-switch>
         </div>
-        <div class="lang-select-mobile">
+        <div v-if="!isDshStudio" class="lang-select-mobile">
           <span v-if="!isStandardTheme">{{ t("ui.language") }}</span>
           <LangSelect></LangSelect>
         </div>
@@ -169,6 +169,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDshStudio } from "@/utils/dshStudio";
 import { Close, Fold, Moon, Sunny } from "@element-plus/icons-vue";
 import { logger } from "@/utils/logger";
 import "@/assets/font/font.css";

@@ -1,8 +1,11 @@
 <template>
-  <div class="sso-container">Processing login...</div>
+  <div class="sso-container">
+    {{ isDshStudio ? "正在登录…" : "Processing login..." }}
+  </div>
 </template>
 
 <script setup lang="ts">
+import { isDshStudio } from "@/utils/dshStudio";
 import { logger } from "@/utils/logger";
 import { isCanceledRequest } from "@/utils/requestPolicy";
 import { onBeforeUnmount, onMounted } from "vue";

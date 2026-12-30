@@ -12,6 +12,7 @@ import { useAppStoreHook } from "@/store/modules/app";
 import { loadLanguageAsync } from "@/lang";
 import { useTheme } from "@/composables/useTheme";
 import { getTheme } from "@/styles/themes";
+import { isDshStudio } from "@/utils/dshStudio";
 import { LanguageEnum } from "@/enums/LanguageEnum";
 
 const URL_PARAM_LANG = "lang";
@@ -60,6 +61,11 @@ function setUrlParams(updates: Record<string, string | null>) {
 export async function initUrlSettings(): Promise<void> {
   const { setTheme, initTheme } = useTheme();
 
+  if (isDshStudio) {
+    initTheme();
+    return;
+  }
+
   // 应用 URL 中的语言（如果有效）
   if (savedLang && SUPPORTED_LANGUAGES.has(savedLang)) {
     await loadLanguageAsync(savedLang);
@@ -94,8 +100,8 @@ function syncToUrl(
   theme: string
 ) {
   setUrlParams({
-    [URL_PARAM_LANG]: appStore.language,
-    [URL_PARAM_THEME]: theme,
+    [URL_PARAM_LANG]: isDshStudio ? null : appStore.language,
+    [URL_PARAM_THEME]: isDshStudio ? null : theme,
   });
 }
 

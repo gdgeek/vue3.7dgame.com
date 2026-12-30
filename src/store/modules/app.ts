@@ -1,3 +1,4 @@
+import { isDshStudio, fixedPreference } from "@/utils/dshStudio";
 import defaultSettings from "@/settings";
 
 // 导入 Element Plus 中英文语言包
@@ -12,9 +13,11 @@ export const useAppStore = defineStore("app", () => {
   // Viewport dimensions belong to this tab, not to the shared account.
   const device = ref<string>(DeviceEnum.DESKTOP);
   const size = useStorage("size", defaultSettings.size);
-  const language = useStorage("language", defaultSettings.language, undefined, {
-    writeDefaults: false,
-  });
+  const language = isDshStudio
+    ? fixedPreference("zh-CN")
+    : useStorage("language", defaultSettings.language, undefined, {
+        writeDefaults: false,
+      });
   const sidebarStatus = useStorage<string>(
     "sidebarStatus",
     SidebarStatusEnum.OPENED,
@@ -63,6 +66,7 @@ export const useAppStore = defineStore("app", () => {
    * @param val
    */
   async function changeLanguage(val: string) {
+    if (isDshStudio) return;
     language.value = val;
     switch (val) {
       case "en-US":

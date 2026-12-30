@@ -25,7 +25,7 @@
               aria-hidden="true"
             ></span>
           </h1>
-          <p class="home-greeting-subtitle">
+          <p v-if="!isDshStudio || retry" class="home-greeting-subtitle">
             {{
               t(
                 retry
@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDshStudio } from "@/utils/dshStudio";
 import {
   DEFAULT_SITE_TITLE,
   useIdentityDisplay,

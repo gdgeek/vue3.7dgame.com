@@ -3,110 +3,113 @@
     <div class="home-page">
       <HomeHeader>
         <a v-if="studioAvailable" class="studio-entry" href="/studio/">
-          创作工作台
+          {{ isDshStudio ? "网页版工作台" : "创作工作台" }}
           <font-awesome-icon :icon="['fas', 'arrow-right']"></font-awesome-icon>
         </a>
       </HomeHeader>
-      <el-divider class="home-divider"></el-divider>
+      <StudioHome v-if="isDshStudio"></StudioHome>
+      <template v-else>
+        <el-divider class="home-divider"></el-divider>
 
-      <div class="section-header">
-        <font-awesome-icon
-          :icon="['fas', 'circle-question']"
-          class="header-icon"
-        ></font-awesome-icon>
-        <h2 class="section-title">{{ t("homepage.concepts.title") }}</h2>
-      </div>
+        <div class="section-header">
+          <font-awesome-icon
+            :icon="['fas', 'circle-question']"
+            class="header-icon"
+          ></font-awesome-icon>
+          <h2 class="section-title">{{ t("homepage.concepts.title") }}</h2>
+        </div>
 
-      <section class="concept-guide">
-        <p class="concept-subtitle">{{ t("homepage.concepts.subtitle") }}</p>
+        <section class="concept-guide">
+          <p class="concept-subtitle">{{ t("homepage.concepts.subtitle") }}</p>
 
-        <div class="concept-flow">
-          <button
-            type="button"
-            class="flow-node clickable"
-            @click="handleFlowAction('/resource/polygen/index')"
-          >
-            <span class="node-icon-wrapper">
-              <ThemeIcon name="cloud-arrow-up" class="node-icon"></ThemeIcon>
-            </span>
-            <span class="node-kicker">{{
-              t("homepage.concepts.flow.step1")
-            }}</span>
-            <strong>{{ t("homepage.concepts.flow.resource") }}</strong>
-          </button>
-          <div class="flow-arrow">→</div>
-          <button
-            type="button"
-            class="flow-node clickable"
-            @click="handleFlowAction('/meta/list')"
-          >
-            <span class="node-icon-wrapper">
-              <ThemeIcon name="pen-to-square" class="node-icon"></ThemeIcon>
-            </span>
-            <span class="node-kicker">{{
-              t("homepage.concepts.flow.step2")
-            }}</span>
-            <strong>{{ t("homepage.concepts.flow.entity") }}</strong>
-          </button>
-          <div class="flow-arrow">→</div>
-          <button
-            type="button"
-            class="flow-node clickable"
-            @click="handleFlowAction('/verse/index')"
-          >
-            <span class="node-icon-wrapper">
-              <ThemeIcon name="square-plus" class="node-icon"></ThemeIcon>
-            </span>
-            <span class="node-kicker">{{
-              t("homepage.concepts.flow.step3")
-            }}</span>
-            <strong>{{ t("homepage.concepts.flow.scene") }}</strong>
-          </button>
-          <div class="flow-arrow">→</div>
-          <div class="flow-node flow-node-plain">
-            <span class="node-icon-wrapper publish-icon">
-              <ThemeIcon name="globe" class="node-icon"></ThemeIcon>
-            </span>
-            <span class="node-kicker">{{
-              t("homepage.concepts.flow.step4")
-            }}</span>
-            <strong>{{ t("homepage.concepts.flow.publishInEditor") }}</strong>
+          <div class="concept-flow">
+            <button
+              type="button"
+              class="flow-node clickable"
+              @click="handleFlowAction('/resource/polygen/index')"
+            >
+              <span class="node-icon-wrapper">
+                <ThemeIcon name="cloud-arrow-up" class="node-icon"></ThemeIcon>
+              </span>
+              <span class="node-kicker">{{
+                t("homepage.concepts.flow.step1")
+              }}</span>
+              <strong>{{ t("homepage.concepts.flow.resource") }}</strong>
+            </button>
+            <div class="flow-arrow">→</div>
+            <button
+              type="button"
+              class="flow-node clickable"
+              @click="handleFlowAction('/meta/list')"
+            >
+              <span class="node-icon-wrapper">
+                <ThemeIcon name="pen-to-square" class="node-icon"></ThemeIcon>
+              </span>
+              <span class="node-kicker">{{
+                t("homepage.concepts.flow.step2")
+              }}</span>
+              <strong>{{ t("homepage.concepts.flow.entity") }}</strong>
+            </button>
+            <div class="flow-arrow">→</div>
+            <button
+              type="button"
+              class="flow-node clickable"
+              @click="handleFlowAction('/verse/index')"
+            >
+              <span class="node-icon-wrapper">
+                <ThemeIcon name="square-plus" class="node-icon"></ThemeIcon>
+              </span>
+              <span class="node-kicker">{{
+                t("homepage.concepts.flow.step3")
+              }}</span>
+              <strong>{{ t("homepage.concepts.flow.scene") }}</strong>
+            </button>
+            <div class="flow-arrow">→</div>
+            <div class="flow-node flow-node-plain">
+              <span class="node-icon-wrapper publish-icon">
+                <ThemeIcon name="globe" class="node-icon"></ThemeIcon>
+              </span>
+              <span class="node-kicker">{{
+                t("homepage.concepts.flow.step4")
+              }}</span>
+              <strong>{{ t("homepage.concepts.flow.publishInEditor") }}</strong>
+            </div>
           </div>
+
+          <div class="scope-grid">
+            <article class="scope-card entity-scope">
+              <header class="scope-head">
+                <h3>{{ t("homepage.concepts.entityEditor.title") }}</h3>
+              </header>
+              <p>{{ t("homepage.concepts.entityEditor.desc") }}</p>
+            </article>
+            <article class="scope-card scene-scope">
+              <header class="scope-head">
+                <h3>{{ t("homepage.concepts.sceneEditor.title") }}</h3>
+              </header>
+              <p>{{ t("homepage.concepts.sceneEditor.desc") }}</p>
+              <p class="scope-note">
+                <font-awesome-icon
+                  :icon="['fas', 'triangle-exclamation']"
+                ></font-awesome-icon>
+                <span>{{ t("homepage.concepts.rule") }}</span>
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <div class="section-header">
+          <font-awesome-icon
+            :icon="['fas', 'bullhorn']"
+            class="header-icon"
+          ></font-awesome-icon>
+          <h2 class="section-title">
+            {{ t("homepage.announcements.title") }}
+          </h2>
         </div>
 
-        <div class="scope-grid">
-          <article class="scope-card entity-scope">
-            <header class="scope-head">
-              <h3>{{ t("homepage.concepts.entityEditor.title") }}</h3>
-            </header>
-            <p>{{ t("homepage.concepts.entityEditor.desc") }}</p>
-          </article>
-          <article class="scope-card scene-scope">
-            <header class="scope-head">
-              <h3>{{ t("homepage.concepts.sceneEditor.title") }}</h3>
-            </header>
-            <p>{{ t("homepage.concepts.sceneEditor.desc") }}</p>
-            <p class="scope-note">
-              <font-awesome-icon
-                :icon="['fas', 'triangle-exclamation']"
-              ></font-awesome-icon>
-              <span>{{ t("homepage.concepts.rule") }}</span>
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <div class="section-header">
-        <font-awesome-icon
-          :icon="['fas', 'bullhorn']"
-          class="header-icon"
-        ></font-awesome-icon>
-        <h2 class="section-title">
-          {{ t("homepage.announcements.title") }}
-        </h2>
-      </div>
-
-      <PlatformOverview></PlatformOverview>
+        <PlatformOverview></PlatformOverview>
+      </template>
 
       <el-tabs v-if="env.local()" type="border-card" class="home-local-tabs">
         <el-tab-pane :label="siteTitle">
@@ -127,6 +130,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDshStudio } from "@/utils/dshStudio";
 import ThemeIcon from "@/components/ThemeIcon.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -143,6 +147,7 @@ import {
 } from "@/composables/useIamAuthzSubjectBindingProbe";
 import environment from "@/environment";
 import LocalPage from "@/components/Home/LocalPage.vue";
+import StudioHome from "@/components/Home/StudioHome.vue";
 import HomeHeader from "@/components/Home/HomeHeader.vue";
 import PlatformOverview from "@/components/Home/PlatformOverview.vue";
 import TransitionWrapper from "@/components/TransitionWrapper.vue";
