@@ -25,40 +25,196 @@
         height: 100%;
       }
       #app-startup {
+        --paper: #fff;
+        --rail: #f8f8f8;
+        --ink: #575757;
+        --shape: #ebebeb;
+        --edge: #eee;
+        position: fixed;
+        inset: 0;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        overflow: hidden;
+        color: var(--ink);
         font:
           14px/1.6 system-ui,
           sans-serif;
         text-align: center;
-        color: #484848;
-        padding: 24px;
+        background: var(--paper);
       }
-      #app-startup [role="status"]::before {
+      #app-startup[data-dark] {
+        --paper: #111827;
+        --rail: #182132;
+        --ink: #c5cbd5;
+        --shape: #2b3749;
+        --edge: #263143;
+      }
+      :where(#app-startup) i {
         display: block;
-        width: 18px;
-        height: 18px;
-        margin: 0 auto 12px;
-        content: "";
-        border: 2px solid #e5e5e5;
-        border-top-color: #202020;
+        height: 12px;
+        border-radius: 6px;
+        background: var(--shape);
+      }
+      .startup-nav {
+        box-sizing: border-box;
+        width: 240px;
+        padding: 18px 20px;
+        border-right: 1px solid var(--edge);
+        background: var(--rail);
+      }
+      .startup-nav i {
+        width: 44%;
+        margin: 26px 0 0 26px;
+      }
+      .startup-nav i:first-child {
+        width: 72%;
+        height: 16px;
+        margin: 0 0 38px;
+      }
+      .startup-nav i:nth-child(even) {
+        width: 27%;
+      }
+      .startup-body {
+        grid-column: 2;
+      }
+      .startup-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 51px;
+        padding: 0 24px;
+        border-bottom: 1px solid var(--edge);
+      }
+      .startup-top i:first-child {
+        width: 106px;
+      }
+      .startup-top i:last-child {
+        width: 30px;
+        height: 30px;
         border-radius: 50%;
-        animation: spin 0.8s linear infinite;
       }
-      @keyframes spin {
-        to {
-          transform: rotate(360deg);
-        }
+      .startup-stage {
+        width: min(804px, 90%);
+        margin: clamp(48px, 9vh, 96px) auto;
       }
-      @media (prefers-reduced-motion: reduce) {
-        #app-startup [role="status"]::before {
-          animation: none;
-        }
+      .startup-stage > i {
+        width: 32%;
+        height: 24px;
+        margin: 0 auto 14px;
+      }
+      .startup-tiles {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: clamp(64px, 16vh, 180px);
+      }
+      #app-startup .startup-tiles i {
+        height: 102px;
+        border: 1px solid var(--edge);
+        border-radius: 12px;
+        background: var(--rail);
+      }
+      #app-startup[data-collection] .startup-stage {
+        width: auto;
+        margin: 24px;
+        text-align: left;
+      }
+      #app-startup[data-collection] .startup-stage > i {
+        float: right;
+        width: 96px;
+        height: 32px;
+      }
+      #app-startup[data-collection] [role="status"] {
+        line-height: 32px;
+      }
+      #app-startup[data-collection] .startup-tiles {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+        margin-top: 28px;
+        gap: 18px;
+      }
+      #app-startup[data-collection] .startup-tiles i {
+        height: auto;
+        aspect-ratio: 1 / 1.16;
+      }
+      #app-startup[data-plugin] .startup-stage {
+        position: relative;
+        margin: clamp(16px, 3vw, 32px);
+      }
+      #app-startup[data-plugin] .startup-tiles {
+        grid-template-columns: 1fr;
+        gap: 16px;
+      }
+      #app-startup[data-plugin] .startup-tiles i {
+        height: 48px;
+        aspect-ratio: auto;
+      }
+      #app-startup[data-plugin="phototype"] .startup-tiles {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr));
+        margin-top: 135px;
+      }
+      #app-startup[data-plugin="phototype"] .startup-tiles i {
+        height: auto;
+        aspect-ratio: 1 / 1.14;
+      }
+      #app-startup[data-plugin="phototype"] .startup-stage::after {
+        display: block;
+        width: min(45%, 436px);
+        height: 32px;
+        position: absolute;
+        top: 76px;
+        border-radius: 8px;
+        background: var(--rail);
+        content: "";
+      }
+      #app-startup[data-compact] .startup-stage {
+        width: auto;
+        margin: 0;
+      }
+      #app-startup[data-compact] .startup-stage > i {
+        display: block;
+        width: 7px;
+        height: 7px;
+        color: var(--ink);
+        background: currentColor;
+        box-shadow:
+          -13px 0 var(--shape),
+          13px 0 var(--shape);
       }
       #app-startup [role="alert"],
-      #app-startup[data-failed] [role="status"] {
+      #app-startup[data-failed] .startup-nav,
+      #app-startup[data-failed] .startup-body,
+      #app-startup[data-compact] [aria-hidden] {
         display: none;
+      }
+      #app-startup[data-failed],
+      #app-startup[data-compact] {
+        display: flex;
+        align-items: center;
+        justify-content: center;
       }
       #app-startup[data-failed] [role="alert"] {
         display: block;
+        padding: 24px;
+      }
+      @media (max-width: 991px) {
+        .startup-nav {
+          display: none;
+        }
+      }
+      @media (max-width: 640px) {
+        .startup-tiles {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        #app-startup [aria-hidden] {
+          animation: startup-pulse 1.8s ease-in-out 240ms 2;
+        }
+      }
+      @keyframes startup-pulse {
+        50% {
+          opacity: 0.6;
+        }
       }
       #app-startup button {
         padding: 8px 18px;
@@ -74,7 +230,19 @@
   <body>
     <div id="app" class="app">
       <div id="app-startup">
-        <span role="status">正在加载工作区…</span>
+        <div class="startup-nav" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+        <div class="startup-body">
+          <div class="startup-top" aria-hidden="true"><i></i><i></i></div>
+          <div class="startup-stage">
+            <i aria-hidden="true"></i>
+            <span role="status">正在加载工作区…</span>
+            <div class="startup-tiles" aria-hidden="true">
+              <i></i><i></i><i></i><i></i>
+            </div>
+          </div>
+        </div>
         <div role="alert">
           <p>工作区加载时间过长，请检查网络后重试。</p>
           <button type="button">重新加载</button>
@@ -109,9 +277,30 @@
             "โหลดใหม่",
           ],
         };
-        const language =
-          new URLSearchParams(location.search).get("lang") ||
-          navigator.language;
+        const params = new URLSearchParams(location.search);
+        const language = params.get("lang") || navigator.language;
+        if (
+          /^\/(web|site|login|auth|sso|studio|embed|session)(\/|$)/.test(
+            location.pathname
+          )
+        ) {
+          root.dataset.compact = "";
+        } else if (!/^\/home(\/|$)/.test(location.pathname)) {
+          root.dataset.collection = "";
+          if (location.pathname.startsWith("/plugins/")) {
+            root.dataset.plugin =
+              location.pathname.split("/")[2] === "phototype"
+                ? "phototype"
+                : "";
+          }
+        }
+        // Storage may be unavailable in private or embedded contexts.
+        try {
+          const theme = params.get("theme") || localStorage.getItem("appTheme");
+          if (theme === "deep-space" || theme === "cyber-tech") {
+            root.dataset.dark = "";
+          }
+        } catch {}
         const retry = root.querySelector("button");
         if (Object.hasOwn(languages, language)) {
           document.documentElement.lang = language;

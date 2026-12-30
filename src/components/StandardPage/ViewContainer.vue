@@ -1,6 +1,6 @@
 <template>
   <div class="view-container" :aria-busy="loading">
-    <div v-if="loadFailed && !loading" role="alert">
+    <div v-if="loadFailed && !loading" role="alert" class="content-reveal">
       <EmptyState
         :icon="['fas', 'arrows-rotate']"
         :text="$t('tools.listFailed')"
@@ -16,6 +16,8 @@
       :inert="loading || undefined"
       @load.capture="refreshWaterfall"
     >
+      <!-- A positive delay defers the library's pre-flush measurement until
+           Vue has replaced the rows, even when no thumbnail will fire load. -->
       <Waterfall
         v-if="items && items.length > 0"
         ref="waterfallRef"
@@ -24,6 +26,9 @@
         :breakpoints="breakpoints"
         :gutter="cardGutter"
         :has-around-gutter="false"
+        :delay="1"
+        :pos-duration="0"
+        :animation-cancel="true"
         backgroundColor="transparent"
       >
         <template #default="{ item }">
@@ -38,7 +43,10 @@
       class="list-view"
       :inert="loading || undefined"
     >
-      <div v-if="items && items.length > 0" class="list-container">
+      <div
+        v-if="items && items.length > 0"
+        class="list-container content-reveal"
+      >
         <!-- List Header -->
         <div class="list-header">
           <slot name="list-header">
@@ -72,18 +80,16 @@
               </div>
               <div class="col-name">
                 <div class="item-thumb">
-                  <img
-                    v-if="item.image?.url"
-                    :src="toHttps(item.image.url)"
-                    loading="lazy"
-                    decoding="async"
+                  <ThumbnailImage
+                    :src="item.image?.url && toHttps(item.image.url)"
                     :alt="item.name || item.title"
-                  />
-                  <div v-else class="thumb-placeholder">
-                    <font-awesome-icon
-                      :icon="['fas', 'image']"
-                    ></font-awesome-icon>
-                  </div>
+                  >
+                    <div class="thumb-placeholder">
+                      <font-awesome-icon
+                        :icon="['fas', 'image']"
+                      ></font-awesome-icon>
+                    </div>
+                  </ThumbnailImage>
                 </div>
                 <span class="item-name">{{
                   item.name || item.title || "—"
@@ -110,7 +116,7 @@
     <!-- Empty state -->
     <div
       v-if="!loading && !loadFailed && showEmpty && !items?.length"
-      class="empty-state"
+      class="empty-state content-reveal"
       role="status"
     >
       <EmptyState
@@ -129,16 +135,19 @@
       v-if="loading"
       role="status"
       class="list-loading"
+      :class="{ 'is-refreshing': items?.length }"
       :aria-label="$t('tools.loading')"
     >
       <span v-if="items?.length" class="refresh-label">{{
         $t("tools.loading")
       }}</span>
-      <el-skeleton
+      <CollectionSkeleton
         v-else
-        :rows="8"
-        :animated="motion !== 'reduce'"
-      ></el-skeleton>
+        :mode="viewMode"
+        :card-width="cardWidth"
+        :gutter="cardGutter"
+        :breakpoints="breakpoints"
+      ></CollectionSkeleton>
     </div>
   </div>
 </template>
@@ -158,8 +167,9 @@
     } = Record<string, unknown>
   "
 >
+import ThumbnailImage from "./ThumbnailImage.vue";
 import { computed, onBeforeUnmount, ref } from "vue";
-import { usePreferredReducedMotion } from "@vueuse/core";
+import CollectionSkeleton from "./CollectionSkeleton.vue";
 import EmptyState from "./EmptyState.vue";
 import { Waterfall } from "vue-waterfall-plugin-next";
 import "vue-waterfall-plugin-next/dist/style.css";
@@ -198,7 +208,6 @@ const emit = defineEmits<{
 }>();
 
 const waterfallRef = ref<{ renderer: () => void } | null>(null);
-const motion = usePreferredReducedMotion();
 let frame: number | undefined;
 const refreshWaterfall = () => {
   if (frame !== undefined) return;
@@ -250,18 +259,37 @@ const formatDate = (dateStr?: string) => {
   min-height: min(300px, 45dvh);
 }
 
-.grid-view[inert],
-.list-view[inert] {
-  pointer-events: none;
-  opacity: 0.42;
+.grid-view,
+.list-view {
+  width: 100%;
+
+  &[inert] {
+    pointer-events: none;
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .grid-view,
+  .list-view {
+    transition: opacity 120ms ease-out;
+  }
+
+  .grid-view :deep(.waterfall-card) {
+    animation: workspace-reveal var(--content-enter-time)
+      var(--content-enter-ease);
+  }
 }
 
 .list-loading {
-  position: absolute;
-  inset: 0;
-  padding: 16px;
-  text-align: center;
   pointer-events: none;
+
+  &.is-refreshing {
+    position: absolute;
+    inset: 0;
+    padding: 16px;
+    text-align: center;
+  }
 }
 
 .refresh-label {
@@ -273,18 +301,11 @@ const formatDate = (dateStr?: string) => {
   color: var(--text-secondary);
   background: var(--bg-card);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-}
-
-.grid-view {
-  width: 100%;
+  border-radius: var(--radius-full, 999px);
+  box-shadow: var(--shadow-sm);
 }
 
 // ===== List Mode - Modern Card Design =====
-.list-view {
-  width: 100%;
-}
-
 .list-container {
   width: 100%;
   overflow: hidden;

@@ -18,6 +18,8 @@
 </template>
 <script setup>
 import { isCancel } from "axios";
+import { provide, shallowRef } from "vue";
+import { homeProfileRetryKey } from "@/composables/homeProfileRetry";
 import { useAuthoringWebMcp } from "@/composables/useAuthoringWebMcp";
 import AppUpdateNotice from "@/components/AppUpdateNotice.vue";
 import ConflictRecovery from "@/components/ConflictRecovery.vue";
@@ -47,6 +49,28 @@ const domainStore = useDomainStore();
 const ability = useAbility(); // 提取到 setup 顶层
 const appStore = useAppStore();
 useAuthoringWebMcp();
+
+const profileRetry = shallowRef(null);
+provide(homeProfileRetryKey, profileRetry);
+const stopProfileRetry = authClient.onTokenChanged((_, { reason }) => {
+  if (reason !== "refresh") profileRetry.value = null;
+});
+onUnmounted(stopProfileRetry);
+
+function offerProfileRetry(session) {
+  const current = () =>
+    session === authClient.getSessionVersion() &&
+    authClient.getAccessToken() &&
+    !userStore.userInfo?.id;
+  if (!current()) return;
+  const retry = () => {
+    // Consume the action before awaiting anything, including a token rotation.
+    if (profileRetry.value !== retry || !current()) return;
+    profileRetry.value = null;
+    return loadProfile();
+  };
+  profileRetry.value = retry;
+}
 
 const elementLocaleMap = {
   "zh-CN": zhCn,
@@ -111,6 +135,7 @@ async function ensureBootToken() {
     if (getHttpStatus(error) === 401) {
       authClient.clearToken("unauthorized");
     } else {
+      offerProfileRetry(session);
       logger.warn("Failed to refresh auth token during app bootstrap:", error);
     }
     return false;
@@ -138,11 +163,16 @@ watch(
 
 async function loadProfile() {
   if (window.location.pathname === PROFILE_RECOVERY_PATH) return;
-  if ((await ensureBootToken()) && !userStore.userInfo?.id) {
-    const session = authClient.getSessionVersion();
+  const session = authClient.getSessionVersion();
+  if (
+    (await ensureBootToken()) &&
+    session === authClient.getSessionVersion() &&
+    !userStore.userInfo?.id
+  ) {
     const accessToken = authClient.getAccessToken();
     try {
-      await userStore.getUserInfo("startup");
+      const profile = await userStore.getUserInfo("startup");
+      if (!profile) offerProfileRetry(session);
     } catch (error) {
       if (
         isCancel(error) ||
@@ -153,6 +183,7 @@ async function loadProfile() {
       if (getHttpStatus(error) === 401) {
         authClient.clearToken("unauthorized");
       } else {
+        offerProfileRetry(session);
         logger.error("Failed to bootstrap user info:", error);
       }
     }

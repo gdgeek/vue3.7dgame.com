@@ -342,6 +342,7 @@ export function usePluginRoute() {
   });
 
   return {
+    pluginId,
     containerRef,
     onFrameLoad,
     phase: displayPhase,

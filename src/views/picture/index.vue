@@ -69,16 +69,14 @@
             @rename="namedWindow(item)"
             @delete="deletedWindow(item)"
           >
-            <img
-              loading="lazy"
-              decoding="async"
-              v-if="getPictureThumbnailUrl(item)"
+            <ThumbnailImage
               :src="getPictureThumbnailUrl(item)"
               :alt="item.name"
-            />
-            <div v-else class="thumb-placeholder">
-              <font-awesome-icon :icon="['fas', 'image']"></font-awesome-icon>
-            </div>
+            >
+              <div class="thumb-placeholder">
+                <font-awesome-icon :icon="['fas', 'image']"></font-awesome-icon>
+              </div>
+            </ThumbnailImage>
           </ResourceListRow>
         </template>
 
@@ -142,6 +140,7 @@
 </template>
 
 <script setup lang="ts">
+import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import {

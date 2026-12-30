@@ -75,6 +75,9 @@ export default {
       "結果を確認できませんでした。再試行の前に、入力したユーザー名とパスワードでログインしてみてください。",
     miniPasswordLogin: "パスワードログインに戻る",
     loginCode: "ログインコード",
+    loginCodeLoading: "ログインコードを生成しています…",
+    loginCodeFailed:
+      "ログインコードを生成できませんでした。もう一度お試しください。",
     scanTip: "タブレットでQRコードをスキャンしてログインしてください",
     loginCodeUsed:
       "このログインコードは使用済みです。QRコードを更新してください。",
@@ -109,6 +112,8 @@ export default {
     success: "ログイン成功",
     error: "フォーム検証に失敗しました",
     invalidCredentials: "ユーザー名またはパスワードが正しくありません",
+    homeProfileRetryHint:
+      "接続を確認してもう一度お試しください。ページの再読み込みは不要です。",
     profileUnavailable: "アカウント情報を読み込めません",
     retryProfileHint:
       "接続が回復すると自動で再試行します。手動で再試行して、元のページに戻ることもできます。",

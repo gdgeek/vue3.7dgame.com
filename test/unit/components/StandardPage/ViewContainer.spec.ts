@@ -56,7 +56,7 @@ function mount() {
     })
   );
   app.config.globalProperties.$t = (key: string) => key;
-  for (const name of ["ElEmpty", "ElSkeleton", "ElCheckbox", "FontAwesomeIcon"])
+  for (const name of ["ElEmpty", "ElCheckbox", "FontAwesomeIcon"])
     app.component(name, { render: () => h("i") });
   app.mount(root);
   cleanups.push(() => {
@@ -67,6 +67,23 @@ function mount() {
 }
 
 describe("resource list readiness", () => {
+  it("tracks a view change before the first response without showing an empty state", async () => {
+    const { root, state } = mount();
+    const status = root.querySelector('[role="status"]')!;
+    expect(status.getAttribute("aria-label")).toBe("tools.loading");
+    expect(
+      status.querySelector('[aria-hidden="true"] .placeholder-row')
+    ).not.toBeNull();
+    state.viewMode = "grid";
+    await nextTick();
+    expect(status.querySelector(".placeholder-row")).toBeNull();
+    expect(
+      status.querySelector('[aria-hidden="true"] .placeholder-card')
+    ).not.toBeNull();
+    expect(root.querySelector(".empty-state")).toBeNull();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("distinguishes loading, failure, no matches and a genuinely empty list", async () => {
     const { root, state, retry } = mount();
     expect(root.querySelector('[aria-busy="true"]')).not.toBeNull();
@@ -84,8 +101,14 @@ describe("resource list readiness", () => {
     expect(root.textContent).not.toContain("tools.noResults");
     root.querySelector<HTMLButtonElement>(".empty-action")!.click();
     expect(retry).toHaveBeenCalledOnce();
-    state.loadFailed = false;
+    Object.assign(state, { loadFailed: false, loading: true });
     await nextTick();
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect(root.querySelector(".placeholder-row")).not.toBeNull();
+    expect(root.querySelector(".empty-state")).toBeNull();
+    state.loading = false;
+    await nextTick();
+    expect(root.querySelector(".placeholder-row")).toBeNull();
     expect(root.textContent).toContain("tools.noResults");
     state.filtered = false;
     await nextTick();
@@ -104,6 +127,9 @@ describe("resource list readiness", () => {
     await vi.advanceTimersByTimeAsync(500);
     state.loading = true;
     await nextTick();
+    expect(root.querySelector(".list-row")).toBe(row);
+    expect(root.querySelector(".collection-skeleton")).toBeNull();
+    expect(root.querySelector(".refresh-label")).not.toBeNull();
     expect(row.closest("[inert]")).not.toBeNull();
     row.click();
     await vi.advanceTimersByTimeAsync(750);
@@ -111,6 +137,8 @@ describe("resource list readiness", () => {
     expect(click).not.toHaveBeenCalled();
     state.loading = false;
     await nextTick();
+    expect(root.querySelector(".refresh-label")).toBeNull();
+    expect(row.closest("[inert]")).toBeNull();
     row.click();
     expect(click).toHaveBeenCalledOnce();
   });

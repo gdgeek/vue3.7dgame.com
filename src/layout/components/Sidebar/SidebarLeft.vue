@@ -140,7 +140,7 @@
                         v-for="link in group.links"
                         :key="link.id"
                         :to="link.to"
-                        class="sidebar-subitem"
+                        class="sidebar-subitem content-reveal"
                         :class="{ 'sidebar-subitem-l3': group.label }"
                         active-class="sidebar-subitem-active"
                       >
@@ -175,6 +175,13 @@
         >
           <ThemeIcon name="clock"></ThemeIcon>
           <span class="item-text">{{ t("tools." + progress) }}</span>
+          <span
+            v-if="
+              !collapsed && !navigation.some((item) => item.id === 'plugins')
+            "
+            class="plugin-placeholder workspace-skeleton"
+            aria-hidden="true"
+          ></span>
         </div>
         <button
           v-else-if="incomplete || recovering"
@@ -662,25 +669,22 @@ const confirmLogout = async () => {
   padding-left: 0;
 }
 
-// Submenu slide transition
-.submenu-slide-enter-active,
-.submenu-slide-leave-active {
-  overflow: hidden;
-  transition:
-    max-height 0.25s ease,
-    opacity 0.2s ease;
-}
+// A late organization can make this menu taller than the first response.
+@media (prefers-reduced-motion: no-preference) {
+  .submenu-slide-enter-active,
+  .submenu-slide-leave-active {
+    overflow: hidden;
+    interpolate-size: allow-keywords;
+    transition:
+      height var(--content-enter-time) var(--content-enter-ease),
+      opacity var(--content-enter-time) ease;
+  }
 
-.submenu-slide-enter-from,
-.submenu-slide-leave-to {
-  max-height: 0;
-  opacity: 0;
-}
-
-.submenu-slide-enter-to,
-.submenu-slide-leave-from {
-  max-height: 200px;
-  opacity: 1;
+  .submenu-slide-enter-from,
+  .submenu-slide-leave-to {
+    height: 0;
+    opacity: 0;
+  }
 }
 
 .sidebar-subitem-group {
@@ -746,6 +750,7 @@ button.sidebar-subitem {
 
 .plugin-progress {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
   min-height: var(--standard-row-height, 36px);
@@ -762,6 +767,16 @@ button.sidebar-subitem {
     gap: 0;
     justify-content: center;
   }
+}
+
+.plugin-placeholder {
+  flex-basis: 100%;
+  height: 26px;
+  background:
+    linear-gradient(var(--el-skeleton-color) 0 0) left center / 16px 16px
+      no-repeat,
+    linear-gradient(var(--el-skeleton-color) 0 0) 26px center / 42% 11px
+      no-repeat;
 }
 
 .popover-menu {

@@ -652,20 +652,36 @@ describe("usePageData composable", () => {
   });
 
   describe("immediate 选项", () => {
-    it("immediate: true 时挂载后自动调用 refresh", async () => {
-      const fetchFn = vi.fn().mockResolvedValue(makeFetchResponse<Item>([]));
-      withSetup(() => usePageData<Item>({ fetchFn, immediate: true }));
-
-      await nextTick();
-      expect(fetchFn).toHaveBeenCalledTimes(1);
+    it("自动加载的列表在首次渲染前就进入等待状态，挂载后只请求一次", async () => {
+      const request = deferred<FetchResponse<Item>>();
+      const fetchFn = vi.fn(() => request.promise);
+      const { result, unmount } = withSetup(() => {
+        const page = usePageData<Item>({ fetchFn });
+        return { page, beforeMount: page.loading.value };
+      });
+      try {
+        expect(result.beforeMount).toBe(true);
+        expect(result.page.items.value).toBeNull();
+        expect(result.page.loading.value).toBe(true);
+        expect(fetchFn).toHaveBeenCalledOnce();
+        request.resolve(makeFetchResponse<Item>([]));
+        await request.promise;
+        expect(result.page.loading.value).toBe(false);
+        expect(result.page.items.value).toEqual([]);
+      } finally {
+        unmount();
+      }
     });
 
     it("immediate: false 时挂载后不自动调用 refresh", async () => {
       const fetchFn = vi.fn().mockResolvedValue(makeFetchResponse<Item>([]));
-      withSetup(() => usePageData<Item>({ fetchFn, immediate: false }));
+      const { unmount } = withSetup(() =>
+        usePageData<Item>({ fetchFn, immediate: false })
+      );
 
       await nextTick();
       expect(fetchFn).not.toHaveBeenCalled();
+      unmount();
     });
   });
 

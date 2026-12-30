@@ -62,6 +62,8 @@ export default {
       "暂时无法确认是否成功。请先用刚才的用户名和密码登录，避免重复操作。",
     miniPasswordLogin: "返回密码登录",
     loginCode: "登录码",
+    loginCodeLoading: "正在生成登录码…",
+    loginCodeFailed: "未能生成登录码，请重试。",
     scanTip: "请使用平板扫描二维码登录",
     loginCodeUsed: "登录码已使用，请刷新二维码",
     loginCodeExpired: "登录码已失效，请刷新二维码",
@@ -92,6 +94,7 @@ export default {
     success: "登录成功",
     error: "表单检验未通过",
     invalidCredentials: "用户名或密码错误",
+    homeProfileRetryHint: "请检查网络连接后重试，无需刷新页面。",
     profileUnavailable: "暂时无法加载账号资料",
     retryProfileHint:
       "网络恢复后将自动重试。你也可以手动重试，继续打开原来的页面。",

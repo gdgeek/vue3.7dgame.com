@@ -78,18 +78,13 @@
           <div class="col-checkbox"></div>
           <div class="col-name">
             <div class="item-thumb">
-              <img
-                v-if="item.image?.url"
-                loading="lazy"
-                decoding="async"
-                :src="item.image.url"
-                :alt="item.title"
-              />
-              <div v-else class="thumb-placeholder">
-                <font-awesome-icon
-                  :icon="['fas', 'puzzle-piece']"
-                ></font-awesome-icon>
-              </div>
+              <ThumbnailImage :src="item.image?.url" :alt="item.title">
+                <div class="thumb-placeholder">
+                  <font-awesome-icon
+                    :icon="['fas', 'puzzle-piece']"
+                  ></font-awesome-icon>
+                </div>
+              </ThumbnailImage>
             </div>
             <button type="button" class="item-name">
               {{ item.title || item.name || "—" }}
@@ -158,6 +153,7 @@
         :title="t('meta.list.detailTitle')"
         :name="currentMeta?.title || ''"
         :loading="detailLoading"
+        :has-content="!!currentMeta"
         :properties="detailProperties"
         :placeholder-icon="['fas', 'folder-open']"
         :show-delete="true"
@@ -250,6 +246,7 @@
 </template>
 
 <script setup lang="ts">
+import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 import { vLongPress } from "@/directive/longPress";
 import { logger } from "@/utils/logger";
 import { ref, shallowRef, computed, watch, onBeforeUnmount } from "vue";
@@ -862,6 +859,7 @@ const openDetail = async (item: { id: number }) => {
     currentMeta.value = { ...response.data, ...pendingDetailPatch };
   } catch (err) {
     if (request === detailRequestVersion && !controller.signal.aborted) {
+      handlePanelClose();
       Message.error(String(err));
     }
   } finally {

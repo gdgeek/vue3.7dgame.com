@@ -135,18 +135,13 @@
           <div class="col-checkbox"></div>
           <div class="col-name">
             <div class="item-thumb">
-              <img
-                v-if="item.image?.url"
-                loading="lazy"
-                decoding="async"
-                :src="item.image.url"
-                :alt="item.name"
-              />
-              <div v-else class="thumb-placeholder">
-                <font-awesome-icon
-                  :icon="['fas', 'layer-group']"
-                ></font-awesome-icon>
-              </div>
+              <ThumbnailImage :src="item.image?.url" :alt="item.name">
+                <div class="thumb-placeholder">
+                  <font-awesome-icon
+                    :icon="['fas', 'layer-group']"
+                  ></font-awesome-icon>
+                </div>
+              </ThumbnailImage>
             </div>
             <button
               type="button"
@@ -230,6 +225,7 @@
         :title="t('verse.listPage.detailTitle')"
         :name="currentVerse?.name || ''"
         :loading="detailLoading"
+        :has-content="!!currentVerse"
         :properties="detailProperties"
         :placeholder-icon="['fas', 'image']"
         width="560px"
@@ -409,6 +405,7 @@
 </template>
 
 <script setup lang="ts">
+import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 import SceneTitle from "@/components/SceneTitle.vue";
 import { formatClonedSceneName } from "@/utils/sceneName";
 import { vLongPress } from "@/directive/longPress";
@@ -872,7 +869,11 @@ const loadDetail = async (item: VerseData, preserveCurrent = false) => {
       }));
     }
   } catch (err) {
-    if (currentRequest()) Message.error(String(err));
+    if (currentRequest()) {
+      // Keep the scene and any edits if only the secondary tag read failed.
+      if (!currentVerse.value) handlePanelClose();
+      Message.error(String(err));
+    }
   } finally {
     if (currentRequest()) detailLoading.value = false;
   }

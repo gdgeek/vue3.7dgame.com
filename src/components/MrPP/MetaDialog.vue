@@ -12,12 +12,14 @@
       <template #header>
         <div class="dialog-header">
           <PageActionBar
+            :key="session"
+            :default-view="viewMode"
             class="dialog-action-bar"
             :title="$t('verse.view.metaDialog.title')"
             :search-placeholder="$t('ui.search')"
             :show-view-toggle="true"
             :default-sort="active.sorted"
-            @search="search"
+            @search="dialogVisible && search($event)"
             @sort-change="sort"
             @view-change="handleViewChange"
           >
@@ -25,20 +27,21 @@
               <el-button
                 v-if="selectedIds.length > 0"
                 type="primary"
+                :disabled="loading || loadFailed"
                 @click="putSelected"
               >
                 {{ $t("verse.view.metaDialog.putAllIn") }}
               </el-button>
               <el-button
                 v-if="!isPageSelected"
-                :disabled="active.items.length === 0"
+                :disabled="loading || active.items.length === 0"
                 @click="selectAllCurrentPage"
               >
                 {{ $t("ui.selectAllPage") }}
               </el-button>
               <el-button
                 v-else
-                :disabled="active.items.length === 0"
+                :disabled="loading || active.items.length === 0"
                 @click="clearCurrentPageSelection"
               >
                 {{ $t("ui.cancelSelectAll") }}
@@ -55,17 +58,18 @@
       </template>
 
       <el-card
-        v-loading="loading"
         class="resource-list-shell"
         shadow="never"
         :body-style="{ padding: '0' }"
       >
         <ViewContainer
-          v-if="active.items?.length"
           class="resource-view-container"
           :items="active.items"
           :view-mode="viewMode"
-          :show-empty="false"
+          :loading="loading"
+          :load-failed="loadFailed"
+          :filtered="!!active.searched.trim()"
+          @retry="refresh"
           :card-gutter="26"
           @row-click="handleRowClick"
         >
@@ -118,16 +122,13 @@
             </div>
             <div class="col-name">
               <div class="item-thumb" @click.stop="handleViewInfo(item)">
-                <img
-                  v-if="item.image?.url"
-                  :src="item.image.url"
-                  :alt="title(item)"
-                />
-                <div v-else class="thumb-placeholder">
-                  <font-awesome-icon
-                    :icon="['fas', 'puzzle-piece']"
-                  ></font-awesome-icon>
-                </div>
+                <ThumbnailImage :src="item.image?.url" :alt="title(item)">
+                  <div class="thumb-placeholder">
+                    <font-awesome-icon
+                      :icon="['fas', 'puzzle-piece']"
+                    ></font-awesome-icon>
+                  </div>
+                </ThumbnailImage>
               </div>
               <span class="item-name" :title="title(item)">
                 {{ title(item) }}
@@ -152,14 +153,12 @@
             </div>
           </template>
         </ViewContainer>
-        <template v-else>
-          <el-skeleton></el-skeleton>
-        </template>
       </el-card>
 
       <template #footer>
         <div class="dialog-footer">
           <PagePagination
+            v-if="!loadFailed"
             :current-page="active.pagination.current"
             :total-pages="active.pagination.count || 1"
             @page-change="handleCurrentChange"
@@ -186,17 +185,17 @@
       @close="handleDetailClose"
     >
       <template #preview>
-        <img
-          v-if="detailMeta?.image?.url"
-          :src="detailMeta.image.url"
+        <ThumbnailImage
+          :src="detailMeta?.image?.url"
           :alt="detailMetaTitle"
-          class="detail-image"
-        />
-        <div v-else class="detail-preview-placeholder">
-          <font-awesome-icon
-            :icon="['fas', 'puzzle-piece']"
-          ></font-awesome-icon>
-        </div>
+          style="object-fit: cover"
+        >
+          <div class="detail-preview-placeholder">
+            <font-awesome-icon
+              :icon="['fas', 'puzzle-piece']"
+            ></font-awesome-icon>
+          </div>
+        </ThumbnailImage>
       </template>
       <template #info>
         <SignalInfoPanel
@@ -209,7 +208,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { v4 as uuidv4 } from "uuid";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { getMeta, getMetas, metaInfo, postMeta } from "@/api/v1/meta";
@@ -224,9 +223,10 @@ import {
 import SignalInfoPanel from "@/components/Meta/SignalInfoPanel.vue";
 import { useDialogList } from "@/composables/useDialogList";
 import type { ViewMode } from "@/components/StandardPage/types";
+import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 import {
   MetaSceneInsertError,
-  insertCompleteMetasForScene,
+  resolveCompleteMetasForSceneInsert,
 } from "./metaSceneInsert";
 
 const emit = defineEmits<{
@@ -240,12 +240,10 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
-const metaCache = new Map<
-  string,
-  { data: metaInfo[]; headers?: Record<string, unknown> }
->();
 const selectedIds = ref<number[]>([]);
 const viewMode = ref<ViewMode>("grid");
+const session = ref(0);
+let detailRequest: AbortController | undefined;
 const selectedMetaMap = new Map<number, metaInfo>();
 const detailVisible = ref(false);
 const detailLoading = ref(false);
@@ -255,28 +253,23 @@ const detailSourceItem = ref<metaInfo | null>(null);
 const {
   dialogVisible,
   loading,
+  loadFailed,
+  refresh,
   active,
   sort,
   search,
   handleCurrentChange,
   openDialog,
-} = useDialogList<metaInfo>(async (sorted, searched, page) => {
-  const key = `${sorted}::${searched}::${page}`;
-  const cached = metaCache.get(key);
-  if (cached) return cached;
-
-  const response = (await getMetas(
+} = useDialogList<metaInfo>((sorted, searched, page) =>
+  getMetas(
     sorted,
     searched,
     page,
     "image",
     "id,title,name,created_at,image",
     24
-  )) as { data: metaInfo[]; headers?: Record<string, unknown> };
-
-  metaCache.set(key, response);
-  return response;
-});
+  )
+);
 
 const title = (item: metaInfo) => {
   return item.title || item.name || "title";
@@ -376,24 +369,34 @@ const isPageSelected = computed(() => {
 });
 
 const handleViewInfo = async (item: metaInfo) => {
+  handleDetailClose();
   detailVisible.value = true;
   detailLoading.value = true;
   detailSourceItem.value = item;
-
+  detailRequest = new AbortController();
+  const { signal } = detailRequest;
   try {
-    const response = await getMeta(item.id, {
-      expand: "image,author,resources",
-    });
-    detailMeta.value = response.data;
+    const { data } = await getMeta(
+      item.id,
+      {
+        expand: "image,author,resources",
+      },
+      signal,
+      { skipErrorMessage: true }
+    );
+    if (!signal.aborted) detailMeta.value = data?.id === item.id ? data : item;
   } catch (err) {
+    if (signal.aborted) return;
     detailMeta.value = item;
     ElMessage.error(String(err));
   } finally {
-    detailLoading.value = false;
+    if (!signal.aborted) detailLoading.value = false;
   }
 };
 
 const handleDetailClose = () => {
+  detailRequest?.abort();
+  detailRequest = undefined;
   detailMeta.value = null;
   detailSourceItem.value = null;
   detailLoading.value = false;
@@ -417,21 +420,29 @@ const emitSelectedMeta = (completeMeta: metaInfo) => {
   });
 };
 
-const putSingle = async (item: metaInfo) => {
+const putEntities = async (items: metaInfo[]) => {
+  const owner = session.value;
+  const signal = detailRequest?.signal;
+  const current = () =>
+    session.value === owner && dialogVisible.value && !signal?.aborted;
   try {
-    await insertCompleteMetasForScene(
-      [item],
-      loadCompleteMeta,
-      emitSelectedMeta
+    const complete = await resolveCompleteMetasForSceneInsert(
+      items,
+      loadCompleteMeta
     );
+    if (!current()) return;
+    complete.forEach(emitSelectedMeta);
     dialogVisible.value = false;
   } catch (error) {
+    if (!current()) return;
     if (!(error instanceof MetaSceneInsertError)) {
       console.warn("Failed to load entity details for scene insertion.", error);
     }
     notifySceneInsertFailure();
   }
 };
+
+const putSingle = (item: metaInfo) => putEntities([item]);
 
 const putSelected = async () => {
   if (selectedIds.value.length === 0) {
@@ -451,19 +462,7 @@ const putSelected = async () => {
     return;
   }
 
-  try {
-    await insertCompleteMetasForScene(
-      selectedMetas as metaInfo[],
-      loadCompleteMeta,
-      emitSelectedMeta
-    );
-    dialogVisible.value = false;
-  } catch (error) {
-    if (!(error instanceof MetaSceneInsertError)) {
-      console.warn("Failed to load selected entity details.", error);
-    }
-    notifySceneInsertFailure();
-  }
+  await putEntities(selectedMetas as metaInfo[]);
 };
 
 const selectAllCurrentPage = () => {
@@ -497,6 +496,7 @@ const putFromDetail = () => {
 };
 
 const open = async (_newValue?: unknown, _newVerseId?: number) => {
+  session.value++;
   clearSelection();
   detailVisible.value = false;
   handleDetailClose();
@@ -521,22 +521,31 @@ const input = async (text: string): Promise<string> => {
 };
 
 const create = async () => {
+  const owner = session.value;
   const name = await input(t("verse.view.metaDialog.input2"));
+  if (owner !== session.value || !dialogVisible.value) return;
   const response = await postMeta({
     title: name || "新建实体",
     custom: true,
     uuid: uuidv4(),
   });
-  metaCache.clear();
-  putSingle(response.data);
+  if (owner === session.value && dialogVisible.value)
+    await putSingle(response.data);
 };
 
 const cancel = () => {
+  // Element Plus emits close before the leave animation updates v-model.
+  dialogVisible.value = false;
   clearSelection();
   detailVisible.value = false;
   handleDetailClose();
   emit("cancel");
 };
+
+onBeforeUnmount(() => {
+  session.value++;
+  handleDetailClose();
+});
 
 defineExpose({
   open,
@@ -682,7 +691,7 @@ defineExpose({
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: var(--radius-sm, 12px);
 
-  img {
+  :deep(img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
@@ -745,12 +754,6 @@ defineExpose({
 
 .dialog-footer :deep(.page-pagination) {
   padding: 12px 0 4px;
-}
-
-.detail-image {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .detail-preview-placeholder {

@@ -8,21 +8,69 @@
     >
       <el-col :md="16" :span="24">
         <div class="home-greeting-container">
-          <h1 class="home-greeting-title">
-            {{ greeting }}<span class="home-username">{{ name }}</span>
+          <h1
+            class="home-greeting-title"
+            :aria-busy="!userStore.userInfo && !retry"
+            aria-live="polite"
+          >
+            {{ retry ? t("login.profileUnavailable") : greeting }}
+            <span
+              v-if="userStore.userInfo"
+              class="home-username content-reveal"
+              >{{ name }}</span
+            >
+            <span
+              v-else-if="!retry"
+              class="home-name-placeholder workspace-skeleton"
+              aria-hidden="true"
+            ></span>
           </h1>
           <p class="home-greeting-subtitle">
-            {{ t("homepage.header.subtitle") }}
+            {{
+              t(
+                retry
+                  ? "login.homeProfileRetryHint"
+                  : "homepage.header.subtitle"
+              )
+            }}
           </p>
           <HomeIdentityStrip
-            :site-label="identityDisplay.siteLabel"
-            :organizations="identityDisplay.organizations"
+            v-if="(userStore.userInfo || retry) && !waitingForSite"
+            class="content-reveal"
+            :site-label="siteLabel"
+            :organizations="
+              userStore.userInfo ? identityDisplay.organizations : []
+            "
           ></HomeIdentityStrip>
+          <div
+            v-else-if="!retry"
+            class="home-identity-strip home-identity-placeholder workspace-skeleton"
+            aria-hidden="true"
+          ></div>
         </div>
       </el-col>
       <el-col :md="8" :span="24">
         <div :class="['home-header-button', { mobile: isMobile }]">
-          <button class="btn-secondary home-btn" @click="showQRCode()">
+          <button
+            v-if="retry"
+            type="button"
+            class="btn-secondary home-btn home-profile-retry"
+            @click="retry"
+          >
+            <font-awesome-icon
+              :icon="['fas', 'arrows-rotate']"
+              class="btn-icon"
+            ></font-awesome-icon>
+            {{ t("tools.retry") }}
+          </button>
+          <button
+            v-else
+            type="button"
+            class="btn-secondary home-btn"
+            aria-haspopup="dialog"
+            :disabled="!userStore.userInfo"
+            @click="showQRCode()"
+          >
             <font-awesome-icon
               :icon="['fas', 'qrcode']"
               class="btn-icon"
@@ -35,16 +83,25 @@
     <slot></slot>
   </div>
 
-  <QRCodeDialog ref="codeDialog"></QRCodeDialog>
+  <QRCodeDialog
+    v-if="userStore.userInfo"
+    :key="userStore.userInfo.id ?? undefined"
+    ref="codeDialog"
+  ></QRCodeDialog>
 </template>
 
 <script setup lang="ts">
-import { useIdentityDisplay } from "@/composables/useIdentityDisplay";
+import {
+  DEFAULT_SITE_TITLE,
+  useIdentityDisplay,
+} from "@/composables/useIdentityDisplay";
 import HomeIdentityStrip from "./HomeIdentityStrip.vue";
 import QRCodeDialog from "./QRCodeDialog.vue";
+import { homeProfileRetryKey } from "@/composables/homeProfileRetry";
 import { useUserStore } from "@/store/modules/user";
+import { useDomainStore } from "@/store/modules/domain";
 import { useScreenStore } from "@/store";
-import { computed, ref } from "vue";
+import { computed, inject, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 type QRCodeDialogExpose = {
@@ -54,20 +111,25 @@ type QRCodeDialogExpose = {
 const codeDialog = ref<QRCodeDialogExpose | null>(null);
 
 const userStore = useUserStore();
+const profileRetry = inject(homeProfileRetryKey, null);
+const retry = computed(() => (userStore.userInfo ? null : profileRetry?.value));
 const { t } = useI18n();
 const screenStore = useScreenStore();
 const identityDisplay = useIdentityDisplay(2);
+const domainStore = useDomainStore();
+const siteLabel = computed(() =>
+  identityDisplay.value.siteLabel === DEFAULT_SITE_TITLE
+    ? ""
+    : identityDisplay.value.siteLabel
+);
+const waitingForSite = computed(
+  () => !siteLabel.value && !domainStore.error && !domainStore.isLoaded
+);
 const isMobile = computed(() => screenStore.isMobile);
 
 const name = computed(() => {
-  if (userStore.userInfo === null || userStore.userInfo.userData === null) {
-    return "";
-  }
-  if (userStore.userInfo.userData.nickname) {
-    return userStore.userInfo.userData.nickname;
-  } else {
-    return userStore.userInfo.userData.username;
-  }
+  const account = userStore.userInfo?.userData;
+  return account?.nickname || account?.username || t("ui.user");
 });
 
 const greeting = computed(() => {
@@ -106,6 +168,33 @@ const showQRCode = () => {
 
 .home-username {
   color: var(--primary-color, #03a9f4);
+}
+
+.home-name-placeholder {
+  display: inline-block;
+  width: min(3em, 30cqi);
+  height: 0.86em;
+  vertical-align: -0.05em;
+  background: var(--el-skeleton-color);
+  border-radius: var(--radius-sm, 6px);
+}
+
+.home-identity-placeholder {
+  display: grid;
+  align-items: center;
+  width: min(176px, 70%);
+  height: 24px;
+
+  &::before {
+    height: 12px;
+    content: "";
+    background: var(--el-skeleton-color);
+    border-radius: var(--radius-sm, 6px);
+  }
+}
+
+.home-greeting-container :deep(.home-identity-chip--site:empty) {
+  display: none;
 }
 
 .home-greeting-subtitle {
@@ -156,7 +245,12 @@ const showQRCode = () => {
     color: var(--primary-color, #03a9f4);
   }
 
-  &:hover {
+  &:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+
+  &:enabled:hover {
     background: var(--bg-hover, #f8fafc);
     box-shadow: 0 6px 16px var(--shadow-md, rgb(0 0 0 / 12%));
     transform: translateY(-2px);

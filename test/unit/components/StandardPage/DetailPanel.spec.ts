@@ -33,7 +33,7 @@ function key(code: string, options: KeyboardEventInit = {}) {
   return event;
 }
 
-async function mount(info?: () => ReturnType<typeof h>) {
+async function mount(info?: () => ReturnType<typeof h>, loading = false) {
   const opener = document.createElement("button");
   const el = document.createElement("div");
   document.body.append(opener, el);
@@ -43,7 +43,8 @@ async function mount(info?: () => ReturnType<typeof h>) {
     title: "Scene details",
     name: "A",
     editable: true,
-    loading: false,
+    loading,
+    hasContent: false,
     closeOnEscape: true,
   });
   const rename = vi.fn();
@@ -81,6 +82,41 @@ async function mount(info?: () => ReturnType<typeof h>) {
 }
 
 describe("DetailPanel focus and editing", () => {
+  it("allows closing during the initial read and keeps existing content inert during updates", async () => {
+    const { state } = await mount(() => h("input", { class: "draft" }), true);
+    const panel = document.querySelector('[role="dialog"]')!;
+    expect(
+      panel.querySelector('[role="status"][aria-busy="true"]')
+    ).not.toBeNull();
+    expect([...panel.querySelectorAll("button")]).toEqual([
+      button(".panel-close"),
+    ]);
+    expect(panel.querySelector(".draft")).toBeNull();
+
+    Object.assign(state, { loading: false, hasContent: true });
+    await nextTick();
+    expect(panel.querySelector('[role="status"]')).toBeNull();
+    expect(document.activeElement).toBe(button(".panel-close"));
+    const draft = panel.querySelector<HTMLInputElement>(".draft")!;
+    draft.value = "unsaved";
+    const remove = button(".btn-danger-text");
+    expect(remove.closest("[inert]")).toBeNull();
+    state.loading = true;
+    await nextTick();
+    expect(panel.querySelector(".draft")).toBe(draft);
+    expect(draft.closest("[inert]")).not.toBeNull();
+    expect(remove.closest("[inert]")).not.toBeNull();
+    expect(button(".panel-close").closest("[inert]")).toBeNull();
+
+    state.loading = false;
+    await nextTick();
+    expect(panel.querySelector<HTMLInputElement>(".draft")?.value).toBe(
+      "unsaved"
+    );
+    expect(draft.closest("[inert]")).toBeNull();
+    expect(remove.closest("[inert]")).toBeNull();
+  });
+
   it("labels the dialog, loops both Tab directions and returns focus on Escape", async () => {
     const { opener, close } = await mount();
     const panel = document.querySelector('[role="dialog"]')!;

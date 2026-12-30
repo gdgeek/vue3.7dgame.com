@@ -41,7 +41,8 @@ export function usePageData<T = unknown>(options: UsePageDataOptions<T>) {
 
   // Data state
   const items = ref<T[] | null>(null);
-  const loading = ref(false);
+  // Eager pages already have a pending read on their first render.
+  const loading = ref(immediate);
   const loadFailed = ref(false);
 
   // Filter state

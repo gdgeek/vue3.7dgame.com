@@ -4,8 +4,9 @@
       <template #default="{ Component, route }">
         <transition
           :key="getPageTransitionKey(route)"
-          enter-active-class="animate__animated animate__fadeIn"
-          mode="out-in"
+          name="workspace"
+          appear
+          :css="!route.params.pluginId"
         >
           <keep-alive :include="cachedViews">
             <component :is="Component" :key="route.path"></component>
@@ -36,5 +37,15 @@ const minHeight = computed(() => {
 .app-main {
   position: relative;
   background-color: var(--el-bg-color-page);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-enter-active {
+    transition: opacity var(--content-enter-time) var(--content-enter-ease);
+  }
+
+  .workspace-enter-from {
+    opacity: 0.5;
+  }
 }
 </style>

@@ -55,16 +55,16 @@
         <template #list-item="{ item }">
           <div class="col-name">
             <div class="item-thumb">
-              <img
-                v-if="item.image?.url"
-                :src="toHttps(item.image.url)"
+              <ThumbnailImage
+                :src="item.image?.url && toHttps(item.image.url)"
                 :alt="item.name"
-              />
-              <div v-else class="thumb-placeholder">
-                <font-awesome-icon
-                  :icon="['fas', 'circle-dot']"
-                ></font-awesome-icon>
-              </div>
+              >
+                <div class="thumb-placeholder">
+                  <font-awesome-icon
+                    :icon="['fas', 'circle-dot']"
+                  ></font-awesome-icon>
+                </div>
+              </ThumbnailImage>
             </div>
             <span class="item-name">{{ item.name || "—" }}</span>
           </div>
@@ -130,6 +130,7 @@
 </template>
 
 <script setup lang="ts">
+import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 import { logger } from "@/utils/logger";
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";

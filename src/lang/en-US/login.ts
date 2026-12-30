@@ -72,6 +72,8 @@ export default {
       "We couldn’t verify the result. Try signing in with the username and password you just entered before trying again.",
     miniPasswordLogin: "Back to password sign-in",
     loginCode: "Login Code",
+    loginCodeLoading: "Generating your login code…",
+    loginCodeFailed: "Unable to generate a login code. Please try again.",
     scanTip: "Please scan the QR code with your tablet to log in",
     loginCodeUsed: "This login code has been used. Please refresh the QR code.",
     loginCodeExpired:
@@ -103,6 +105,8 @@ export default {
     success: "Login Successful",
     error: "Form Validation Failed",
     invalidCredentials: "Incorrect username or password",
+    homeProfileRetryHint:
+      "Check your connection and try again without reloading the page.",
     profileUnavailable: "Account details are unavailable",
     retryProfileHint:
       "We’ll retry when you’re back online. You can also retry now to continue to your page.",

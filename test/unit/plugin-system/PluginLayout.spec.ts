@@ -645,6 +645,58 @@ describe("plugin-system/views/PluginLayout.vue", () => {
     }
   );
 
+  it("hides the outgoing frame on the first route update and only reveals the replacement after its handshake", async () => {
+    const old = document.createElement("iframe");
+    const replacement = document.createElement("iframe");
+    const release = createDeferred<void>();
+    const handshake = createDeferred<string>();
+    mockActivatePlugin
+      .mockImplementationOnce((id: string, container: HTMLElement) => {
+        container.append(old);
+        mockPlugins.get(id)!.state = "active";
+        return "ready";
+      })
+      .mockImplementationOnce((_id: string, container: HTMLElement) => {
+        container.append(replacement);
+        return handshake.promise;
+      });
+    mockDeactivatePlugin.mockImplementationOnce(async () => {
+      await release.promise;
+      old.remove();
+    });
+    const { el } = await mountView();
+    const page = el.querySelector(".plugin-page")!;
+    const host = page.querySelector(".plugin-page__iframe")!;
+    await vi.waitFor(() => expect(host.hasAttribute("inert")).toBe(false));
+    expect(page.querySelector("iframe")).toBe(old);
+
+    mockRoute.params.pluginId = "plugin-b";
+    await nextTick();
+    expect(page.getAttribute("aria-busy")).toBe("true");
+    expect(old.closest("[inert]")).toBe(host);
+    expect(host.getAttribute("aria-hidden")).toBe("true");
+    expect(host.classList.contains("content-reveal")).toBe(false);
+    expect(
+      page.querySelector('[role="status"] .collection-skeleton')
+    ).not.toBeNull();
+    release.resolve();
+    await vi.waitFor(() => expect(host.firstElementChild).toBe(replacement));
+    expect(replacement.closest("[inert]")).toBe(host);
+    expect(page.getAttribute("aria-busy")).toBe("true");
+
+    mockPlugins.get("plugin-b")!.state = "active";
+    handshake.resolve("ready");
+    await handshake.promise;
+    await nextTick();
+    expect(page.getAttribute("aria-busy")).toBe("false");
+    expect(page.querySelector('[role="status"]')).toBeNull();
+    expect(host.getAttribute("aria-hidden")).toBe("false");
+    expect(host.classList.contains("content-reveal")).toBe(true);
+    expect(replacement.closest("[inert]")).toBeNull();
+    expect(page.querySelector("iframe")).toBe(replacement);
+    expect(mockActivatePlugin).toHaveBeenCalledTimes(2);
+  });
+
   it("stays busy until handshake and provides an actionable timeout", async () => {
     const mount = createDeferred<string>();
     mockActivatePlugin.mockReturnValueOnce(mount.promise);
@@ -658,6 +710,8 @@ describe("plugin-system/views/PluginLayout.vue", () => {
     mount.resolve("timeout");
     await Promise.resolve();
     await nextTick();
+    expect(el.querySelector(".collection-skeleton")).toBeNull();
+    expect(el.querySelector(".plugin-page__iframe[inert]")).not.toBeNull();
     expect(el.textContent).toContain("插件没有响应");
     expect(el.querySelector("button")?.textContent).toContain("重试");
   });
@@ -677,6 +731,10 @@ describe("plugin-system/views/PluginLayout.vue", () => {
     await nextTick();
     expect(mockDeactivatePlugin).not.toHaveBeenCalled();
     expect(el.querySelector(".plugin-page__error")).toBeNull();
+    expect(el.querySelector(".plugin-page__loading")).toBeNull();
+    expect(
+      el.querySelector(".plugin-page__iframe:not([inert])")
+    ).not.toBeNull();
   });
 
   it("cancels a pending host update when the plugin quickly returns to its original page", async () => {

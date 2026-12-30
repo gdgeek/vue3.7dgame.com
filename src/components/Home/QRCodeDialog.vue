@@ -2,9 +2,10 @@
   <div>
     <el-dialog
       v-model="dialogVisible"
-      width="420px"
+      width="min(420px, calc(100vw - 24px))"
+      :title="t('login.loginCode')"
       align-center
-      class="qrcode-dialog"
+      class="qrcode-dialog home-code-dialog"
       :show-close="true"
       @close="handleDialogClose"
     >
@@ -19,46 +20,56 @@
       </template>
       <div class="qrcode-container">
         <div class="qrcode-wrapper">
-          <div
-            v-loading="isLoadingCode"
-            class="qrcode-box"
-            :class="{ 'qrcode-box--disabled': isLoginCodeInactive }"
-          >
+          <div class="qrcode-box" :aria-busy="isLoadingCode">
+            <div
+              v-if="isLoadingCode"
+              class="qrcode-placeholder workspace-skeleton"
+              aria-hidden="true"
+            ></div>
             <qrcode-vue
-              v-if="code !== ''"
+              v-else-if="loginCodeState === 'active'"
               :value="code"
               :size="260"
               level="H"
-              class="qrcode-img"
+              class="qrcode-img content-reveal"
+              v-bind="{ role: 'img', 'aria-label': t('login.loginCode') }"
             ></qrcode-vue>
             <div
-              v-if="isLoginCodeInactive"
-              class="qrcode-blocker"
+              v-else-if="isLoginCodeInactive"
+              class="qrcode-blocker content-reveal"
               aria-hidden="true"
-            ></div>
+            >
+              <font-awesome-icon
+                :icon="['fas', 'circle-exclamation']"
+              ></font-awesome-icon>
+            </div>
           </div>
         </div>
-        <p
-          class="qrcode-tip"
-          :class="{ 'qrcode-tip--inactive': isLoginCodeInactive }"
-        >
+        <p class="qrcode-tip" role="status" aria-atomic="true">
           {{ loginCodeTip }}
         </p>
-        <p
-          v-if="!isLoginCodeInactive && remainingSeconds > 0"
-          class="qrcode-subtip"
-        >
-          {{ t("login.loginCodeExpiresIn", { seconds: remainingSeconds }) }}
-        </p>
-        <el-button
-          v-if="isLoginCodeInactive"
-          type="primary"
-          class="qrcode-refresh"
-          :loading="isRefreshing"
-          @click="refreshLoginCode"
-        >
-          {{ t("login.refreshLoginCode") }}
-        </el-button>
+        <div class="qrcode-actions">
+          <p
+            v-if="loginCodeState === 'active' && remainingSeconds > 0"
+            class="qrcode-subtip"
+          >
+            {{ t("login.loginCodeExpiresIn", { seconds: remainingSeconds }) }}
+          </p>
+          <el-button
+            v-else-if="isLoginCodeInactive"
+            type="primary"
+            class="qrcode-refresh"
+            @click="refreshLoginCode"
+          >
+            {{
+              t(
+                loginCodeState === "failed"
+                  ? "tools.retry"
+                  : "login.refreshLoginCode"
+              )
+            }}
+          </el-button>
+        </div>
       </div>
     </el-dialog>
   </div>
@@ -74,7 +85,7 @@ import QrcodeVue from "qrcode.vue";
 const { t } = useI18n();
 const LOGIN_CODE_TTL_SECONDS = 60;
 
-type LoginCodeState = "active" | "used" | "expired";
+type LoginCodeState = "idle" | "loading" | "active" | "expired" | "failed";
 type ExpiringResponse = {
   expires_at?: number | string | null;
   expiresAt?: number | string | null;
@@ -84,26 +95,30 @@ type ExpiringResponse = {
 
 const dialogVisible = ref(false);
 const code = ref<string>("");
-const loginCodeState = ref<LoginCodeState>("active");
-const isLoadingCode = ref(false);
-const isRefreshing = ref(false);
+const loginCodeState = ref<LoginCodeState>("idle");
+const isLoadingCode = computed(() => loginCodeState.value === "loading");
 const expiresAtMs = ref<number | null>(null);
 const remainingSeconds = ref(0);
 let expiryTimer: ReturnType<typeof setTimeout> | null = null;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 let loginCodeRequestId = 0;
 
-const isLoginCodeInactive = computed(() => loginCodeState.value !== "active");
+const isLoginCodeInactive = computed(
+  () => loginCodeState.value === "expired" || loginCodeState.value === "failed"
+);
 const loginCodeTip = computed(() => {
-  if (loginCodeState.value === "expired") {
-    return t("login.loginCodeExpired");
+  switch (loginCodeState.value) {
+    case "loading":
+      return t("login.loginCodeLoading");
+    case "active":
+      return t("login.scanTip");
+    case "expired":
+      return t("login.loginCodeExpired");
+    case "failed":
+      return t("login.loginCodeFailed");
+    default:
+      return "";
   }
-
-  if (loginCodeState.value === "used") {
-    return t("login.loginCodeUsed");
-  }
-
-  return t("login.scanTip");
 });
 
 const openDialog = () => {
@@ -130,10 +145,12 @@ const stopLoginCodeTimers = () => {
   clearCountdownTimer();
 };
 
-const markLoginCodeInactive = (state: Exclude<LoginCodeState, "active">) => {
-  loginCodeState.value = state;
-  remainingSeconds.value = 0;
+const clearLoginCode = (state: "idle" | "loading" | "expired") => {
   stopLoginCodeTimers();
+  loginCodeState.value = state;
+  code.value = "";
+  expiresAtMs.value = null;
+  remainingSeconds.value = 0;
 };
 
 const parseExpiresAtMs = (value: ExpiringResponse): number => {
@@ -185,63 +202,42 @@ const scheduleLoginCodeExpiry = (nextExpiresAtMs: number) => {
 
   const delay = nextExpiresAtMs - Date.now();
   if (delay <= 0) {
-    markLoginCodeInactive("expired");
+    clearLoginCode("expired");
     return;
   }
 
   expiryTimer = setTimeout(() => {
-    markLoginCodeInactive("expired");
+    clearLoginCode("expired");
   }, delay);
 
   countdownTimer = setInterval(updateRemainingSeconds, 1000);
 };
 
-const clearLoginCode = () => {
-  code.value = "";
-  expiresAtMs.value = null;
-  remainingSeconds.value = 0;
-  loginCodeState.value = "active";
-};
-
-const loadLoginCode = async (requestId: number) => {
-  isLoadingCode.value = true;
+const refreshLoginCode = async () => {
+  if (!dialogVisible.value || isLoadingCode.value) return;
+  const requestId = ++loginCodeRequestId;
+  clearLoginCode("loading");
   try {
-    const userLinked = await getUserLinked();
+    const { data } = await getUserLinked();
     if (requestId !== loginCodeRequestId || !dialogVisible.value) return;
 
-    if (userLinked?.data.key) {
-      code.value = "web_" + userLinked.data.key;
-      loginCodeState.value = "active";
-      scheduleLoginCodeExpiry(parseExpiresAtMs(userLinked.data));
+    if (typeof data?.key !== "string" || !data.key.trim()) {
+      loginCodeState.value = "failed";
+      return;
     }
-  } catch (error) {
-    logger.error("Failed to initialize QR code:", error);
-  } finally {
-    if (requestId === loginCodeRequestId) {
-      isLoadingCode.value = false;
-    }
-  }
-};
-
-const refreshLoginCode = async () => {
-  if (isRefreshing.value) return;
-
-  const requestId = ++loginCodeRequestId;
-  isRefreshing.value = true;
-  stopLoginCodeTimers();
-  clearLoginCode();
-  await loadLoginCode(requestId);
-  if (requestId === loginCodeRequestId) {
-    isRefreshing.value = false;
+    code.value = "web_" + data.key;
+    loginCodeState.value = "active";
+    scheduleLoginCodeExpiry(parseExpiresAtMs(data));
+  } catch {
+    if (requestId !== loginCodeRequestId || !dialogVisible.value) return;
+    loginCodeState.value = "failed";
+    logger.error("Failed to initialize QR code");
   }
 };
 
 const handleDialogClose = () => {
   loginCodeRequestId += 1;
-  isRefreshing.value = false;
-  isLoadingCode.value = false;
-  stopLoginCodeTimers();
-  clearLoginCode();
+  clearLoginCode("idle");
 };
 
 onUnmounted(handleDialogClose);
@@ -256,11 +252,19 @@ defineExpose({
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 20px 20px 48px;
+  padding: 24px clamp(8px, 4vw, 20px) 12px;
+}
+
+.qrcode-wrapper {
+  width: min(282px, 100%, max(148px, 52dvh));
 }
 
 .qrcode-box {
-  position: relative;
+  box-sizing: border-box;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  width: 100%;
+  aspect-ratio: 1;
   padding: 10px;
   overflow: hidden;
   background: var(--bg-card, #fff);
@@ -268,37 +272,54 @@ defineExpose({
   border-radius: var(--radius-md, 8px);
 }
 
+.qrcode-placeholder {
+  background: var(--el-skeleton-color);
+  border-radius: var(--radius-sm, 6px);
+}
+
+.qrcode-img {
+  display: block;
+  max-width: 100%;
+  height: auto !important;
+}
+
 .qrcode-blocker {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  background: color-mix(in srgb, var(--bg-card, #fff) 62%, transparent);
-  backdrop-filter: blur(12px) saturate(75%);
-  border-radius: inherit;
+  display: grid;
+  place-items: center;
+  font-size: 32px;
+  color: var(--text-secondary, #616161);
+  background: var(--bg-secondary, #f8f8f8);
+  border-radius: var(--radius-sm, 6px);
 }
 
 .qrcode-tip {
-  margin-top: 28px;
-  font-size: 18px;
-  font-weight: 600;
+  display: grid;
+  place-items: center;
+  min-height: 3em;
+  margin: 16px 0 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
   color: var(--text-primary, #303133);
   text-align: center;
-  letter-spacing: 0.5px;
+  text-wrap: balance;
 }
 
-.qrcode-tip--inactive {
-  color: var(--el-color-warning, #e6a23c);
+.qrcode-actions {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
 }
 
 .qrcode-refresh {
-  width: 180px;
-  margin-top: 16px;
+  min-width: 112px;
+  border-radius: var(--radius-full, 999px);
 }
 
 .qrcode-subtip {
-  margin-top: 10px;
+  margin: 0;
   font-size: 14px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary, #909399);
   text-align: center;
 }
@@ -307,36 +328,38 @@ defineExpose({
   display: flex;
   gap: 8px;
   align-items: center;
+  padding-right: 36px;
 }
 
 .header-icon {
-  font-size: 24px;
+  font-size: 18px;
   color: var(--primary-color, #03a9f4);
 }
 
 .header-title {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text-primary, #303133);
 }
 </style>
 
 <style lang="scss">
-.qrcode-dialog {
-  overflow: hidden;
-  background: var(--bg-card, #fff) !important;
-  border-radius: var(--radius-xl, 24px) !important;
-  box-shadow: 0 12px 32px var(--shadow-lg, rgb(0 0 0 / 20%)) !important;
+.home-code-dialog {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  background: var(--bg-card, #fff);
+  border-radius: var(--radius-lg, 18px);
+  box-shadow: var(--shadow-lg, 0 12px 32px rgb(0 0 0 / 20%));
 
   .el-dialog__header {
-    padding: 20px 24px 0;
+    padding: 8px 8px 0;
     margin: 0;
     border-bottom: none;
   }
 
   .el-dialog__headerbtn {
-    top: 24px;
-    right: 24px;
+    top: 12px;
+    right: 12px;
     font-size: 18px;
 
     .el-dialog__close {

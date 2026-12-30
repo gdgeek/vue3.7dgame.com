@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { nextTick } from "vue";
+import { effectScope, nextTick } from "vue";
 import {
   useDialogList,
   parsePaginationHeaders,
@@ -125,6 +125,47 @@ describe("useDialogList composable", () => {
   // refresh()
   // ----------------------------------------------------------
   describe("refresh()", () => {
+    it("distinguishes read errors from successful empty pages and clears the error on retry", async () => {
+      const retry = Promise.withResolvers<{ data: Item[] }>();
+      const list = setupDialogList<Item>(
+        vi
+          .fn()
+          .mockRejectedValueOnce(new Error("offline"))
+          .mockReturnValueOnce(retry.promise)
+      );
+      await list.openDialog();
+      expect(list.loadFailed.value).toBe(true);
+      const pending = list.refresh();
+      expect(list.loadFailed.value).toBe(false);
+      expect(list.loading.value).toBe(true);
+      retry.resolve({ data: [] });
+      await pending;
+      expect(list.loading.value).toBe(false);
+      expect(list.loadFailed.value).toBe(false);
+      expect(list.active.value.items).toEqual([]);
+    });
+
+    it.each(["close", "reset", "unmount"])(
+      "invalidates the outstanding read on %s",
+      async (action) => {
+        const request = Promise.withResolvers<{ data: Item[] }>();
+        const scope = effectScope();
+        const list = scope.run(() =>
+          setupDialogList<Item>(() => request.promise)
+        )!;
+        const pending = list.openDialog();
+        if (action === "close") list.dialogVisible.value = false;
+        else if (action === "reset") list.resetState();
+        else scope.stop();
+        expect(list.loading.value).toBe(false);
+        request.resolve({ data: [{ id: 1, name: "obsolete" }] });
+        await pending;
+        expect(list.active.value.items).toEqual([]);
+        expect(list.loadFailed.value).toBe(false);
+        scope.stop();
+      }
+    );
+
     it("调用 fetchFn 时传入当前 sorted/searched/page", async () => {
       const fetchFn = vi.fn().mockResolvedValue(makeResponse<Item>([]));
       const { refresh, active } = setupDialogList<Item>(fetchFn);

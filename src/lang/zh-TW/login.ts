@@ -64,6 +64,8 @@ export default {
       "暫時無法確認是否成功。請先使用剛才的使用者名稱和密碼登入，避免重複操作。",
     miniPasswordLogin: "返回密碼登入",
     loginCode: "登錄碼",
+    loginCodeLoading: "正在產生登入碼…",
+    loginCodeFailed: "無法產生登入碼，請重試。",
     scanTip: "請使用平板掃描二維碼登錄",
     loginCodeUsed: "登錄碼已使用，請刷新二維碼",
     loginCodeExpired: "登錄碼已失效，請刷新二維碼",
@@ -94,6 +96,7 @@ export default {
     success: "登錄成功",
     error: "表單檢驗未通過",
     invalidCredentials: "用戶名或密碼錯誤",
+    homeProfileRetryHint: "請檢查網路連線後重試，無需重新整理頁面。",
     profileUnavailable: "暫時無法載入帳號資料",
     retryProfileHint:
       "網路恢復後會自動重試。你也可以手動重試，繼續開啟原本的頁面。",

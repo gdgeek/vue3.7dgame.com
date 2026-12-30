@@ -85,6 +85,33 @@ function pointer(target: Element, type: string, init: MouseEventInit = {}) {
 }
 
 describe("StandardCard", () => {
+  it("keeps the new thumbnail waiting through late load and error events from the previous URL", async () => {
+    const props = reactive({ image: "/first.png" });
+    const { el } = await mountStandardCard(props);
+    const old = el.querySelector("img")!;
+    Object.defineProperties(old, {
+      naturalWidth: { value: 300 },
+      naturalHeight: { value: 200 },
+    });
+    props.image = "/second.png";
+    await nextTick();
+    const current = el.querySelector("img")!;
+    expect(current).not.toBe(old);
+    old.dispatchEvent(new Event("load"));
+    old.dispatchEvent(new Event("error"));
+    await nextTick();
+    expect(el.querySelector("img")).toBe(current);
+    expect(el.querySelector(".thumbnail-wait")).not.toBeNull();
+    expect(
+      el.querySelector<HTMLElement>(".card-thumbnail")!.style.aspectRatio
+    ).toBe("1 / 1");
+
+    current.dispatchEvent(new Event("load"));
+    await nextTick();
+    expect(el.querySelector(".thumbnail-wait")).toBeNull();
+    expect(el.querySelector("img.content-reveal")).toBe(current);
+  });
+
   it("replaces a failed thumbnail with a placeholder and retries when the URL changes", async () => {
     const props = reactive({ image: "/unavailable.png" });
     const { el } = await mountStandardCard(props);

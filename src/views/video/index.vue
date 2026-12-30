@@ -69,16 +69,14 @@
             @rename="namedWindow(item)"
             @delete="deletedWindow(item)"
           >
-            <img
-              loading="lazy"
-              decoding="async"
-              v-if="item.image?.url"
-              :src="getVideoCover(item.image.url)"
+            <ThumbnailImage
+              :src="item.image?.url && getVideoCover(item.image.url)"
               :alt="item.name"
-            />
-            <div v-else class="thumb-placeholder">
-              <font-awesome-icon :icon="['fas', 'video']"></font-awesome-icon>
-            </div>
+            >
+              <div class="thumb-placeholder">
+                <font-awesome-icon :icon="['fas', 'video']"></font-awesome-icon>
+              </div>
+            </ThumbnailImage>
           </ResourceListRow>
         </template>
 
@@ -152,6 +150,7 @@
 </template>
 
 <script setup lang="ts">
+import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 import MediaSubtitleBinding from "@/views/subtitle/MediaSubtitleBinding.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";

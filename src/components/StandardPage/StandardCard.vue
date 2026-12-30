@@ -44,20 +44,16 @@
             ></font-awesome-icon>
           </div>
         </div>
-        <img
-          v-else-if="image && !imageFailed"
-          :key="image"
-          loading="lazy"
-          decoding="async"
-          @error="imageFailed = true"
+        <ThumbnailImage
+          v-else
           :src="image"
-          alt=""
           :style="thumbnailImageStyle"
           @load="handleImageLoad"
-        />
-        <div v-else class="thumbnail-placeholder">
-          <font-awesome-icon :icon="placeholderIcon"></font-awesome-icon>
-        </div>
+        >
+          <div class="thumbnail-placeholder">
+            <font-awesome-icon :icon="placeholderIcon"></font-awesome-icon>
+          </div>
+        </ThumbnailImage>
       </div>
 
       <!-- Tags on thumbnail -->
@@ -123,6 +119,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
+import ThumbnailImage from "./ThumbnailImage.vue";
 
 import { useI18n } from "vue-i18n";
 
@@ -177,7 +174,6 @@ const openCard = () => {
   openButton.value?.focus({ preventScroll: true });
   emit("view");
 };
-const imageFailed = ref(false);
 const isHovered = ref(false);
 const isSelected = computed(() => props.selected);
 const fallbackAspectRatio = "1 / 1";
@@ -212,7 +208,6 @@ watch(
 watch(
   () => props.image,
   () => {
-    imageFailed.value = false;
     if (!props.aspectRatio) {
       resolvedAspectRatio.value = fallbackAspectRatio;
     }
@@ -378,7 +373,7 @@ const toggleSelect = () => {
   height: 100%;
   background: var(--resource-card-thumbnail-bg, #f4f7fa);
 
-  img {
+  :deep(img) {
     box-sizing: border-box;
     width: 100%;
     height: 100%;
@@ -388,7 +383,7 @@ const toggleSelect = () => {
   }
 }
 
-.standard-card:hover .thumbnail-inner img {
+.standard-card:hover .thumbnail-inner :deep(img) {
   transform: scale(1.05);
 }
 
