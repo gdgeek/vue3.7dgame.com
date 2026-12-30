@@ -1,0 +1,410 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createScenePlanTools } from "@/services/webmcp/scene-plan-tools";
+import {
+  createAuthoringTools,
+  type ObjectKind,
+  type AuthoringDependencies,
+} from "@/services/webmcp/authoring-tools";
+import { createScenePublicationTools } from "@/services/webmcp/scene-publication-tools";
+import { createSceneEntityPlacementTools } from "@/services/webmcp/scene-entity-placement-tools";
+import { createEntityAuthoringExtensionTools } from "@/services/webmcp/entity-authoring-extension-tools";
+import {
+  invokeRegisteredWebMcpTool,
+  registerWebMcpTools,
+  type WebMcpTool,
+} from "@/services/webmcp/model-context";
+import { writeOptionsForPreview } from "@/services/webmcp/operation-context";
+import type { WriteReceipt } from "@/api/v1/write-contract";
+
+const first = "sha256:" + "a".repeat(64),
+  saved = "sha256:" + "b".repeat(64);
+const start = "xrugc_create_scene_from_plan",
+  query = "xrugc_get_scene_plan_status";
+afterEach(() => vi.useRealTimers());
+function fixture() {
+  vi.useFakeTimers();
+  const doc = {} as Document;
+  const request = {
+    requestId: crypto.randomUUID(),
+    name: "春分",
+    lines: ["春分", "昼夜近等长"],
+    theme: "jade",
+    publish: true,
+  };
+  const settings = {
+    owner: "A",
+    allow: true,
+    context: "home",
+    warn: false,
+    failRead: false,
+    failDispatch: false,
+    conflict: false,
+    dirty: false,
+    failArchive: false,
+  };
+  const confirmPlan = vi.fn(async () => settings.allow),
+    manual = vi.fn(async () => false);
+  const writes: string[] = [];
+  const calls: string[] = [];
+  const objects = new Map<
+    number,
+    {
+      id: number;
+      name: string;
+      uuid: string;
+      kind: ObjectKind;
+      serverRevision: string;
+      editable: true;
+      imageId: null;
+    }
+  >();
+  let editor: AbortController | undefined,
+    target: { kind: ObjectKind; id: number } | null = null;
+  const receipts = new Map<string, WriteReceipt>();
+  const version = crypto.randomUUID();
+  let moduleCount = 0;
+  const call = (name: string, input: unknown = {}) =>
+    invokeRegisteredWebMcpTool(name, input, doc) as Promise<
+      Record<string, unknown>
+    >;
+  function readTool(name: string, execute: () => unknown): WebMcpTool {
+    return {
+      name: "xrugc_" + name,
+      description: name,
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+      execute,
+    };
+  }
+  function attach(kind: ObjectKind, id: number) {
+    editor?.abort();
+    target = { kind, id };
+    settings.context = kind;
+    const obj = objects.get(id)!;
+    const scope = () => ({
+      actorId: settings.owner,
+      targetId: id,
+      targetType: kind === "entity" ? ("meta" as const) : ("verse" as const),
+      serverRevision: obj.serverRevision,
+    });
+    const save = (p: object, publish = false) => {
+      const o = writeOptionsForPreview(p, obj.serverRevision);
+      o.onSubmitting?.();
+      writes.push(publish ? "publish" : "save " + kind);
+      obj.serverRevision = saved;
+      const receipt = {
+        ...scope(),
+        operationId: o.operationId,
+        status: "completed" as const,
+        action: publish ? ("publish" as const) : ("save" as const),
+        ...(publish ? { snapshotId: 7, publicationVersionId: version } : {}),
+      };
+      receipts.set(o.operationId, receipt);
+      o.onAcknowledged?.(receipt);
+    };
+    const tools =
+      kind === "entity"
+        ? [
+            readTool("get_editor_context", () => ({
+              loading: false,
+              entity: obj,
+              dirty: settings.dirty,
+            })),
+            ...createEntityAuthoringExtensionTools({
+              getEntityId: () => id,
+              read: vi.fn(),
+              confirm: manual,
+              stage: async (_, input) => ({
+                entityId: id,
+                proposalType: "node-creation-batch",
+                items: input.items,
+              }),
+              complete: async (_, p) => {
+                save(p);
+                return { applied: true };
+              },
+            }),
+          ]
+        : [
+            readTool("get_scene_editor_context", () => ({
+              ready: true,
+              loading: false,
+              scene: { ...obj, published: false, moduleCount },
+              dirty: false,
+            })),
+            readTool("check_scene_publication_readiness", () => ({
+              sceneId: id,
+              sceneVersion: "v",
+              publicationReady: true,
+              blockers: [],
+              resourceInfoWarnings: [],
+            })),
+            readTool("get_scene_publication_version", () => ({
+              sceneId: id,
+              snapshotId: 7,
+              publicationVersionId: version,
+              readBackVerified: !settings.failArchive,
+              integrity: "verified",
+            })),
+            ...createSceneEntityPlacementTools({
+              getSceneId: () => id,
+              confirmEntityPlacement: manual,
+              stageEntityPlacement: async ({ entityId, transform, title }) => ({
+                sceneId: id,
+                sceneVersion: "v",
+                entityId,
+                entityTitle: title!,
+                proposedTitle: title!,
+                entityUuid: objects.get(entityId)!.uuid,
+                transform,
+                resourceCount: 0,
+                emptyEntity: false,
+              }),
+              completeEntityPlacement: async (p) => {
+                save(p);
+                moduleCount++;
+                return {
+                  entityId: p.entityId,
+                  moduleId: "test",
+                  moduleTitle: p.proposedTitle,
+                  transform: p.transform,
+                };
+              },
+            }),
+            ...createScenePublicationTools({
+              getSceneId: () => id,
+              confirmScenePublication: manual,
+              stageScenePublication: async () => ({
+                sceneId: id,
+                sceneVersion: "v",
+                sceneName: obj.name,
+                moduleCount,
+                warningCount: Number(settings.warn),
+                warnings: [],
+                alreadyPublished: false,
+              }),
+              completeScenePublication: async (p) => {
+                save(p, true);
+                return {
+                  sceneId: id,
+                  snapshotId: 7,
+                  snapshotUuid: null,
+                  published: true,
+                };
+              },
+            }),
+          ];
+    editor = registerWebMcpTools(tools, {
+      document: doc,
+      operations: {
+        getScope: scope,
+        readReceipt: async (_, op) => {
+          if (!receipts.has(op)) throw new Error("not ready");
+          return receipts.get(op)!;
+        },
+      },
+    })!;
+  }
+  const deps = {
+    actor: () => settings.owner,
+    context: () => settings.context,
+    canCreate: () => true,
+    read: async (_: ObjectKind, id: number) => ({ ...objects.get(id)! }),
+  };
+  const authoring: AuthoringDependencies = {
+    ...deps,
+    confirm: manual,
+    create: async ({ kind, uuid, name, operationId }) => {
+      const id = kind === "entity" ? 12 : 28;
+      objects.set(id, {
+        id,
+        kind,
+        uuid,
+        name,
+        serverRevision: first,
+        editable: true,
+        imageId: null,
+      });
+      writes.push("create " + kind);
+      return {
+        id,
+        uuid,
+        receipt: {
+          operationId,
+          action: "create",
+          status: "completed",
+          uuid,
+          serverRevision: first,
+          targetType: kind === "entity" ? "meta" : "verse",
+          targetId: id,
+        },
+      };
+    },
+    open: async (kind, id) => {
+      attach(kind, id);
+      return true;
+    },
+    canUpload: vi.fn(),
+    capabilities: vi.fn(),
+    search: vi.fn(),
+    searchAssets: vi.fn(),
+    asset: vi.fn(),
+    cover: vi.fn(),
+    receipt: vi.fn(),
+    startUpload: vi.fn(),
+    uploadStatus: vi.fn(),
+  };
+  registerWebMcpTools(
+    [
+      ...createAuthoringTools(authoring),
+      ...createScenePlanTools({
+        ...deps,
+        getTarget: () => target,
+        confirmPlan,
+        read: async (kind, id) => ({
+          ...(await deps.read(kind, id)),
+          ...(settings.conflict ? { serverRevision: saved } : {}),
+        }),
+        invokeTool: async (name, input) => {
+          calls.push(name);
+          if (settings.failRead && name === "xrugc_get_editor_context") {
+            if (calls.filter((action) => action === name).length < 4)
+              return { isError: true, errorCode: "session_closed" };
+            settings.failRead = false;
+            throw new Error("lost read");
+          }
+          const value = await call(name, input);
+          if (settings.failDispatch && name.startsWith("xrugc_complete_"))
+            throw new Error("lost response");
+          return value;
+        },
+      }),
+    ],
+    { document: doc }
+  );
+  const status = () => call(query, { requestId: request.requestId });
+  const finish = async () => {
+    await vi.advanceTimersByTimeAsync(120000);
+    return status();
+  };
+  return {
+    settings,
+    request,
+    confirmPlan,
+    manual,
+    writes,
+    call,
+    status,
+    finish,
+    calls,
+  };
+}
+describe("one decision across real WebMCP registrations", () => {
+  it("asks once, saves only new objects and verifies one archived publication", async () => {
+    const f = fixture();
+    expect(await f.call(start, f.request)).toMatchObject({
+      status: "awaiting_confirmation",
+    });
+    f.request.lines[0] = "mutated";
+    expect(await f.finish()).toMatchObject({
+      status: "completed",
+      entityId: 12,
+      sceneId: 28,
+      saved: true,
+      published: true,
+      snapshotId: 7,
+      readBackVerified: true,
+    });
+    expect(f.confirmPlan).toHaveBeenCalledTimes(1);
+    expect(f.confirmPlan).toHaveBeenCalledWith(
+      "春分",
+      expect.stringContaining("「春分」"),
+      true
+    );
+    expect(f.manual).not.toHaveBeenCalled();
+    expect(f.writes).toEqual([
+      "create entity",
+      "save entity",
+      "create scene",
+      "save scene",
+      "publish",
+    ]);
+  });
+  it("joins the same request, rejects overlap and keeps a save-only plan private", async () => {
+    const f = fixture();
+    f.request.publish = false;
+    await f.call(start, f.request);
+    await f.call(start, f.request);
+    expect(
+      await f.call(start, { ...f.request, requestId: crypto.randomUUID() })
+    ).toMatchObject({ status: "busy" });
+    expect(await f.finish()).toMatchObject({
+      status: "completed",
+      saved: true,
+      published: false,
+    });
+    expect((await f.call(start, f.request)).status).toBe("completed");
+    expect(f.confirmPlan).toHaveBeenCalledTimes(1);
+    expect(f.writes).toHaveLength(4);
+    expect(f.calls.some((n) => n.includes("publication"))).toBe(false);
+  });
+  it("does not create anything on cancellation", async () => {
+    const f = fixture();
+    f.settings.allow = false;
+    await f.call(start, f.request);
+    expect((await f.finish()).status).toBe("cancelled");
+    expect(f.writes).toEqual([]);
+  });
+  it("recovers read loss and all lost write responses without repeating any write", async () => {
+    const f = fixture();
+    f.settings.failRead = f.settings.failDispatch = true;
+    await f.call(start, f.request);
+    expect((await f.finish()).status).toBe("completed");
+    expect(f.calls.filter((n) => n.startsWith("xrugc_complete_"))).toHaveLength(
+      5
+    );
+    expect(f.writes).toHaveLength(5);
+  });
+  it.each(["dirty", "warn", "conflict", "failArchive"] as const)(
+    "stops on %s and keeps the latest receipt",
+    async (k) => {
+      const f = fixture();
+      f.settings[k] = true;
+      await f.call(start, f.request);
+      const result = await f.finish();
+      expect(result.status).toBe("stopped");
+      expect(result.operations).toHaveProperty("create_entity");
+      expect(f.writes).toHaveLength(
+        k === "warn" ? 4 : k === "failArchive" ? 5 : 1
+      );
+      expect(f.manual).not.toHaveBeenCalled();
+    }
+  );
+  it("hides a previous account's result", async () => {
+    const f = fixture();
+    await f.call(start, f.request);
+    f.settings.owner = "B";
+    expect(await f.finish()).toEqual({
+      requestId: f.request.requestId,
+      status: "not_found",
+    });
+    expect(f.writes).not.toContain("publish");
+  });
+  it.each([
+    { sceneId: 2 },
+    { entityId: 3 },
+    { tools: [] },
+    { publish: "yes" },
+    { lines: [] },
+    { lines: ["<img>"] },
+    { lines: ["a\nb"] },
+    { lines: ["\u202eabc"] },
+  ])("rejects unapproved input %o", async (extra) => {
+    const f = fixture();
+    expect(await f.call(start, { ...f.request, ...extra })).toMatchObject({
+      isError: true,
+    });
+    expect(f.confirmPlan).not.toHaveBeenCalled();
+    expect(f.writes).toHaveLength(0);
+  });
+});

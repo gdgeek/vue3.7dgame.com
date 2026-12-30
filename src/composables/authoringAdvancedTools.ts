@@ -1,3 +1,4 @@
+import { createScenePlanTools } from "@/services/webmcp/scene-plan-tools";
 import {
   resourceReadError,
   validateResourcePin,
@@ -37,6 +38,11 @@ type Options = {
   context: () => string;
   getTarget: () => { kind: ObjectKind; id: number } | null;
   canCreate: (kind: ObjectKind) => boolean;
+  confirmPlan: (
+    name: string,
+    description: string,
+    publish: boolean
+  ) => Promise<boolean>;
   confirm: (message: string) => Promise<boolean>;
 };
 export function createAdvancedAuthoringTools(d: Options): WebMcpTool[] {
@@ -124,6 +130,11 @@ export function createAdvancedAuthoringTools(d: Options): WebMcpTool[] {
       )
     ).data;
   return [
+    ...createScenePlanTools({
+      ...d,
+      read,
+      invokeTool: invokeRegisteredWebMcpTool,
+    }),
     ...createAuthoringDependencyTools({ ...d, read, asset }),
     ...createAuthoringTaskTools({
       ...d,
