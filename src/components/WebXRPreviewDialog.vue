@@ -16,14 +16,17 @@
       </template>
       <template v-else>
         <button
-          v-if="ready && commands.length"
+          v-if="commands.length"
+          :disabled="!ready"
           :aria-expanded="voiceOpen"
           @click="toggleVoice"
         >
           语音口令
         </button>
         <button :disabled="!ready" @click="player?.reset()">复位视角</button>
-        <button @click="restart">重新运行</button>
+        <button :disabled="!ready && !failure" @click="restart">
+          重新运行
+        </button>
         <button
           v-if="vr"
           class="primary"
@@ -257,7 +260,6 @@ function startListening(repeat: boolean) {
 let count = 0;
 const restart = () => {
   closeVoice();
-  commands.value = [];
   player?.dispose();
   ready.value = false;
   failure.value = "";
@@ -549,6 +551,18 @@ footer button {
 
   header strong {
     margin-right: auto;
+  }
+
+  /* Keep the close target outside the wrapping action buttons. */
+  header {
+    position: relative;
+    padding-right: 50px;
+  }
+
+  header > .close {
+    position: absolute;
+    top: 4px;
+    right: 8px;
   }
 
   button {

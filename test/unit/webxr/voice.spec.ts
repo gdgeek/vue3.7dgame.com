@@ -240,16 +240,57 @@ describe("on-device Chinese recognition", () => {
 });
 
 const sendVoice = vi.hoisted(() => vi.fn(() => 1));
+const startPlayer = vi.hoisted(() =>
+  vi.fn((hooks: { ready(): void; failed(message: string): void }) =>
+    hooks.ready()
+  )
+);
 vi.mock("@/webxr/player", () => ({
   startPreview: (
     _node: HTMLElement,
     _payload: UnityPreviewPayload,
-    hooks: { ready(): void }
+    hooks: { ready(): void; failed(message: string): void }
   ) => {
-    hooks.ready();
+    startPlayer(hooks);
     return { voiceCommands: ["放大"], sendVoice, dispose: vi.fn() };
   },
 }));
+
+it("keeps the voice control in place and blocks duplicate restarts until ready or failed", async () => {
+  const host = document.createElement("div");
+  const app = createApp(WebXRPreviewDialog, {
+    embedded: true,
+    payload: { scene: { name: "语音测试" } },
+  });
+  const controls = () =>
+    Array.from(host.querySelectorAll<HTMLButtonElement>("header button"));
+  try {
+    app.mount(host);
+    await nextTick();
+    const voice = controls().find((b) => b.textContent?.trim() === "语音口令")!;
+    const restart = controls().find(
+      (b) => b.textContent?.trim() === "重新运行"
+    )!;
+    startPlayer.mockImplementationOnce(() => {});
+    restart.click();
+    await nextTick();
+    expect(controls()).toContain(voice);
+    expect(voice.disabled).toBe(true);
+    expect(restart.disabled).toBe(true);
+    const initializations = startPlayer.mock.calls.length;
+    restart.click();
+    expect(startPlayer).toHaveBeenCalledTimes(initializations);
+    startPlayer.mock.calls.at(-1)![0].failed("脚本初始化失败");
+    await nextTick();
+    expect(restart.disabled).toBe(false);
+    restart.click();
+    await nextTick();
+    expect(voice.disabled).toBe(false);
+    expect(restart.disabled).toBe(false);
+  } finally {
+    app.unmount();
+  }
+});
 
 it("keeps text and button input available on denial and cancels capture on restart and close", async () => {
   const { Engine, started, aborted } = recognition();

@@ -19,6 +19,7 @@ try {
   const context = await browser.newContext();
   const errors = [];
   const requests = [];
+  let workerGate;
   context.on("page", (page) =>
     page.on("pageerror", (e) => errors.push(e.message))
   );
@@ -27,6 +28,7 @@ try {
     if (!url.startsWith(origin)) return route.abort();
     const path = new URL(url).pathname;
     requests.push(path);
+    if (path.startsWith("/assets/runtime.worker-")) await workerGate;
     if (/^\/(webxr\.html|(assets|js|css)\/[^/]+)$/.test(path))
       return route.fulfill({ path: "dist" + path });
     return route.continue();
@@ -55,6 +57,36 @@ try {
         .frames()
         .find((f) => f.url() === origin + "webxr.html");
       assert(runner);
+      // At 340px the close button used to wrap onto the restart hit area
+      // when the voice control disappeared between two taps.
+      await page.setViewportSize({ width: 340, height: 680 });
+      const voice = preview.getByRole("button", { name: "语音口令" });
+      const closeButton = preview.getByRole("button", {
+        name: "关闭 WebXR 测试",
+      });
+      await voice.waitFor();
+      const box = await restart.boundingBox();
+      const closeBox = await closeButton.boundingBox();
+      const tap = () =>
+        page.mouse.click(box.x + box.width * 0.7, box.y + box.height / 2);
+      const gate = Promise.withResolvers();
+      workerGate = gate.promise;
+      try {
+        await tap();
+        await preview.getByText("正在加载场景与脚本…").waitFor();
+        await tap();
+        assert.equal(await page.locator("dialog:modal").count(), 1);
+        assert.deepEqual(await closeButton.boundingBox(), closeBox);
+        assert.deepEqual(await restart.boundingBox(), box);
+        assert(await voice.isDisabled());
+        assert(await restart.isDisabled());
+      } finally {
+        workerGate = undefined;
+        gate.resolve();
+      }
+      await desktop.waitFor();
+      assert(await voice.isEnabled());
+      assert(await restart.isEnabled());
       for (const width of [746, 1280, 746]) {
         await page.setViewportSize({ width, height: 720 });
         const previous = await preview.locator("canvas").elementHandle();

@@ -7,6 +7,11 @@
   import WebXRPreviewFrame from "/src/components/WebXRPreviewFrame.vue";
   import { usePreviewWindow } from "/src/webxr/previewWindow.ts";
   import payload from "/test/fixtures/webxr/signals.json";
+  // Exercise the narrow toolbar with the optional voice control present.
+  payload.metas[0].data.children.entities[0].children.components.push({
+    type: "Voice",
+    parameters: { uuid: "voice-reset", voice: "reset" },
+  });
   createApp({
     setup() {
       const xr = usePreviewWindow((k) => k);
