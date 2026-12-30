@@ -1,6 +1,7 @@
 import { validOperationId, validRevision } from "@/api/v1/write-contract";
 import type { WebMcpTool } from "./model-context";
 import type { ObjectKind } from "./authoring-tools";
+import { waitForNewEditor } from "./scene-plan-connection";
 import { approvedScenePlanInput } from "./scene-plan-approval";
 
 type Row = Record<string, unknown>;
@@ -208,7 +209,9 @@ async function runPlan(
     }
   }
   async function editor(target: Target, count: number) {
-    for (let i = 0; i < 160; i++) {
+    let missingPublication = 0;
+    let timeoutReads = 0;
+    for (let i = 0; i < 300; i++) {
       const value = await call(
         target.kind === "scene"
           ? "get_scene_editor_context"
@@ -225,6 +228,14 @@ async function runPlan(
             value.dirty === false,
           "编辑对象、可编辑状态或未保存内容发生变化"
         );
+        if (
+          target.kind === "scene" &&
+          object.published === null &&
+          missingPublication++ < 2
+        ) {
+          await wait();
+          continue;
+        }
         if (target.kind === "scene")
           check(
             object.moduleCount === count && object.published === false,
@@ -232,7 +243,16 @@ async function runPlan(
           );
         return;
       }
-      check(value.status !== "error", "编辑器加载失败");
+      // Re-read a late handshake on the original object only. Never retry a
+      // failed data/asset load as though the new editor were empty.
+      if (value.status === "error") {
+        check(
+          value.error === "timeout" &&
+            value.dirty === false &&
+            ++timeoutReads <= 40,
+          "编辑器载入未完成，请核对已创建的对象，勿重复新建"
+        );
+      }
       await wait();
     }
     throw new Stop("编辑器加载超时");
@@ -343,7 +363,9 @@ async function runPlan(
     );
     active = target;
     context = d.context();
-    await editor(target, 0);
+    await waitForNewEditor(owner, kind, target.id, current, () =>
+      editor(target, 0)
+    );
     await unchanged(target);
     return target;
   }

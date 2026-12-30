@@ -19,6 +19,7 @@ export function useEditorLoading(options: {
   probe: () => Promise<Record<string, unknown>>;
   timeoutMs?: number;
   onTimeout?: () => void;
+  onConnectionDelay?: () => boolean;
 }) {
   const status = ref<"loading" | "ready" | "error">("loading");
   const error = ref<string | null>(null);
@@ -40,8 +41,19 @@ export function useEditorLoading(options: {
   };
   const armDeadline = (connecting = false) => {
     clearTimeout(deadline);
+    const current = generation;
     deadline = setTimeout(
       () => {
+        if (current !== generation || !active) return;
+        if (
+          connecting &&
+          !options.initialized() &&
+          options.onConnectionDelay?.()
+        ) {
+          // Remounting synchronously starts a new target and deadline.
+          if (current === generation) armDeadline(true);
+          return;
+        }
         fail("timeout");
         options.onTimeout?.();
       },

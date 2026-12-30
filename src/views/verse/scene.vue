@@ -104,6 +104,7 @@ import {
   writeFailureMessageKey,
 } from "@/services/webmcp/scene-write-failure";
 import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
+import { retryNewEditorConnection } from "@/services/webmcp/scene-plan-connection";
 import { useEditorLoading } from "@/composables/useEditorLoading";
 import { createIframeRpc } from "@/utils/iframeRpc";
 import {
@@ -1071,6 +1072,21 @@ const webMcpRpc = createIframeRpc({
 });
 const requestEditor = webMcpRpc.request;
 const editorLoading = useEditorLoading({
+  onConnectionDelay: () =>
+    sceneViewActive &&
+    !hasUnsavedChangesBeforeUnload.value &&
+    !isRestoringDraft.value &&
+    !pendingRestorePayload.value &&
+    !isSavingVersion.value &&
+    !scriptDrawerActive.value &&
+    retryNewEditorConnection(
+      String(userStore.userInfo?.id ?? ""),
+      "scene",
+      id.value,
+      () => {
+        editorFrameKey.value += 1;
+      }
+    ),
   initialized: editorInitialization.isReady,
   onTimeout: () => {
     editorInitialization.cancelPending();

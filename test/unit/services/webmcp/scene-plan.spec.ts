@@ -41,6 +41,7 @@ function fixture() {
     conflict: false,
     dirty: false,
     failArchive: false,
+    lateHandshake: false,
   };
   const confirmPlan = vi.fn(async () => settings.allow),
     manual = vi.fn(async () => false);
@@ -267,6 +268,27 @@ function fixture() {
         }),
         invokeTool: async (name, input) => {
           calls.push(name);
+          if (
+            settings.lateHandshake &&
+            name === "xrugc_get_scene_editor_context"
+          ) {
+            const count = calls.filter((n) => n === name).length;
+            if (count <= 26)
+              return {
+                status: "error",
+                ready: false,
+                loading: false,
+                error: "timeout",
+                dirty: false,
+              };
+            if (count <= 28)
+              return {
+                ready: true,
+                loading: false,
+                dirty: false,
+                scene: { ...objects.get(28), published: null, moduleCount },
+              };
+          }
           if (settings.failRead && name === "xrugc_get_editor_context") {
             if (calls.filter((action) => action === name).length < 4)
               return { isError: true, errorCode: "session_closed" };
@@ -322,6 +344,25 @@ describe("one decision across real WebMCP registrations", () => {
       true
     );
     expect(f.manual).not.toHaveBeenCalled();
+    expect(f.writes).toEqual([
+      "create entity",
+      "save entity",
+      "create scene",
+      "save scene",
+      "publish",
+    ]);
+  });
+  it("waits through a nine second late handshake and two unavailable status reads without repeating a write", async () => {
+    const f = fixture();
+    f.settings.lateHandshake = true;
+    await f.call(start, f.request);
+    expect(await f.finish()).toMatchObject({
+      status: "completed",
+      saved: true,
+      published: true,
+      readBackVerified: true,
+    });
+    expect(f.confirmPlan).toHaveBeenCalledTimes(1);
     expect(f.writes).toEqual([
       "create entity",
       "save entity",
