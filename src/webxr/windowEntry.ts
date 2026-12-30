@@ -1,9 +1,9 @@
 import { createApp } from "vue";
 import WebXRPreviewDialog from "@/components/WebXRPreviewDialog.vue";
 
-const host = window.opener;
+const host = window.parent;
 const root = document.getElementById("app")!;
-if (!host) {
+if (host === window) {
   root.textContent = "请从场景编辑器点击运行";
 } else {
   const receive = (event: MessageEvent) => {
@@ -14,20 +14,30 @@ if (!host) {
     )
       return;
     window.removeEventListener("message", receive);
+    const close = () =>
+      host.postMessage({ type: "WEBXR_CLOSE" }, location.origin);
+    // Escape inside the player does not bubble to the editor's dialog.
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        close();
+      }
+    });
     const app = createApp(WebXRPreviewDialog, {
+      embedded: true,
       payload: event.data.payload,
       onStatus: (running: boolean, error: string) =>
         host.postMessage(
           { type: "WEBXR_STATUS", running, error },
           location.origin
         ),
-      onClose: () => window.close(),
+      onClose: close,
     });
     window.addEventListener(
       "pagehide",
       () => {
         app.unmount();
-        host.postMessage({ type: "WEBXR_CLOSE" }, location.origin);
+        close();
       },
       { once: true }
     );

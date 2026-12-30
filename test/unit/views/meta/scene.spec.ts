@@ -366,25 +366,15 @@ vi.mock("@/components/UnityPreviewDialog.vue", () => ({
 const mockUnityOpen = vi.fn();
 const mockUnityClose = vi.fn();
 const mockWebXRPayload = vi.fn();
-const popupClose = vi.fn();
-const popup = {
-  closed: false,
-  close: popupClose,
-  focus: vi.fn(),
-  postMessage: ({ payload }: { payload: unknown }) => mockWebXRPayload(payload),
-};
-const openPopup = vi.fn(() => {
-  queueMicrotask(() =>
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        source: popup as unknown as Window,
-        origin: location.origin,
-        data: { type: "WEBXR_READY" },
-      })
-    )
+const openPopup = vi.fn();
+const previewMessage = (
+  source: Window,
+  type: string,
+  origin = location.origin
+) =>
+  window.dispatchEvent(
+    new MessageEvent("message", { source, origin, data: { type } })
   );
-  return popup;
-});
 vi.mock("@/composables/useUnityPreviewBridge", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@/composables/useUnityPreviewBridge")
@@ -660,7 +650,19 @@ describe("views/meta/scene.vue", () => {
       vi.stubEnv("VITE_WEBXR_PREVIEW", String(develop));
       vi.stubGlobal("open", openPopup);
       openPopup.mockClear();
-      popupClose.mockClear();
+      // jsdom has iframes but no native dialog methods or player document.
+      const proto = HTMLDialogElement.prototype;
+      const original = { showModal: proto.showModal, close: proto.close };
+      proto.showModal = function () {
+        this.open = true;
+        const player = this.querySelector("iframe")!.contentWindow!;
+        player.postMessage = ({ payload }: { payload: unknown }) =>
+          mockWebXRPayload(payload);
+        previewMessage(player, "WEBXR_READY");
+      };
+      proto.close = function () {
+        this.open = false;
+      };
       error.mockReset();
       mockUnityOpen.mockReset();
       mockUnityClose.mockReset();
@@ -669,6 +671,7 @@ describe("views/meta/scene.vue", () => {
       cleanups.push(() => vi.unstubAllGlobals());
       mockGetVerse.mockResolvedValue({ data: { ...scene, viewable } });
       const view = await mountSceneView("verse");
+      cleanups.push(() => Object.assign(proto, original));
       sendReady("preview-document");
       await flushAsync();
       await finishEditorLoading();
@@ -968,7 +971,7 @@ describe("views/meta/scene.vue", () => {
       }
     );
 
-    it("runs only WebXR in a separate window and preserves the editor iframe", async () => {
+    it("runs WebXR in one modal and preserves the editor iframe", async () => {
       const { toolbar, respond, el } = await mountPreview();
       const frame = el.querySelector("#editor");
       toolbar.onRunPreview();
@@ -977,7 +980,8 @@ describe("views/meta/scene.vue", () => {
       await respond();
       expect(error).not.toHaveBeenCalled();
       expect(toolbar.isPreparingWebXR()).toBe(false);
-      expect(openPopup).toHaveBeenCalledOnce();
+      expect(openPopup).not.toHaveBeenCalled();
+      expect(mockWebXRPayload).toHaveBeenCalledOnce();
       expect(mockUnityOpen).not.toHaveBeenCalled();
       expect(mockGetVerse.mock.calls.slice(1).map((call) => call[2])).toEqual([
         "lua",
@@ -992,19 +996,49 @@ describe("views/meta/scene.vue", () => {
       );
       expect(frame).toBeTruthy();
       expect(el.querySelector("#editor")).toBe(frame);
-      expect(el.querySelector("dialog")).toBeNull();
-      expect(openPopup).toHaveBeenCalledWith(
-        "/webxr.html",
-        "_blank",
-        expect.stringContaining("popup")
+      const players = el.querySelectorAll<HTMLIFrameElement>(
+        'dialog[open] iframe[src="/webxr.html"]'
       );
+      expect(players).toHaveLength(1);
+      const player = players[0].contentWindow!;
+      previewMessage(window, "WEBXR_CLOSE");
+      previewMessage(player, "WEBXR_CLOSE", "https://other.invalid");
+      await nextTick();
+      expect(el.querySelector("dialog iframe")).toBe(players[0]);
+      previewMessage(player, "WEBXR_CLOSE");
+      await nextTick();
+      expect(el.querySelector("dialog")).toBeNull();
+      expect(el.querySelector("#editor")).toBe(frame);
     });
-    it("reports blocked popups without opening Unity", async () => {
-      const { toolbar } = await mountPreview();
-      openPopup.mockReturnValueOnce(null as unknown as typeof popup);
+    it("dismisses the modal and reports a runner that never connects", async () => {
+      const { toolbar, respond, el } = await mountPreview();
+      HTMLDialogElement.prototype.showModal = function () {
+        this.open = true;
+      };
       toolbar.onRunPreview();
+      await respond();
+      expect(el.querySelector("dialog[open]")).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrLoadFailed");
+      expect(el.querySelector("dialog")).toBeNull();
+      expect(toolbar.isPreparingWebXR()).toBe(false);
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
+    });
+    it("cancels preparation and ignores a late response when the modal is closed", async () => {
+      const { toolbar, respond, el } = await mountPreview();
+      const pending = Promise.withResolvers<{ data: typeof stored }>();
+      mockGetVerse.mockReturnValue(pending.promise);
+      toolbar.onRunPreview();
+      await respond();
+      const signal = mockGetVerse.mock.calls.at(-1)![3] as AbortSignal;
+      el.querySelector<HTMLButtonElement>("dialog button")!.click();
+      expect(signal.aborted).toBe(true);
+      pending.resolve({ data: stored });
       await flushAsync();
-      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrBlocked");
+      expect(el.querySelector("dialog")).toBeNull();
+      expect(toolbar.isPreparingWebXR()).toBe(false);
+      expect(error).not.toHaveBeenCalled();
+      expect(mockWebXRPayload).not.toHaveBeenCalled();
       expect(mockUnityOpen).not.toHaveBeenCalled();
     });
 
@@ -1062,10 +1096,10 @@ describe("views/meta/scene.vue", () => {
       const { toolbar, respond, el } = await mountPreview();
       toolbar.onRunPreview();
       await respond();
-      expect(popupClose).not.toHaveBeenCalled();
+      expect(el.querySelector("dialog[open]")).toBeTruthy();
       mockActor.id = 8;
       await nextTick();
-      expect(popupClose).toHaveBeenCalledOnce();
+      expect(el.querySelector("dialog")).toBeNull();
       expect(error).not.toHaveBeenCalled();
     });
 

@@ -239,8 +239,12 @@
           @clear-history="clearDraftHistory"
           @restore="restoreDraftVersion"
         ></ScriptDraftDialog>
+        <WebXRPreviewFrame
+          v-if="webxrEnabled"
+          :preview="xr"
+        ></WebXRPreviewFrame>
         <UnityPreviewDialog
-          v-if="!webxrEnabled"
+          v-else
           ref="unityPreviewDialog"
           v-model="unityPreviewVisible"
           :frame-visible="unityPreviewFrameVisible"
@@ -316,6 +320,7 @@ import { translateRouteTitle } from "@/utils/i18n";
 import { registerWebMcpTools } from "@/services/webmcp/model-context";
 import { createSceneRuntimePreviewTools } from "@/services/webmcp/scene-runtime-preview-tools";
 import { webxrEnabled, usePreviewWindow } from "@/webxr/previewWindow";
+import WebXRPreviewFrame from "@/components/WebXRPreviewFrame.vue";
 import UnityPreviewDialog from "@/components/UnityPreviewDialog.vue";
 import { useUnityPreviewBridge } from "@/composables/useUnityPreviewBridge";
 import { normalizeUnityPreviewVerseLua } from "@/utils/unityPreviewLua";

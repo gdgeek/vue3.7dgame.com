@@ -1,5 +1,7 @@
 <template>
-  <dialog
+  <component
+    :is="embedded ? 'section' : 'dialog'"
+    :class="{ embedded }"
     ref="dialog"
     class="xr-preview"
     aria-label="WebXR 测试"
@@ -126,7 +128,7 @@
         运行日志 {{ issues ? "· " + issues + " 条提示" : logs.length || "" }}
       </button>
     </footer>
-  </dialog>
+  </component>
 </template>
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, watch } from "vue";
@@ -134,6 +136,7 @@ import type { UnityPreviewPayload } from "@/utils/unityPreviewPayload";
 import { localVoice, type Listen } from "@/webxr/voice";
 import { startPreview, type Mode } from "@/webxr/player";
 const props = defineProps<{
+  embedded?: boolean;
   payload: UnityPreviewPayload;
   schools?: ReadonlyMap<string, Blob>;
 }>();
@@ -299,7 +302,7 @@ onMounted(() => {
   document.addEventListener("visibilitychange", visibilityChanged);
   window.addEventListener("pagehide", stopListening);
   window.addEventListener("blur", stopListening);
-  dialog.value?.showModal();
+  if (!props.embedded) dialog.value?.showModal();
   restart();
   for (const [type, supported] of [
     ["immersive-vr", vr],
@@ -319,7 +322,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("blur", stopListening);
   closeVoice();
   player?.dispose();
-  dialog.value?.close();
+  if (!props.embedded) dialog.value?.close();
 });
 </script>
 <style scoped>
@@ -340,6 +343,14 @@ onBeforeUnmount(() => {
   border-radius: 14px;
 }
 
+.xr-preview.embedded {
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+}
+
+.xr-preview.embedded,
 .xr-preview[open] {
   display: grid;
   grid-template-rows: auto 1fr auto;

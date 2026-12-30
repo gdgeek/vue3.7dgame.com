@@ -77,7 +77,6 @@ export default {
     toolbar: {
       run: "Run",
       webxr: "Run WebXR",
-      webxrBlocked: "Allow pop-ups for this site to run WebXR.",
       webxrLoadFailed: "Unable to load the WebXR scene. Please try again.",
       webxrAssetDenied:
         "WebXR preview cannot load this scene because a resource URL is not allowed.",

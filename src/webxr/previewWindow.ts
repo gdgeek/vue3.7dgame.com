@@ -1,6 +1,6 @@
 import { normalizeLegacyResources } from "./legacy";
 import { prepareScenePreviewPayload } from "@/composables/useUnityPreviewBridge";
-import { onBeforeUnmount, ref } from "vue";
+import { onBeforeUnmount, ref, shallowRef } from "vue";
 import type { SceneRuntimePreviewStatus } from "@/services/webmcp/scene-runtime-preview-tools";
 import type { UnityPreviewPayload } from "@/utils/unityPreviewPayload";
 
@@ -18,9 +18,10 @@ const prepareWebXRResources = (resources: unknown[]) => {
 };
 
 export function usePreviewWindow(t: (key: string) => string) {
-  let popup: Window | null = null;
+  const session = ref(0);
+  const frame = shallowRef<HTMLIFrameElement>();
+  let sequence = 0;
   let controller: AbortController | null = null;
-  let timer: number | undefined;
   let acknowledge: (() => void) | undefined;
   const preparing = ref(false);
   let phase: SceneRuntimePreviewStatus["phase"] = "closed";
@@ -28,8 +29,8 @@ export function usePreviewWindow(t: (key: string) => string) {
   function status() {
     return {
       engine: "WebXR",
-      visible: !!popup && !popup.closed,
-      frameVisible: false,
+      visible: !!session.value,
+      frameVisible: !!session.value && !!frame.value,
       ready: phase === "running",
       phase,
       status: error || phase,
@@ -44,16 +45,19 @@ export function usePreviewWindow(t: (key: string) => string) {
     preparing.value = false;
     window.removeEventListener("message", receive);
     window.removeEventListener("pagehide", close);
-    window.clearInterval(timer);
-    popup?.close();
-    popup = null;
+    session.value = 0;
     acknowledge?.();
     acknowledge = undefined;
     phase = "closed";
     error = "";
   }
   function receive(event: MessageEvent) {
-    if (!popup || event.source !== popup || event.origin !== location.origin)
+    if (
+      !session.value ||
+      !event.source ||
+      event.source !== frame.value?.contentWindow ||
+      event.origin !== location.origin
+    )
       return;
     switch (event.data?.type) {
       case "WEBXR_READY":
@@ -74,27 +78,14 @@ export function usePreviewWindow(t: (key: string) => string) {
   async function open(
     build: (signal: AbortSignal) => Promise<UnityPreviewPayload>
   ) {
-    if (preparing.value && popup && !popup.closed) {
-      popup.focus();
-      return;
-    }
-    close();
-    // Reserve the browsing context during the click, before any editor RPC.
-    popup = window.open(
-      "/webxr.html",
-      "_blank",
-      "popup,width=960,height=680,resizable=yes"
-    );
-    if (!popup) throw new Error(t("verse.toolbar.webxrBlocked"));
+    if (session.value) return;
+    session.value = ++sequence;
     const active = new AbortController();
     controller = active;
     phase = "loading";
     preparing.value = true;
     window.addEventListener("message", receive);
     window.addEventListener("pagehide", close);
-    timer = window.setInterval(() => {
-      if (popup?.closed) close();
-    }, 400);
     const connected = new Promise<void>((resolve) => {
       acknowledge = resolve;
     });
@@ -117,11 +108,9 @@ export function usePreviewWindow(t: (key: string) => string) {
       for (const entity of payload.metas)
         if (Array.isArray(entity.resources))
           prepareWebXRResources(entity.resources);
-      if (popup.closed) {
-        close();
-        return;
-      }
-      popup.postMessage(
+      const player = frame.value?.contentWindow;
+      if (!player) throw new Error(t("verse.toolbar.webxrLoadFailed"));
+      player.postMessage(
         { type: "WEBXR_SCENE", payload: prepareScenePreviewPayload(payload) },
         location.origin
       );
@@ -142,5 +131,5 @@ export function usePreviewWindow(t: (key: string) => string) {
     }
   }
   onBeforeUnmount(close);
-  return { open, close, status, preparing };
+  return { open, close, status, preparing, session, frame };
 }

@@ -1,9 +1,10 @@
 <!doctype html>
 
-<iframe srcdoc="<input aria-label='draft'>"></iframe>
+<iframe id="editor" srcdoc="<input aria-label='draft'>"></iframe>
 <button disabled>Run</button><output></output>
 <script type="module">
   import { createApp, h } from "vue";
+  import WebXRPreviewFrame from "/src/components/WebXRPreviewFrame.vue";
   import { usePreviewWindow } from "/src/webxr/previewWindow.ts";
   import payload from "/test/fixtures/webxr/signals.json";
   createApp({
@@ -17,7 +18,7 @@
           (document.querySelector("output").textContent = xr.status().phase),
         100
       );
-      return () => h("div");
+      return () => h(WebXRPreviewFrame, { preview: xr });
     },
   }).mount(document.body.appendChild(document.createElement("div")));
 </script>

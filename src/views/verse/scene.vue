@@ -66,8 +66,9 @@
       @clear-history="clearDraftHistory"
       @restore="restoreDraftVersion"
     ></ScriptDraftDialog>
+    <WebXRPreviewFrame v-if="webxrEnabled" :preview="xr"></WebXRPreviewFrame>
     <UnityPreviewDialog
-      v-if="!webxrEnabled"
+      v-else
       ref="unityPreviewDialog"
       v-model="unityPreviewVisible"
       :frame-visible="unityPreviewFrameVisible"
@@ -172,6 +173,7 @@ import {
 } from "@/composables/useStudioEditorBridge";
 import { confirmEditorSave } from "@/utils/confirmEditorSave";
 import { VERSE_SCENE_EXPAND, buildVerseEditorInitConfig } from "./sceneSpace";
+import WebXRPreviewFrame from "@/components/WebXRPreviewFrame.vue";
 import UnityPreviewDialog from "@/components/UnityPreviewDialog.vue";
 import { useUnityPreviewBridge } from "@/composables/useUnityPreviewBridge";
 import {
