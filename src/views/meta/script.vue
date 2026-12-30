@@ -435,7 +435,8 @@ const postScript = async (
     { kind: "entity", data: savedOwner.data, resources: savedOwner.resources },
     actor,
     canSave,
-    () => putMetaCode(savedOwner.id, metaCode, options)
+    () => putMetaCode(savedOwner.id, metaCode, options),
+    options
   );
   if (meta.value === savedOwner) applyWriteRevision(savedOwner, savedResponse);
 

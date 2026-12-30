@@ -1,3 +1,4 @@
+import { populateModelEntity } from "./model-plan-entity";
 import { validOperationId, validRevision } from "@/api/v1/write-contract";
 import type { WebMcpTool } from "./model-context";
 import type { ObjectKind } from "./authoring-tools";
@@ -16,6 +17,14 @@ const themes = {
   jade: { title: "青绿", background: "#0B3B43", accent: "#FFE4A2" },
   ocean: { title: "海蓝", background: "#16345C", accent: "#91E5FF" },
   sunset: { title: "晚霞", background: "#642F49", accent: "#FFD195" },
+};
+type Exhibit = {
+  requestId: string;
+  sceneId?: number;
+  name: string;
+  entityName: string;
+  resourceId?: number;
+  publish: boolean;
 };
 type Plan = {
   requestId: string;
@@ -36,6 +45,11 @@ type State = {
   operations: Record<string, string>;
   entityId?: number;
   sceneId?: number;
+  resourceId?: number;
+  resourceName?: string;
+  nodeId?: string;
+  actionId?: string;
+  scriptVerified?: boolean;
   saved: boolean;
   published: boolean;
   snapshotId?: number;
@@ -51,8 +65,21 @@ type Dependencies = {
   confirmPlan: (
     name: string,
     description: string,
-    publish: boolean
+    publish: boolean,
+    sceneId?: number
   ) => Promise<boolean>;
+  asset?: (
+    type: string,
+    id: number
+  ) => Promise<{
+    id: number;
+    type: string;
+    name: string;
+    fileId: number;
+    md5: string;
+    metadataReady?: boolean;
+    dimensions?: unknown;
+  }>;
   invokeTool: (name: string, input: unknown) => Promise<unknown>;
   read: (
     kind: ObjectKind,
@@ -109,6 +136,42 @@ function parse(request: unknown): Plan {
     publish: p.publish,
   };
 }
+function parseExhibit(input: unknown): Exhibit {
+  const p = row(input);
+  function optionalId(id: unknown) {
+    if (id === undefined) return;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0)
+      throw new TypeError("请指定正整数编号");
+    return id;
+  }
+  if (
+    !validOperationId(p.requestId) ||
+    typeof p.publish !== "boolean" ||
+    Object.keys(p).some(
+      (k) =>
+        ![
+          "requestId",
+          "sceneId",
+          "name",
+          "entityName",
+          "resourceId",
+          "publish",
+        ].includes(k)
+    ) ||
+    (p.sceneId === undefined) === (p.name === undefined)
+  )
+    throw new TypeError(
+      "请仅指定已有空场景编号或新场景名称，并提供展品名和发布选择"
+    );
+  return {
+    requestId: p.requestId,
+    sceneId: optionalId(p.sceneId),
+    name: p.name === undefined ? "" : label(p.name, 40),
+    entityName: label(p.entityName, 48),
+    resourceId: optionalId(p.resourceId),
+    publish: p.publish,
+  };
+}
 const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 350));
 const boardName = (plan: Plan) => plan.name + " · 展牌";
 function nodes(plan: Plan) {
@@ -129,16 +192,16 @@ function nodes(plan: Plan) {
   }));
 }
 
-// This workflow has no caller-supplied IDs, tool names, URLs, references or scripts.
+// Only an explicit empty scene and a library model can be referenced. Never accept code or URLs.
 // Every write uses a fresh preview from the existing, visible editor.
 async function runPlan(
   d: Dependencies,
-  plan: Plan,
+  plan: Plan | Exhibit,
   state: State,
   owner: string,
   signal?: AbortSignal
 ) {
-  const deadline = Date.now() + 300000;
+  const deadline = Date.now() + ("entityName" in plan ? 540000 : 300000);
   let context = d.context();
   let active: Target | undefined;
   function identity() {
@@ -167,6 +230,7 @@ async function runPlan(
         value.serverRevision === target.revision,
       "服务器版本发生变化，已暂停后续操作"
     );
+    return value;
   }
   async function call(
     name: string,
@@ -241,6 +305,12 @@ async function runPlan(
             object.moduleCount === count && object.published === false,
             "场景实例数或发布状态未通过检查"
           );
+        if ("entityName" in plan && target.kind === "scene")
+          check(
+            object.serverRevision === target.revision &&
+              object.name === target.name,
+            "场景编辑器版本或名称已变化"
+          );
         return;
       }
       // Re-read a late handshake on the original object only. Never retry a
@@ -297,7 +367,9 @@ async function runPlan(
                 ? "create"
                 : action === "scene_publication"
                   ? "publish"
-                  : "save") &&
+                  : action === "meta_script_replace"
+                    ? "save_code"
+                    : "save") &&
             validRevision(receipt.serverRevision),
           "未取得与本次写入匹配的服务端回执"
         );
@@ -352,7 +424,11 @@ async function runPlan(
     };
     if (kind === "entity") state.entityId = target.id;
     else state.sceneId = target.id;
+    return target;
+  }
+  async function openEditor(target: Target) {
     current();
+    const { kind } = target;
     const opened = row(
       await d.invokeTool("xrugc_open_authoring_object", { kind, id: target.id })
     );
@@ -369,51 +445,259 @@ async function runPlan(
     await unchanged(target);
     return target;
   }
-  current();
-  const description = [
-    "新建展牌「" +
-      boardName(plan) +
-      "」，使用" +
-      themes[plan.theme].title +
-      "配色。",
-    "文字为 " + plan.lines.map((line) => "「" + line + "」").join("、") + "。",
-    "放在正前方 3 米，高 1.5 米，等比缩放至 80%。",
-    plan.publish
-      ? "保存后发布一次运行快照，保持可见性不变。"
-      : "仅保存，不发布。",
-    "仅操作本次新建的展牌和场景。",
-  ].join("");
-  if (!(await d.confirmPlan(plan.name, description, plan.publish))) {
-    state.status = "cancelled";
-    state.step = "已取消";
-    return;
+  async function openOrCreate(kind: ObjectKind, name: string) {
+    return openEditor(await create(kind, name));
+  }
+  let instanceTransform = {
+    position: { x: 0, y: 1.5, z: -3 },
+    scale: { x: 0.8, y: 0.8, z: 0.8 },
+  };
+  async function exhibitObjects(exhibit: Exhibit) {
+    const prior = d.getTarget();
+    check(
+      !prior || (prior.kind === "scene" && prior.id === exhibit.sceneId),
+      "请先回到创作首页或打开指定的空场景"
+    );
+    let existing: Target | undefined;
+    if (exhibit.sceneId) {
+      state.sceneId = exhibit.sceneId;
+      state.step = "核对空场景";
+      const source = await d.read("scene", exhibit.sceneId);
+      current();
+      check(
+        source.id === exhibit.sceneId &&
+          validOperationId(source.uuid) &&
+          validRevision(source.serverRevision),
+        "未取得指定场景的版本"
+      );
+      existing = {
+        kind: "scene",
+        id: source.id,
+        uuid: source.uuid,
+        name: label(source.name, 200),
+        revision: source.serverRevision,
+      };
+      if (!prior) await openEditor(existing);
+      else {
+        active = existing;
+        await editor(existing, 0);
+        await unchanged(existing);
+      }
+    }
+    state.step = "核对模型素材";
+    const readModel = d.asset;
+    check(readModel, "创作站未提供素材版本校验");
+    let resourceId = exhibit.resourceId;
+    if (!resourceId) {
+      const matches = await call(
+        "search_authoring_assets",
+        { resourceType: "polygen", page: 1, pageSize: 30 },
+        2
+      );
+      const list = Array.isArray(matches.items) ? matches.items.map(row) : [];
+      const candidates = list
+        .filter(
+          (r) =>
+            r.type === "polygen" &&
+            typeof r.id === "number" &&
+            Number.isSafeInteger(r.id) &&
+            r.id > 0 &&
+            typeof r.name === "string" &&
+            /[.]glb$/i.test(r.name) &&
+            Number(r.size) > 0 &&
+            Number(r.size) <= 32 * 1024 * 1024
+        )
+        .sort((a, b) => Number(b.size) - Number(a.size))
+        .slice(0, 16);
+      for (const candidate of candidates) {
+        current();
+        const model = await readModel("polygen", Number(candidate.id)).catch(
+          () => null
+        );
+        current();
+        if (model?.metadataReady && model.id === candidate.id) {
+          resourceId = model.id;
+          break;
+        }
+      }
+      check(
+        typeof resourceId === "number",
+        "素材库暂无可用的 GLB 模型，请指定模型编号"
+      );
+    }
+    const resource = await readModel("polygen", resourceId);
+    current();
+    check(
+      resource.id === resourceId &&
+        resource.type === "polygen" &&
+        resource.metadataReady === true &&
+        resource.fileId > 0 &&
+        resource.md5 &&
+        resource.name,
+      "模型缺少有效的尺寸或文件版本，请选其他已初始化的模型"
+    );
+    const name = label(resource.name, 200);
+    // Normalize the instance only. The interactive model keeps its local
+    // scale of one so restoring it never compounds the previous click.
+    const info = row(
+      typeof resource.dimensions === "string"
+        ? JSON.parse(resource.dimensions)
+        : resource.dimensions
+    );
+    const size = row(info.size),
+      center = row(info.center);
+    const k = 1.5 / Math.max(Number(size.x), Number(size.y), Number(size.z));
+    const position = {
+      x: -Number(center.x) * k,
+      y: 1.5 - Number(center.y) * k,
+      z: -3 - Number(center.z) * k,
+    };
+    check(
+      Number.isFinite(k) &&
+        k > 0 &&
+        k <= 1e6 &&
+        Object.values(position).every(
+          (v) => Number.isFinite(v) && Math.abs(v) <= 1e6
+        ),
+      "模型尺寸或中心点不可用"
+    );
+    instanceTransform = { position, scale: { x: k, y: k, z: k } };
+    state.resourceName = name;
+    state.resourceId = resourceId;
+    const sameModel = async () => {
+      current();
+      const fresh = await readModel("polygen", resource.id);
+      current();
+      check(
+        fresh.id === resource.id &&
+          fresh.metadataReady === true &&
+          fresh.type === resource.type &&
+          fresh.fileId === resource.fileId &&
+          fresh.md5 === resource.md5 &&
+          JSON.stringify(fresh.dimensions) ===
+            JSON.stringify(resource.dimensions) &&
+          fresh.name === resource.name,
+        "模型文件已变化，请重新核对"
+      );
+    };
+    const description = [
+      "新建实体「" +
+        exhibit.entityName +
+        "」，使用素材库模型「" +
+        name +
+        "」（编号 " +
+        resource.id +
+        "）。",
+      "添加 Blockly 脚本，点击放大至原尺寸的 1.5 倍，再点复原。",
+      "将模型最长边等比调整到 1.5 米，中心放在正前方 3 米、高 1.5 米处。",
+      exhibit.publish
+        ? "保存后发布一次运行快照，保持可见性不变。"
+        : "仅保存，不发布。",
+      "仅操作此场景和本次新建的实体。",
+    ].join("");
+    state.step = "等待确认";
+    if (
+      !(await d.confirmPlan(
+        existing?.name ?? exhibit.name,
+        description,
+        exhibit.publish,
+        existing?.id
+      ))
+    ) {
+      state.status = "cancelled";
+      state.step = "已取消";
+      return;
+    }
+    current();
+    state.status = "running";
+    if (existing) {
+      await editor(existing, 0);
+      await unchanged(existing);
+    }
+    await sameModel();
+    state.step = "新建互动展品";
+    const entity = await openOrCreate("entity", exhibit.entityName);
+    const verified = await populateModelEntity(entity, resource, {
+      call,
+      complete,
+      editor,
+      unchanged,
+      step: (message: string) => {
+        current();
+        state.step = message;
+      },
+      fail: (message: string): never => {
+        throw new Stop(message);
+      },
+    });
+    current();
+    state.nodeId = String(verified.nodeId);
+    state.actionId = String(verified.actionId);
+    state.scriptVerified = true;
+    await sameModel();
+    state.step = existing ? "返回指定空场景" : "新建场景";
+    if (existing) await unchanged(existing);
+    const scene = existing
+      ? await openEditor(existing)
+      : await openOrCreate("scene", exhibit.name);
+    state.step = "放置展品并保存场景";
+    return { entity, scene, sameModel };
   }
   current();
-  state.status = "running";
-  state.step = "新建展牌";
-  const entity = await create("entity", boardName(plan));
-  state.step = "排版并保存展牌";
-  const batch = await call("stage_node_creation_batch", { items: nodes(plan) });
-  check(row(batch.preview).entityId === entity.id, "展牌预览不匹配");
-  const batchAck = await complete(
-    "node_creation_batch",
-    batch,
-    "entity",
-    entity
-  );
-  entity.revision = batchAck.revision;
-  await editor(entity, 0);
-  await unchanged(entity);
-  state.step = "新建场景";
-  const scene = await create("scene", plan.name);
-  state.step = "放置展牌并保存场景";
+  let entity: Target,
+    scene: Target,
+    verifyResource: (() => Promise<void>) | undefined;
+  if ("entityName" in plan) {
+    const objects = await exhibitObjects(plan);
+    if (!objects) return;
+    ({ entity, scene, sameModel: verifyResource } = objects);
+  } else {
+    const description = [
+      "新建展牌「" +
+        boardName(plan) +
+        "」，使用" +
+        themes[plan.theme].title +
+        "配色。",
+      "文字为 " +
+        plan.lines.map((line) => "「" + line + "」").join("、") +
+        "。",
+      "放在正前方 3 米，高 1.5 米，等比缩放至 80%。",
+      plan.publish
+        ? "保存后发布一次运行快照，保持可见性不变。"
+        : "仅保存，不发布。",
+      "仅操作本次新建的展牌和场景。",
+    ].join("");
+    if (!(await d.confirmPlan(plan.name, description, plan.publish))) {
+      state.status = "cancelled";
+      state.step = "已取消";
+      return;
+    }
+    current();
+    state.status = "running";
+    state.step = "新建展牌";
+    entity = await openOrCreate("entity", boardName(plan));
+    state.step = "排版并保存展牌";
+    const batch = await call("stage_node_creation_batch", {
+      items: nodes(plan),
+    });
+    check(row(batch.preview).entityId === entity.id, "展牌预览不匹配");
+    const batchAck = await complete(
+      "node_creation_batch",
+      batch,
+      "entity",
+      entity
+    );
+    entity.revision = batchAck.revision;
+    await editor(entity, 0);
+    await unchanged(entity);
+    state.step = "新建场景";
+    scene = await openOrCreate("scene", plan.name);
+    state.step = "放置展牌并保存场景";
+  }
   const placement = await call("stage_scene_entity_placement", {
     entityId: entity.id,
     title: entity.name,
-    transform: {
-      position: { x: 0, y: 1.5, z: -3 },
-      scale: { x: 0.8, y: 0.8, z: 0.8 },
-    },
+    transform: instanceTransform,
   });
   const p = row(placement.preview);
   check(
@@ -421,16 +705,20 @@ async function runPlan(
       p.entityId === entity.id &&
       p.entityUuid === entity.uuid &&
       p.emptyEntity === false,
-    "展牌或目标场景不匹配"
+    "展品或目标场景不匹配"
   );
   await unchanged(entity);
+  if (verifyResource) {
+    await unchanged(scene);
+    await verifyResource();
+  }
   const placed = await complete(
     "scene_entity_placement",
     placement,
     "scene",
     scene
   );
-  check(placed.result.entityId === entity.id, "场景中的展牌不匹配");
+  check(placed.result.entityId === entity.id, "场景中的展品不匹配");
   scene.revision = placed.revision;
   await editor(scene, 1);
   await unchanged(scene);
@@ -459,6 +747,7 @@ async function runPlan(
       "发布预览有变化或警告，场景已保存"
     );
     await Promise.all([unchanged(entity), unchanged(scene)]);
+    await verifyResource?.();
     state.step = "发布并核对运行快照";
     const { receipt } = await complete(
       "scene_publication",
@@ -498,11 +787,49 @@ async function runPlan(
 export function createScenePlanTools(d: Dependencies): WebMcpTool[] {
   const records = new Map<
     string,
-    { state: State; owner: string; plan: Plan }
+    { state: State; owner: string; plan: Plan | Exhibit }
   >();
   const requestId = { type: "string", format: "uuid" };
   const pending = (s: State) =>
     s.status === "awaiting_confirmation" || s.status === "running";
+  function start(plan: Plan | Exhibit, signal?: AbortSignal) {
+    const owner = d.actor();
+    check(owner, "请先登录");
+    const existing = records.get(plan.requestId);
+    if (existing) {
+      check(
+        existing.owner === owner &&
+          JSON.stringify(existing.plan) === JSON.stringify(plan),
+        "请求编号已使用"
+      );
+      return structuredClone(existing.state);
+    }
+    if ([...records.values()].some((r) => pending(r.state)))
+      return { status: "busy", requestId: plan.requestId };
+    check(records.size < 100, "当前页面任务记录已满");
+    check(
+      d.canCreate("entity") &&
+        (("sceneId" in plan && plan.sceneId) || d.canCreate("scene")),
+      "缺少新建权限"
+    );
+    const state: State = {
+      requestId: plan.requestId,
+      status: "awaiting_confirmation",
+      step: "entityName" in plan ? "核对模型素材" : "等待确认",
+      operations: {},
+      saved: false,
+      published: false,
+    };
+    records.set(plan.requestId, { owner, plan, state });
+    void runPlan(d, plan, state, owner, signal).catch((error: unknown) => {
+      state.status = "stopped";
+      state.reason =
+        error instanceof Stop
+          ? error.message
+          : "未能核对本次操作，请先查询原回执，勿重新提交";
+    });
+    return structuredClone(state);
+  }
   return [
     {
       name: "xrugc_create_scene_from_plan",
@@ -529,45 +856,35 @@ export function createScenePlanTools(d: Dependencies): WebMcpTool[] {
       annotations: { readOnlyHint: false, untrustedContentHint: true },
       execute(input, execution) {
         const plan = parse(input);
-        const owner = d.actor();
-        check(owner, "请先登录");
-        const existing = records.get(plan.requestId);
-        if (existing) {
-          check(
-            existing.owner === owner &&
-              JSON.stringify(existing.plan) === JSON.stringify(plan),
-            "请求编号已使用"
-          );
-          return structuredClone(existing.state);
-        }
-        if ([...records.values()].some((r) => pending(r.state)))
-          return { status: "busy", requestId: plan.requestId };
-        check(records.size < 100, "当前页面任务记录已满");
-        check(d.canCreate("entity") && d.canCreate("scene"), "缺少新建权限");
-        const state: State = {
-          requestId: plan.requestId,
-          status: "awaiting_confirmation",
-          step: "等待确认",
-          operations: {},
-          saved: false,
-          published: false,
-        };
-        records.set(plan.requestId, { owner, plan, state });
-        void runPlan(d, plan, state, owner, execution?.signal).catch(
-          (error: unknown) => {
-            state.status = "stopped";
-            state.reason =
-              error instanceof Stop
-                ? error.message
-                : "未能核对本次操作，请先查询原回执，勿重新提交";
-          }
-        );
-        return structuredClone(state);
+        return start(plan, execution?.signal);
+      },
+    },
+    {
+      name: "xrugc_create_interactive_scene_from_plan",
+      title: "一次确认制作互动模型展品",
+      description:
+        "选素材库模型制作点击放大、再点复原的 Blockly 展品。提供明确的空场景 sceneId 或新场景 name，不能同时指定。确认一次后按原请求号查询进度，不能重新提交。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          requestId,
+          sceneId: { type: "integer", minimum: 1 },
+          name: { type: "string", minLength: 1, maxLength: 40 },
+          entityName: { type: "string", minLength: 1, maxLength: 48 },
+          resourceId: { type: "integer", minimum: 1 },
+          publish: { type: "boolean" },
+        },
+        required: ["requestId", "entityName", "publish"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, untrustedContentHint: true },
+      execute(input, execution) {
+        return start(parseExhibit(input), execution?.signal);
       },
     },
     {
       name: "xrugc_get_scene_plan_status",
-      title: "查询展牌场景创作进度",
+      title: "查询场景创作进度",
       description:
         "仅查询当前账号本页已有的请求号。找不到时请先核对原回执，不可重新创建。",
       inputSchema: {

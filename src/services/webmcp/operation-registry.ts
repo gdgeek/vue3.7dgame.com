@@ -200,6 +200,7 @@ export function withOperationReceipts(
         };
         bindOperationSignal(controller.signal, {
           operationId: draftId,
+          skipResourceRepair: !!checkPlan,
           target,
           phase: (phase) => {
             checkPlan?.();

@@ -1821,7 +1821,8 @@ const saveMeta = async (
             events: events as import("@/api/v1/types/meta").Events | null,
           },
           options
-        )
+        ),
+      options
     );
     onServerSaved?.();
     if (

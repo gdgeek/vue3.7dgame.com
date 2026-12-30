@@ -3,6 +3,8 @@ import { validOperationId, type WriteTarget } from "@/api/v1/write-contract";
 const creation = "xrugc_complete_authoring_draft";
 const editorTargets = new Map<string, WriteTarget["targetType"]>([
   ["xrugc_complete_node_creation_batch", "meta"],
+  ["xrugc_complete_component_batch", "meta"],
+  ["xrugc_complete_meta_script_replace", "meta"],
   ["xrugc_complete_scene_entity_placement", "verse"],
   ["xrugc_complete_scene_publication", "verse"],
 ]);

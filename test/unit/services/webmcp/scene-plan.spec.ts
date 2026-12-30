@@ -1,3 +1,4 @@
+import * as modelPlan from "@/services/webmcp/model-plan-entity";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createScenePlanTools } from "@/services/webmcp/scene-plan-tools";
 import {
@@ -21,7 +22,7 @@ const first = "sha256:" + "a".repeat(64),
 const start = "xrugc_create_scene_from_plan",
   query = "xrugc_get_scene_plan_status";
 afterEach(() => vi.useRealTimers());
-function fixture() {
+function fixture(existing = false) {
   vi.useFakeTimers();
   const doc = {} as Document;
   const request = {
@@ -131,7 +132,7 @@ function fixture() {
               ready: true,
               loading: false,
               scene: { ...obj, published: false, moduleCount },
-              dirty: false,
+              dirty: settings.dirty,
             })),
             readTool("check_scene_publication_readiness", () => ({
               sceneId: id,
@@ -206,6 +207,28 @@ function fixture() {
       },
     })!;
   }
+  if (existing)
+    objects.set(88, {
+      id: 88,
+      uuid: crypto.randomUUID(),
+      name: "空展厅",
+      kind: "scene",
+      editable: true,
+      imageId: null,
+      serverRevision: first,
+    });
+  const model = {
+    id: 77,
+    name: "展品.glb",
+    type: "polygen",
+    md5: "a".repeat(32),
+    fileId: 90,
+    metadataReady: true,
+    dimensions: JSON.stringify({
+      size: { x: 2, y: 1, z: 1 },
+      center: { x: 0, y: 0.5, z: 0 },
+    }),
+  };
   const deps = {
     actor: () => settings.owner,
     context: () => settings.context,
@@ -262,6 +285,7 @@ function fixture() {
         ...deps,
         getTarget: () => target,
         confirmPlan,
+        asset: async () => ({ ...model }),
         read: async (kind, id) => ({
           ...(await deps.read(kind, id)),
           ...(settings.conflict ? { serverRevision: saved } : {}),
@@ -311,6 +335,11 @@ function fixture() {
   };
   return {
     settings,
+    objects,
+    model,
+    setCount: (n: number) => {
+      moduleCount = n;
+    },
     request,
     confirmPlan,
     manual,
@@ -447,5 +476,120 @@ describe("one decision across real WebMCP registrations", () => {
     });
     expect(f.confirmPlan).not.toHaveBeenCalled();
     expect(f.writes).toHaveLength(0);
+  });
+});
+
+describe("interactive model plan", () => {
+  const tool = "xrugc_create_interactive_scene_from_plan";
+  function setup() {
+    const f = fixture(true);
+    const data = {
+      requestId: f.request.requestId,
+      sceneId: 88,
+      entityName: "互动展品",
+      resourceId: 77,
+      publish: true,
+    };
+    return { ...f, data, submit: () => f.call(tool, data) };
+  }
+  afterEach(() => vi.restoreAllMocks());
+  it("edits the exact empty scene once and verifies a single publication", async () => {
+    const f = setup();
+    const populate = vi
+      .spyOn(modelPlan, "populateModelEntity")
+      .mockResolvedValue({ nodeId: "node", actionId: "action" });
+    await f.submit();
+    const result = await f.finish();
+    expect(result).toMatchObject({
+      status: "completed",
+      sceneId: 88,
+      entityId: 12,
+      resourceId: 77,
+      scriptVerified: true,
+      readBackVerified: true,
+      snapshotId: 7,
+    });
+    expect(f.confirmPlan).toHaveBeenCalledOnce();
+    expect(f.confirmPlan).toHaveBeenCalledWith(
+      "空展厅",
+      expect.stringContaining("展品.glb"),
+      true,
+      88
+    );
+    expect(f.writes).toEqual(["create entity", "save scene", "publish"]);
+    expect(f.manual).not.toHaveBeenCalled();
+    await f.submit();
+    expect(populate).toHaveBeenCalledTimes(1);
+    expect(f.writes.filter((x) => x === "publish")).toHaveLength(1);
+  });
+  it("can also make a new scene without publishing", async () => {
+    const f = setup();
+    vi.spyOn(modelPlan, "populateModelEntity").mockResolvedValue({
+      nodeId: "node",
+      actionId: "action",
+    });
+    await f.call(tool, {
+      requestId: f.data.requestId,
+      name: "展馆",
+      entityName: "互动展品",
+      resourceId: 77,
+      publish: false,
+    });
+    expect(await f.finish()).toMatchObject({
+      status: "completed",
+      sceneId: 28,
+      scriptVerified: true,
+      published: false,
+    });
+    expect(f.confirmPlan).toHaveBeenCalledOnce();
+    expect(f.writes).not.toContain("publish");
+  });
+  it.each([
+    "nonempty",
+    "dirty",
+    "cancel",
+    "switched",
+    "changedAsset",
+    "invalidMetadata",
+    "changedAfterApproval",
+  ])("stops before writes on %s", async (what) => {
+    const f = setup();
+    if (what === "nonempty") f.setCount(1);
+    if (what === "dirty") f.settings.dirty = true;
+    if (what === "cancel") f.settings.allow = false;
+    if (what === "invalidMetadata") f.model.metadataReady = false;
+    if (
+      what === "switched" ||
+      what === "changedAsset" ||
+      what === "changedAfterApproval"
+    )
+      f.confirmPlan.mockImplementationOnce(async () => {
+        if (what === "switched") f.settings.owner = "B";
+        if (what === "changedAsset") f.model.fileId++;
+        if (what === "changedAfterApproval")
+          f.objects.get(88)!.serverRevision = saved;
+        return true;
+      });
+    await f.submit();
+    expect(["stopped", "cancelled", "not_found"]).toContain(
+      (await f.finish()).status
+    );
+    expect(f.writes).toEqual([]);
+  });
+  it("rejects target ambiguity, caller scripts, injected identifiers and tools", async () => {
+    for (const payload of [
+      { sceneId: -1 },
+      { resourceId: 0 },
+      { name: "另建" },
+      { entityId: 100 },
+      { script: "" },
+      { tool: "save" },
+    ]) {
+      const f = setup();
+      expect(await f.call(tool, { ...f.data, ...payload })).toMatchObject({
+        isError: true,
+      });
+      expect(f.confirmPlan).not.toHaveBeenCalled();
+    }
   });
 });

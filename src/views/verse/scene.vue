@@ -1550,7 +1550,8 @@ const persistSceneData = (data: JsonValue, write: WriteOptions) => {
     { kind: "scene", data, metas: owner?.metas },
     userStore.userInfo?.id,
     canSave,
-    () => putVerse(id.value, { data }, write)
+    () => putVerse(id.value, { data }, write),
+    write
   );
 };
 const saveScenePayload = async (sceneData: JsonValue, write?: WriteOptions) => {
