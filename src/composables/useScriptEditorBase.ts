@@ -95,6 +95,8 @@ export type ScriptEditorI18nKeys = {
 };
 
 export type UseScriptEditorBaseOptions = {
+  /** A closed or revalidating drawer keeps its iframe but has no active bridge. */
+  enabled?: () => boolean;
   /** Embedded editors delegate navigation guards to their host. */
   registerRouteGuard?: boolean;
   /** Lua 前缀变量名，"meta" 或 "verse" */
@@ -225,8 +227,8 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
     );
   }
 
-  const canSaveCurrentScript = () =>
-    typeof options.canSave === "function" ? options.canSave() : true;
+  const enabled = () => options.enabled?.() ?? true;
+  const canSaveCurrentScript = () => enabled() && (options.canSave?.() ?? true);
 
   const persistEditorPayload = async (
     data: EditorPostPayload,
@@ -777,7 +779,7 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
 
   const restartAutoSaveTimer = () => {
     clearAutoSaveTimer();
-    if (!autoSaveEnabled.value) return;
+    if (!enabled() || !autoSaveEnabled.value) return;
     if (!getDraftStorageKey()) return;
 
     saveTimer = window.setInterval(async () => {
@@ -1120,7 +1122,9 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
 
     try {
       await save();
-      return true;
+      // A later Blockly update may arrive while the acknowledged snapshot
+      // is being written. Keep that newer draft open for its own decision.
+      return !hasUnsavedChanges.value;
     } catch (error) {
       Message.error(t(writeFailureMessageKey(error)));
       return false;
@@ -1547,6 +1551,7 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
 
   // ---- Watchers ----
   watch(isDark, (newValue) => {
+    if (!enabled()) return;
     loadHighlightStyle(newValue);
     if (!editorTransportReady.value) return;
     postMessage("THEME_CHANGE", {
@@ -1558,6 +1563,12 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
   watch(
     () => appStore.language,
     () => {
+      if (!enabled()) {
+        // Invalidate the retained frame without loading another document
+        // while the drawer is hidden.
+        editorContentReady.value = false;
+        return;
+      }
       // Preserve the current draft, but rotate the iframe/session boundary.
       // INIT must wait for PLUGIN_READY from the newly loaded frame.
       reloadEditorFrame();
@@ -1591,11 +1602,6 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
       next(false);
     });
 
-  // Register the iframe bridge during setup, before Vue mounts the iframe.
-  // A cached plugin can emit PLUGIN_READY before the parent's onMounted hook;
-  // installing this listener here makes the READY → INIT handshake lossless.
-  window.addEventListener("message", handleMessage);
-
   const handleDocumentKeydown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && showCodeDialog.value)
       showCodeDialog.value = false;
@@ -1604,22 +1610,50 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
     isFullscreen.value = !!document.fullscreenElement;
   };
 
-  // ---- onMounted：注册其余共享事件监听 ----
-  onMounted(() => {
-    loadHighlightStyle(isDark.value);
+  const listen = () => {
     window.addEventListener("beforeunload", handleBeforeUnload);
     document.addEventListener("keydown", handleDocumentKeydown);
     document.addEventListener("fullscreenchange", handleFullscreenChange);
-  });
-
-  // ---- onBeforeUnmount：注销事件监听 ----
-  onBeforeUnmount(() => {
-    if (editor.value?.contentWindow) postMessage("DESTROY");
+  };
+  const pause = () => {
     clearAutoSaveTimer();
     window.removeEventListener("message", handleMessage);
     window.removeEventListener("beforeunload", handleBeforeUnload);
     document.removeEventListener("keydown", handleDocumentKeydown);
     document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  };
+  // Register during setup: a cached plugin can send READY before onMounted.
+  if (enabled()) window.addEventListener("message", handleMessage);
+  onMounted(() => {
+    if (!enabled()) return;
+    loadHighlightStyle(isDark.value);
+    listen();
+  });
+  watch(
+    enabled,
+    (active) => {
+      if (!active) {
+        versionDialogVisible.value = false;
+        activeName.value = "blockly";
+        pause();
+        return;
+      }
+      window.addEventListener("message", handleMessage);
+      listen();
+      restartAutoSaveTimer();
+      loadHighlightStyle(isDark.value);
+      if (src.value !== buildEditorSrc(appStore.language)) reloadEditorFrame();
+      else if (editorTransportReady.value)
+        postMessage("THEME_CHANGE", {
+          theme: isDark.value ? "dark" : "light",
+          dark: isDark.value,
+        });
+    },
+    { flush: "sync" }
+  );
+  onBeforeUnmount(() => {
+    if (editor.value?.contentWindow) postMessage("DESTROY");
+    pause();
   });
 
   return {

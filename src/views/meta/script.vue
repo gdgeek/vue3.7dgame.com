@@ -4,7 +4,7 @@
       <el-main>
         <el-card class="box-card">
           <el-container>
-            <div class="script-tabs-wrapper">
+            <div class="script-tabs-wrapper" :inert="checking || undefined">
               <div v-if="!embedded" class="script-editor-toolbar">
                 <div
                   class="script-mode-tabs"
@@ -126,7 +126,7 @@
                     }"
                   >
                     <EditorLoadingOverlay
-                      :blocked="editorContentLoading"
+                      :blocked="showLoading"
                       :failed="sessionFailed"
                       :progress="sessionProgress"
                       @retry="retrySession"
@@ -143,6 +143,7 @@
                       :inert="editorContentLoading || undefined"
                       :tabindex="editorContentLoading ? -1 : 0"
                       :src="src"
+                      @load="onFrameLoad"
                     ></iframe>
                   </el-main>
                 </el-tab-pane>
@@ -275,7 +276,10 @@ import {
   type ScriptSaveTrigger,
 } from "@/composables/useScriptEditorBase";
 import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
-import { useScriptSession } from "@/composables/useScriptSession";
+import {
+  sameScriptInputs,
+  useScriptSession,
+} from "@/composables/useScriptSession";
 import ScriptDraftDialog from "@/components/ScriptDraftDialog.vue";
 import {
   useEditorVersionToolbar,
@@ -307,10 +311,11 @@ import { createIframeRpc } from "@/utils/iframeRpc";
 const props = withDefaults(
   defineProps<{
     embedded?: boolean;
+    drawerOpen?: boolean;
     metaId?: number;
     metaData?: unknown;
   }>(),
-  { embedded: false }
+  { embedded: false, drawerOpen: true }
 );
 const emit = defineEmits<{
   close: [];
@@ -332,6 +337,7 @@ const id = computed(() => props.metaId ?? parseInt(route.query.id as string));
 const saveable = computed(() => Boolean(meta.value?.editable));
 let scriptResources: MetaResourceIndex;
 let isScriptViewActive = true;
+const bridgeEnabled = ref(!props.embedded);
 
 const readSavedEditorSnapshot = () => {
   if (!meta.value) return null;
@@ -438,7 +444,10 @@ const postScript = async (
     () => putMetaCode(savedOwner.id, metaCode, options),
     options
   );
-  if (meta.value === savedOwner) applyWriteRevision(savedOwner, savedResponse);
+  if (meta.value === savedOwner) {
+    applyWriteRevision(savedOwner, savedResponse);
+    savedOwner.metaCode = metaCode;
+  }
 
   if (
     isScriptViewActive &&
@@ -498,6 +507,7 @@ const {
   copyCode,
 } = useScriptEditorBase({
   registerRouteGuard: !props.embedded,
+  enabled: () => bridgeEnabled.value,
   luaLocalVar: "meta",
   i18nKeys: {
     error1: "meta.script.error1",
@@ -531,6 +541,10 @@ const toolbarStatus = computed<EditorToolbarStatus>(() => {
   return "saved";
 });
 const {
+  canRetain,
+  checking,
+  showLoading,
+  onFrameLoad,
   available: sessionAvailable,
   blocked: editorContentLoading,
   failed: sessionFailed,
@@ -539,6 +553,16 @@ const {
 } = useScriptSession({
   owner: () =>
     props.embedded || route.name === "MetaScript" ? id.value : null,
+  drawer: props.embedded
+    ? {
+        open: () => props.drawerOpen,
+        enabled: bridgeEnabled,
+        identity: () =>
+          userStore.userInfo?.id
+            ? JSON.stringify([userStore.userInfo.id, userStore.getRole()])
+            : null,
+      }
+    : undefined,
   read: loadMetaScriptSession,
   frameKey: editorFrameKey,
   connected: editorTransportReady,
@@ -1064,8 +1088,13 @@ const handleUsedSceneChange = async (sceneId: number) => {
 };
 
 // ---------- 加载 Meta 脚本会话 ----------
-async function loadMetaScriptSession(requestedId: number, signal: AbortSignal) {
-  meta.value = null;
+let completeCatalog = false;
+async function loadMetaScriptSession(
+  requestedId: number,
+  signal: AbortSignal,
+  revalidate = false
+) {
+  if (!revalidate) meta.value = null;
   const response = await getMeta(
     requestedId,
     {
@@ -1096,9 +1125,24 @@ async function loadMetaScriptSession(requestedId: number, signal: AbortSignal) {
     }
   }
 
+  if (
+    revalidate &&
+    completeCatalog &&
+    meta.value &&
+    sameScriptInputs(
+      meta.value,
+      loadedMeta,
+      (owner) => owner.metaCode,
+      (owner) => [owner.resources, owner.events]
+    )
+  ) {
+    meta.value = loadedMeta;
+    return;
+  }
   const catalog = await loadScriptResources(loadedMeta, signal);
   if (signal.aborted) return;
   scriptResources = catalog.index;
+  completeCatalog = !catalog.partial;
   if (catalog.partial) Message.warning(t("tools.partialAnimations"));
   meta.value = loadedMeta;
   const savedSnapshot = readSavedEditorSnapshot();
@@ -1125,8 +1169,24 @@ const stopWebMcpTools = () => {
   scriptBlockWebMcpLifecycle?.abort();
   webMcpRpc.cancel();
 };
-onMounted(() => window.addEventListener("message", handleWebMcpEditorMessage));
+onMounted(() => {
+  if (bridgeEnabled.value)
+    window.addEventListener("message", handleWebMcpEditorMessage);
+});
+watch(
+  bridgeEnabled,
+  (enabled) => {
+    isScriptViewActive = enabled;
+    if (enabled) window.addEventListener("message", handleWebMcpEditorMessage);
+    else {
+      window.removeEventListener("message", handleWebMcpEditorMessage);
+      stopWebMcpTools();
+    }
+  },
+  { flush: "sync" }
+);
 onActivated(() => {
+  if (!bridgeEnabled.value || !editorContentReady.value) return;
   isScriptViewActive = true;
   registerMetaScriptTools();
   registerScriptBlockTools();
@@ -1137,7 +1197,8 @@ onBeforeUnmount(() => {
   stopWebMcpTools();
   window.removeEventListener("message", handleWebMcpEditorMessage);
 });
-watch([id, editorFrameKey, editorContentReady], () => {
+watch([id, editorFrameKey, editorContentReady, bridgeEnabled], () => {
+  if (!bridgeEnabled.value) return;
   stopWebMcpTools();
   if (isScriptViewActive && editorContentReady.value) {
     registerMetaScriptTools();
@@ -1145,6 +1206,7 @@ watch([id, editorFrameKey, editorContentReady], () => {
   }
 });
 defineExpose({
+  canRetain,
   save,
   openVersionDialog,
   saveable,

@@ -22,6 +22,7 @@ export type ScriptDrawerHandle = {
 };
 
 export type ScriptDrawerEditor = {
+  canRetain?: boolean;
   resolveBeforeClose: () => Promise<boolean>;
   save: () => Promise<unknown>;
   openVersionDialog: () => void;

@@ -21,19 +21,22 @@
           :progress="editorLoading.progress.value"
           @retry="editorFrameKey += 1"
         ></EditorLoadingOverlay>
-        <iframe
-          :key="editorFrameKey"
-          :title="t('route.project.sceneEditor')"
-          id="editor"
-          ref="editor"
-          :inert="!editorLoading.ready.value || undefined"
-          :tabindex="editorLoading.ready.value ? 0 : -1"
-          :src="src"
-          class="content"
-          height="100%"
-          width="100%"
-          allow="xr-spatial-tracking; fullscreen; autoplay; clipboard-read; clipboard-write;"
-        ></iframe>
+        <div class="content" ref="frameSlot">
+          <iframe
+            v-if="!usingRetainedFrame"
+            :key="editorFrameKey"
+            :title="t('route.project.sceneEditor')"
+            id="editor"
+            ref="editor"
+            :inert="!editorLoading.ready.value || undefined"
+            :tabindex="editorLoading.ready.value ? 0 : -1"
+            :src="src"
+            class="content"
+            height="100%"
+            width="100%"
+            allow="xr-spatial-tracking; fullscreen; autoplay; clipboard-read; clipboard-write;"
+          ></iframe>
+        </div>
       </el-main>
     </el-container>
     <VerseScriptDrawer
@@ -166,6 +169,15 @@ import type {
 } from "@/composables/useScriptEditorBase";
 import type { MetaInfo } from "@/api/v1/types/meta";
 import { useIframeMessaging } from "@/composables/useIframeMessaging";
+import authClient from "@/services/auth/authClient";
+import {
+  hasParkedScene,
+  parkSceneFrame,
+  takeSceneFrame,
+  sceneSnapshot,
+  probeRetainedScene,
+  type RetainedScene,
+} from "./retainedSceneFrame";
 import { useSceneSaveGuard } from "@/composables/useSceneSaveGuard";
 import {
   isStudioEditorEmbedRoute,
@@ -222,6 +234,12 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const editor = ref<HTMLIFrameElement>();
+const frameSlot = ref<HTMLDivElement>();
+const usingRetainedFrame = ref(hasParkedScene());
+let checkingFrame: AbortController | null = null;
+let frameToPark: RetainedScene | undefined;
+let initializedScope: string | null = null;
+let initializedSnapshot: string | null = null;
 import qs from "querystringify";
 const isOrganizationView = computed(() => route.query.scope === "organization");
 const saveable = computed(
@@ -622,12 +640,33 @@ const legacyCompatibilityEnabled = computed(
 );
 
 const verse = ref<VerseData | null>(null);
+const sceneScope = () => {
+  const actor = userStore.userInfo?.id;
+  if (
+    !actor ||
+    !Number.isSafeInteger(id.value) ||
+    isOrganizationView.value ||
+    isStudioEditorEmbedRoute(route)
+  )
+    return null;
+  return JSON.stringify([
+    authClient.getSessionVersion(),
+    actor,
+    userStore.getRole(),
+    id.value,
+    src.value,
+    settingsStore.theme,
+    legacyCompatibilityEnabled.value,
+  ]);
+};
 const pushVerseToEditor = (
   nextVerse: VerseData,
   ticket: IframeInitializationTicket | null = editorInitialization.begin()
 ) => {
   if (!ticket || !editorInitialization.isCurrent(ticket)) return;
   webMcpRpc.cancel("编辑器正在重新初始化");
+  initializedScope = sceneScope();
+  initializedSnapshot = initializedScope ? sceneSnapshot(nextVerse) : null;
   editorInitialization.send(ticket, {
     token: null,
     config: {
@@ -1046,10 +1085,15 @@ const _isUnsavedChangesResultPayload = (
   typeof value.changed === "boolean";
 
 // 消息发送基础设施
-const { postStandardMessage, sendRequest, pendingRequests, getHostSessionId } =
-  useIframeMessaging(editor, {
-    onError: () => ElMessage.error(t("verse.view.sceneEditor.error1")),
-  });
+const {
+  postStandardMessage,
+  sendRequest,
+  pendingRequests,
+  getHostSessionId,
+  resumeHostSession,
+} = useIframeMessaging(editor, {
+  onError: () => ElMessage.error(t("verse.view.sceneEditor.error1")),
+});
 const capturePublicationScope = useScenePublicationScope(() => ({
   sceneId: id.value,
   sessionId: getHostSessionId(),
@@ -1091,11 +1135,16 @@ const editorLoading = useEditorLoading({
     ),
   initialized: editorInitialization.isReady,
   onTimeout: () => {
+    if (checkingFrame) {
+      checkingFrame.abort();
+      checkingFrame = null;
+    }
     editorInitialization.cancelPending();
     webMcpRpc.cancel();
   },
   target: () => `${id.value}:${src.value}:${editorFrameKey.value}`,
   probe: () => requestEditor("webmcp-get-scene-state"),
+  fastStart: true,
 });
 let legacyCompatibilityRevision = 0;
 watch(
@@ -2080,7 +2129,9 @@ watch(
 
 watch(
   [id, src, editorFrameKey],
-  () => {
+  ([, url, key], [, lastUrl, lastKey]) => {
+    if (url !== lastUrl || key !== lastKey) frameToPark = undefined;
+    if (usingRetainedFrame.value && !frameToPark) discardRetainedFrame();
     closeWebXRPreview();
     editorInitialization.reset();
     webMcpRpc.cancel("编辑器目标已改变");
@@ -2124,9 +2175,70 @@ watch(
   { flush: "sync" }
 );
 
+const discardRetainedFrame = () => {
+  checkingFrame?.abort();
+  checkingFrame = null;
+  frameSlot.value?.querySelector("iframe")?.remove();
+  editor.value = undefined;
+  usingRetainedFrame.value = false;
+};
+
+const restoreSceneFrame = async () => {
+  const scene =
+    frameSlot.value && takeSceneFrame(sceneScope(), frameSlot.value);
+  if (!scene) {
+    usingRetainedFrame.value = false;
+    return;
+  }
+  const controller = new AbortController();
+  checkingFrame = controller;
+  const owner = id.value;
+  const handleReload = () => {
+    if (checkingFrame === controller) discardRetainedFrame();
+  };
+  scene.frame.addEventListener("load", handleReload);
+  try {
+    // Keep the parked document inert until both server and live checks agree.
+    const [{ data }, clean] = await Promise.all([
+      getVerse(owner, VERSE_SCENE_EXPAND, "lua", controller.signal),
+      probeRetainedScene(scene, controller.signal),
+    ]);
+    if (controller.signal.aborted || !sceneViewActive) return;
+    if (
+      !clean ||
+      scene.scope !== sceneScope() ||
+      data.id !== owner ||
+      scene.snapshot !== sceneSnapshot(data)
+    )
+      return;
+    editor.value = scene.frame;
+    verse.value = data;
+    initializedSnapshot = scene.snapshot;
+    initializedScope = scene.scope;
+    resumeHostSession(scene.session);
+    if (!editorInitialization.resume(scene.documentId)) return;
+    checkingFrame = null;
+    registerPageWebMcpTools();
+  } catch {
+    // The standard handshake below remains the recovery path.
+  } finally {
+    scene.frame.removeEventListener("load", handleReload);
+    if (checkingFrame === controller) discardRetainedFrame();
+  }
+};
+
+watch(editorLoading.ready, (ready) => {
+  const frame = editor.value;
+  if (!usingRetainedFrame.value || !frame) return;
+  frame.inert = !ready;
+  frame.tabIndex = ready ? 0 : -1;
+  frame.style.visibility = ready ? "" : "hidden";
+});
+
 // 生命周期钩子
 onBeforeMount(() => window.addEventListener("message", handleMessage));
 onMounted(() => {
+  if (usingRetainedFrame.value) void restoreSceneFrame();
   loadSceneDraftState();
   activateToolbar();
   restartAutoSaveTimer();
@@ -3101,8 +3213,37 @@ useStudioEditorBridge({
   },
   prepareClose: prepareEditorClose,
 });
-onBeforeRouteLeave(prepareEditorClose);
+onBeforeRouteLeave(async () => {
+  frameToPark = undefined;
+  if (!(await prepareEditorClose())) return false;
+  // Capture the outgoing owner here. useRoute() already points at the new
+  // page by the time onBeforeUnmount runs. A cancelled navigation parks nothing.
+  const documentId = editorInitialization.getDocumentId();
+  if (
+    documentId &&
+    initializedScope &&
+    initializedScope === sceneScope() &&
+    initializedSnapshot &&
+    editor.value &&
+    editorLoading.ready.value &&
+    !hasUnsavedChangesBeforeUnload.value &&
+    !isSavingVersion.value &&
+    !isPublishingVerse.value &&
+    !scriptPersistence.needsPersistence.value &&
+    !scriptDrawer.value?.getState().dirty
+  ) {
+    frameToPark = {
+      frame: editor.value,
+      scope: initializedScope,
+      session: getHostSessionId(),
+      documentId,
+      snapshot: initializedSnapshot,
+    };
+  }
+  return true;
+});
 onBeforeRouteUpdate((to, from) => {
+  frameToPark = undefined;
   if (
     to.query.id === from.query.id &&
     to.query.scope === from.query.scope &&
@@ -3133,6 +3274,15 @@ watch(
 
 onBeforeUnmount(() => {
   sceneViewActive = false;
+  checkingFrame?.abort();
+  checkingFrame = null;
+  const retained =
+    frameToPark &&
+    frameToPark.frame === editor.value &&
+    frameToPark.session === getHostSessionId() &&
+    !hasUnsavedChangesBeforeUnload.value &&
+    !isSavingVersion.value &&
+    parkSceneFrame(frameToPark);
   closeWebXRPreview();
   scriptPersistence.clear();
   editorInitialization.reset();
@@ -3140,7 +3290,7 @@ onBeforeUnmount(() => {
   webMcpLifecycle = null;
   webMcpRpc.cancel();
   editorContentReady.value = false;
-  postStandardMessage("DESTROY");
+  if (!retained && editor.value) postStandardMessage("DESTROY");
   unregisterToolbar(toolbarOwner);
   clearAutoSaveTimer();
   window.removeEventListener("message", handleMessage);

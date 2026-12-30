@@ -118,6 +118,14 @@ export function useIframeInitialization(options: {
 
   return {
     ready,
+    getDocumentId: () => (isReady() ? documentId : null),
+    // Only called after a session-bound live probe of the same document.
+    resume: (nonce: string) => {
+      if (!acceptReady({ documentId: nonce })) return false;
+      initialized = true;
+      ready.value = true;
+      return true;
+    },
     reset,
     cancelPending,
     acceptReady,

@@ -7,6 +7,7 @@ import type {
 import VerseScript from "@/views/verse/script.vue";
 
 const mocks = vi.hoisted(() => ({
+  sessionVersion: vi.fn(() => 1),
   getVerse: vi.fn(),
   putVerseCode: vi.fn(),
   takePhoto: vi.fn(),
@@ -24,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   openPreview: vi.fn(),
 }));
 const route = reactive({ name: "Script", query: { id: "7" } });
+vi.mock("@/services/auth/authClient", () => ({
+  default: { getSessionVersion: mocks.sessionVersion },
+}));
 vi.mock("vue-router", () => ({
   useRoute: () => route,
   useRouter: () => ({ push: vi.fn() }),
@@ -188,10 +192,17 @@ function mountScript(
   const saved = vi.fn();
   const root = document.createElement("div");
   document.body.appendChild(root);
-  const app = createApp(VerseScript, {
-    ...props,
-    beforePublish,
-    onSaved: saved,
+  const drawerOpen = ref(true);
+  const editor = ref<InstanceType<typeof VerseScript>>();
+  const app = createApp({
+    render: () =>
+      h(VerseScript, {
+        ...props,
+        beforePublish,
+        onSaved: saved,
+        ref: editor,
+        drawerOpen: drawerOpen.value,
+      }),
   });
   app.config.globalProperties.$t = (key: string) => key;
   app.config.warnHandler = () => {};
@@ -214,7 +225,8 @@ function mountScript(
     "FontAwesomeIcon",
   ])
     app.component(name, passthrough);
-  const vm = app.mount(root) as unknown as {
+  app.mount(root);
+  const vm = editor.value as unknown as {
     save: () => Promise<void>;
     needsPersistence: boolean;
     ownerRevision: string | null;
@@ -227,10 +239,11 @@ function mountScript(
     root.remove();
   };
   cleanups.push(unmount);
-  return { root, vm, saved, unmount, base: bases.at(-1)! };
+  return { root, vm, saved, unmount, drawerOpen, base: bases.at(-1)! };
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.sessionVersion.mockReturnValue(1);
   route.query.id = "7";
   bases.length = 0;
   mocks.getVerse.mockImplementation(async (id: number) => ({
@@ -257,6 +270,104 @@ afterEach(() => {
 });
 
 describe("scene script readiness", () => {
+  it("suspends tools and revalidates before reusing the same connected Blockly document", async () => {
+    const registration = new AbortController();
+    mocks.registerVerseTools.mockReturnValueOnce(registration);
+    const { root, base, drawerOpen } = mountScript(undefined, {
+      embedded: true,
+      verseId: 7,
+    });
+    await flushAsync();
+    base.editorContentReady.value = true;
+    await flushAsync();
+    const frame = root.querySelector("iframe")!;
+    expect(mocks.registerVerseTools).toHaveBeenCalledOnce();
+    drawerOpen.value = false;
+    await flushAsync();
+    expect(registration.signal.aborted).toBe(true);
+    expect(mocks.useBase.mock.calls[0][0].enabled()).toBe(false);
+    expect(mocks.getVerse).toHaveBeenCalledOnce();
+    const read = deferred<{ data: ReturnType<typeof savedVerse> }>();
+    mocks.getVerse.mockReturnValueOnce(read.promise);
+    drawerOpen.value = true;
+    await flushAsync();
+    expect(mocks.getVerse).toHaveBeenCalledTimes(2);
+    expect(frame.hasAttribute("inert")).toBe(true);
+    expect(root.querySelector(".editor-loading-overlay")).toBeNull();
+    expect(mocks.registerVerseTools).toHaveBeenCalledOnce();
+    read.resolve({ data: savedVerse() });
+    await flushAsync();
+    expect(root.querySelector("iframe")).toBe(frame);
+    expect(frame.hasAttribute("inert")).toBe(false);
+    expect(base.beginEditorSession).toHaveBeenCalledOnce();
+    expect(base.reloadEditorFrame).not.toHaveBeenCalled();
+    expect(mocks.registerVerseTools).toHaveBeenCalledTimes(2);
+  });
+  it.each(["session", "frame"])(
+    "discards a hidden workspace after a %s change",
+    async (change) => {
+      const { root, base, drawerOpen } = mountScript(undefined, {
+        embedded: true,
+        verseId: 7,
+      });
+      await flushAsync();
+      base.editorContentReady.value = true;
+      await flushAsync();
+      const frame = root.querySelector("iframe")!;
+      drawerOpen.value = false;
+      await flushAsync();
+      if (change === "frame") frame.dispatchEvent(new Event("load"));
+      else mocks.sessionVersion.mockReturnValue(2);
+      await flushAsync();
+      expect(mocks.getVerse).toHaveBeenCalledOnce();
+      drawerOpen.value = true;
+      await flushAsync();
+      expect(mocks.getVerse).toHaveBeenCalledTimes(2);
+      expect(base.beginEditorSession).toHaveBeenCalledTimes(2);
+    }
+  );
+  it.each([
+    { serverRevision: nextRevision },
+    { verseCode: { blockly: '{"fresh":true}', lua: "", js: "" } },
+    { editable: false },
+    { data: { children: { modules: [] } } },
+  ])("builds a fresh session on changed server inputs %o", async (change) => {
+    const { base, drawerOpen } = mountScript(undefined, {
+      embedded: true,
+      verseId: 7,
+    });
+    await flushAsync();
+    base.editorContentReady.value = true;
+    drawerOpen.value = false;
+    await flushAsync();
+    mocks.getVerse.mockResolvedValueOnce({
+      data: { ...savedVerse(), ...change },
+    });
+    drawerOpen.value = true;
+    await flushAsync();
+    expect(base.beginEditorSession).toHaveBeenCalledTimes(2);
+  });
+  it("removes the retained frame when the permission check fails and retries from server data", async () => {
+    const { root, base, drawerOpen } = mountScript(undefined, {
+      embedded: true,
+      verseId: 7,
+    });
+    await flushAsync();
+    base.editorContentReady.value = true;
+    drawerOpen.value = false;
+    await flushAsync();
+    mocks.getVerse.mockRejectedValueOnce(new Error("access revoked"));
+    drawerOpen.value = true;
+    await flushAsync();
+    expect(root.querySelector("iframe")).toBeNull();
+    expect(mocks.useBase.mock.calls[0][0].enabled()).toBe(false);
+    root
+      .querySelector<HTMLButtonElement>(".editor-loading-overlay button")!
+      .click();
+    await flushAsync();
+    expect(base.beginEditorSession).toHaveBeenCalledTimes(2);
+    expect(mocks.getVerse).toHaveBeenCalledTimes(3);
+  });
   it("does not mount a blank editor before the correct script arrives", async () => {
     const first = deferred<{ data: ReturnType<typeof savedVerse> }>();
     mocks.getVerse.mockReturnValueOnce(first.promise);

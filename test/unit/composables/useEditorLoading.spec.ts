@@ -13,7 +13,7 @@ describe("editor content loading", () => {
     dispose?.();
     vi.useRealTimers();
   });
-  const setup = (onConnectionDelay?: () => boolean) => {
+  const setup = (onConnectionDelay?: () => boolean, fastStart = false) => {
     const initialized = ref(false);
     const target = ref(1);
     const probe = vi.fn<() => Promise<Record<string, unknown>>>();
@@ -22,6 +22,7 @@ describe("editor content loading", () => {
       defineComponent({
         setup() {
           loading = useEditorLoading({
+            fastStart,
             initialized: () => initialized.value,
             target: () => target.value,
             probe,
@@ -36,6 +37,22 @@ describe("editor content loading", () => {
     dispose = () => app.unmount();
     return { loading, initialized, target, probe };
   };
+  it("checks a fast scene at 80ms, then backs off while assets load", async () => {
+    const { loading, initialized, probe } = setup(undefined, true);
+    probe.mockResolvedValue({ ok: true, loading: true });
+    initialized.value = true;
+    await vi.advanceTimersByTimeAsync(79);
+    expect(probe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(probe).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(480);
+    expect(probe).toHaveBeenCalledTimes(4);
+    expect(loading.ready.value).toBe(false);
+    probe.mockResolvedValue({ ok: true, loading: false });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(probe).toHaveBeenCalledTimes(5);
+    expect(loading.ready.value).toBe(true);
+  });
   it("accepts a late handshake without remounting the newly opened frame", async () => {
     const retry = vi.fn();
     const { loading, initialized, probe } = setup(() =>

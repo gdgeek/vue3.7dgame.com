@@ -11,6 +11,7 @@ const mockRoute = reactive({
 });
 
 const mockPush = vi.fn();
+let leaveCurrentScene: () => Promise<boolean>;
 const mockPostStandardMessage = vi.fn();
 const mockSendRequest = vi.fn();
 let mockHostSession = "test-session";
@@ -59,7 +60,9 @@ vi.mock("vue-router", () => ({
   createWebHistory: vi.fn(() => ({})),
   useRoute: vi.fn(() => mockRoute),
   useRouter: vi.fn(() => ({ push: mockPush, getRoutes: () => [] })),
-  onBeforeRouteLeave: vi.fn(),
+  onBeforeRouteLeave: (guard: () => Promise<boolean>) => {
+    leaveCurrentScene = guard;
+  },
   onBeforeRouteUpdate: vi.fn(),
 }));
 
@@ -199,6 +202,9 @@ vi.mock("@/composables/useIframeMessaging", () => ({
     sendRequest: mockSendRequest,
     pendingRequests: new Map(),
     getHostSessionId: () => mockHostSession,
+    resumeHostSession: (session: string) => {
+      mockHostSession = session;
+    },
   }),
 }));
 
@@ -632,6 +638,130 @@ describe("views/meta/scene.vue", () => {
     delete (document as Document & { modelContext?: unknown }).modelContext;
     vi.unstubAllEnvs();
     vi.resetModules();
+  });
+
+  describe("returning to a loaded scene", () => {
+    const sameScene = () => ({
+      data: { ...makeMetaResponse(1).data, viewable: true },
+    });
+    const prototype = HTMLElement.prototype;
+    const nativeMove = Object.getOwnPropertyDescriptor(prototype, "moveBefore");
+    beforeEach(() => {
+      // jsdom does not implement an atomic iframe move. Preserve the window
+      // identity here; the engine's native operation is exercised in Chromium.
+      Object.defineProperty(prototype, "moveBefore", {
+        configurable: true,
+        value(this: HTMLElement, frame: HTMLIFrameElement) {
+          const contentWindow = frame.contentWindow;
+          this.append(frame);
+          Object.defineProperty(frame, "contentWindow", {
+            value: contentWindow,
+            configurable: true,
+          });
+        },
+      });
+      mockGetVerse.mockImplementation(async () => sameScene());
+    });
+    afterEach(() => {
+      if (nativeMove)
+        Object.defineProperty(prototype, "moveBefore", nativeMove);
+      else Reflect.deleteProperty(prototype, "moveBefore");
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    const closeScene = async (dirty = false) => {
+      const first = await mountSceneView("verse");
+      const frame = first.el.querySelector("iframe")!;
+      sendReady("scene-document");
+      await flushAsync();
+      await finishEditorLoading();
+      expect(frame.hasAttribute("inert")).toBe(false);
+      mockDirty.value = dirty;
+      expect(await leaveCurrentScene()).toBe(true);
+      // The router changes the current query before unmounting the old view.
+      mockRoute.query.id = "";
+      cleanups.pop()!();
+      mockRoute.query.id = "1";
+      return frame;
+    };
+    const answerProbe = async (changed = false) => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: document.querySelector("iframe")?.contentWindow,
+          origin: "https://editor.example.test",
+          data: {
+            type: "RESPONSE",
+            requestId: "webmcp-request",
+            payload: {
+              hostSessionId: "test-session",
+              ok: true,
+              loading: false,
+              changed,
+            },
+          },
+        })
+      );
+      await flushAsync();
+    };
+    it("preserves the actual editor and sends no second INIT after both checks", async () => {
+      const frame = await closeScene();
+      expect(frame.isConnected).toBe(true);
+      expect(frame.id).toBe("");
+      expect(
+        mockPostStandardMessage.mock.calls.some(([type]) => type === "DESTROY")
+      ).toBe(false);
+      mockHostSession = "new-route";
+      const next = await mountSceneView("verse");
+      expect(next.el.querySelector("#editor")).toBe(frame);
+      expect(frame.style.visibility).toBe("hidden");
+      await answerProbe();
+      await finishEditorLoading();
+      expect(mockGetVerse).toHaveBeenCalledTimes(2);
+      expect(initCalls()).toHaveLength(1);
+      expect(mockHostSession).toBe("test-session");
+      expect(next.el.querySelector("#editor")).toBe(frame);
+      expect(frame.style.visibility).toBe("");
+      expect(frame.tabIndex).toBe(0);
+      expect(frame.inert).toBe(false);
+      expect(await leaveCurrentScene()).toBe(true);
+      cleanups.pop()!();
+      expect(frame.isConnected).toBe(true);
+    });
+    it.each([
+      "dirty",
+      "actor",
+      "different-scene",
+      "expired",
+      "document-reloaded",
+      "resource",
+      "timeout",
+      "live-change",
+      "denied",
+    ])("does a cold start on %s", async (reason) => {
+      const frame = await closeScene(reason === "dirty");
+      if (reason === "dirty") expect(frame.isConnected).toBe(false);
+      if (reason === "actor") mockActor.id++;
+      if (reason === "different-scene") mockRoute.query.id = "2";
+      if (reason === "expired") await vi.advanceTimersByTimeAsync(90001);
+      if (reason === "document-reloaded")
+        frame.dispatchEvent(new Event("load"));
+      if (reason === "resource")
+        mockGetVerse.mockResolvedValueOnce({
+          data: { ...sameScene().data, resources: [{ id: 3 }] },
+        });
+      if (reason === "denied")
+        mockGetVerse.mockRejectedValueOnce(new Error("denied"));
+      const next = await mountSceneView("verse");
+      if (reason === "timeout") await vi.advanceTimersByTimeAsync(901);
+      else if (["resource", "live-change"].includes(reason))
+        await answerProbe(reason === "live-change");
+      await flushAsync();
+      expect(frame.isConnected).toBe(false);
+      expect(next.el.querySelectorAll("iframe")).toHaveLength(1);
+      expect(next.el.querySelector("#editor")).not.toBe(frame);
+      expect(next.el.querySelector("#editor")?.hasAttribute("inert")).toBe(
+        true
+      );
+    });
   });
 
   describe("verse preview entry points", () => {

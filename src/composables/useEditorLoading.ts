@@ -18,6 +18,7 @@ export function useEditorLoading(options: {
   target: () => unknown;
   probe: () => Promise<Record<string, unknown>>;
   timeoutMs?: number;
+  fastStart?: boolean;
   onTimeout?: () => void;
   onConnectionDelay?: () => boolean;
 }) {
@@ -70,6 +71,7 @@ export function useEditorLoading(options: {
     );
     const current = generation;
     armDeadline(!options.initialized());
+    let interval = options.fastStart ? 80 : 500;
     const check = async () => {
       if (current !== generation || !options.initialized()) return;
       try {
@@ -100,7 +102,8 @@ export function useEditorLoading(options: {
       } catch {
         if (current !== generation) return;
       }
-      poll = setTimeout(check, 500);
+      poll = setTimeout(check, interval);
+      interval = Math.min(interval * 2, 500);
     };
     if (options.initialized()) poll = setTimeout(check, 0);
   };

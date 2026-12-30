@@ -24,6 +24,8 @@ import type UnityPreviewDialog from "@/components/UnityPreviewDialog.vue";
 
 type MaybePromise<T> = T | Promise<T>;
 type UseUnityPreviewBridgeOptions = {
+  /** Embedded Blockly drawers delegate all runtime previews to the 3D host. */
+  listen?: boolean;
   buildPayload: () => MaybePromise<unknown>;
   ensureRuntimeData?: (signal?: AbortSignal) => MaybePromise<void>;
   canOpen?: () => true | string;
@@ -64,6 +66,7 @@ const disposeTimeoutMs = 5000;
 
 /** One controller owns the iframe, UI and WebMCP state for a scene page. */
 export const useUnityPreviewBridge = ({
+  listen = true,
   buildPayload,
   ensureRuntimeData,
   canOpen,
@@ -525,7 +528,8 @@ export const useUnityPreviewBridge = ({
     /* iframe load alone does not prove Unity readiness. */
   };
 
-  onMounted(() => window.addEventListener("message", handleMessage));
+  if (listen)
+    onMounted(() => window.addEventListener("message", handleMessage));
   onBeforeUnmount(() => {
     destroyed = true;
     requestId += 1;

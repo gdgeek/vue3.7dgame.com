@@ -9,7 +9,7 @@
       <el-main>
         <el-card class="box-card">
           <el-container>
-            <div class="script-tabs-wrapper">
+            <div class="script-tabs-wrapper" :inert="checking || undefined">
               <div v-if="!embedded" class="script-editor-toolbar">
                 <div
                   class="script-mode-tabs"
@@ -137,7 +137,7 @@
                     }"
                   >
                     <EditorLoadingOverlay
-                      :blocked="editorContentLoading"
+                      :blocked="showLoading"
                       :failed="sessionFailed"
                       :progress="sessionProgress"
                       @retry="retrySession"
@@ -154,6 +154,7 @@
                       :inert="editorContentLoading || undefined"
                       :tabindex="editorContentLoading ? -1 : 0"
                       :src="src"
+                      @load="onFrameLoad"
                     ></iframe>
                   </el-main>
                 </el-tab-pane>
@@ -308,7 +309,10 @@ import {
 } from "@/composables/useScriptEditorBase";
 import { CopyDocument, Loading } from "@element-plus/icons-vue";
 import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
-import { useScriptSession } from "@/composables/useScriptSession";
+import {
+  sameScriptInputs,
+  useScriptSession,
+} from "@/composables/useScriptSession";
 import ScriptDraftDialog from "@/components/ScriptDraftDialog.vue";
 import {
   useEditorVersionToolbar,
@@ -355,11 +359,12 @@ import { createIframeRpc } from "@/utils/iframeRpc";
 const props = withDefaults(
   defineProps<{
     embedded?: boolean;
+    drawerOpen?: boolean;
     verseId?: number;
     sceneData?: VerseData["data"];
     beforePublish?: () => Promise<void | string>;
   }>(),
-  { embedded: false }
+  { embedded: false, drawerOpen: true }
 );
 const emit = defineEmits<{
   close: [];
@@ -383,6 +388,7 @@ let unityPreviewRuntimeVerseId: number | null = null;
 let map = new Map<string, Array<{ uuid: string; title: string }>>();
 let verseLoadSequence = 0;
 let isScriptViewActive = true;
+const bridgeEnabled = ref(!props.embedded);
 
 const { t } = useI18n();
 const userStore = useUserStore();
@@ -669,6 +675,7 @@ const postScript = async (
   // same scene has been reopened. It must not start UI work in its replacement.
   if (!isCurrentSave()) return;
   applyWriteRevision(savedOwner, savedResponse);
+  savedOwner.verseCode = verseCode;
 
   emit("saved", {
     sceneId: savedOwnerId,
@@ -789,6 +796,7 @@ const {
   copyCode,
 } = useScriptEditorBase({
   registerRouteGuard: !props.embedded,
+  enabled: () => bridgeEnabled.value,
   luaLocalVar: "verse",
   i18nKeys: {
     error1: "verse.view.script.error1",
@@ -822,6 +830,10 @@ const toolbarStatus = computed<EditorToolbarStatus>(() => {
   return "saved";
 });
 const {
+  canRetain,
+  checking,
+  showLoading,
+  onFrameLoad,
   available: sessionAvailable,
   blocked: editorContentLoading,
   failed: sessionFailed,
@@ -829,6 +841,16 @@ const {
   retry: retrySession,
 } = useScriptSession({
   owner: () => (props.embedded || route.name === "Script" ? id.value : null),
+  drawer: props.embedded
+    ? {
+        open: () => props.drawerOpen,
+        enabled: bridgeEnabled,
+        identity: () =>
+          userStore.userInfo?.id
+            ? JSON.stringify([userStore.userInfo.id, userStore.getRole()])
+            : null,
+      }
+    : undefined,
   read: loadVerseScriptSession,
   frameKey: editorFrameKey,
   connected: editorTransportReady,
@@ -1393,6 +1415,7 @@ const buildUnityPreviewPayload = () => {
 const xr = usePreviewWindow(t);
 watch([id, () => userStore.userInfo?.id], xr.close, { flush: "sync" });
 const unityPreview = useUnityPreviewBridge({
+  listen: !props.embedded,
   ensureRuntimeData: ensureUnityPreviewRuntimeData,
   buildPayload: buildUnityPreviewPayload,
   canOpen: () => (verse.value ? true : "场景数据尚未加载完成"),
@@ -1410,11 +1433,11 @@ const handleUnityPreviewClosed = unityPreview.handleClosed;
 // ---------- 加载 Verse 脚本会话 ----------
 async function loadVerseScriptSession(
   requestedId: number,
-  signal: AbortSignal
+  signal: AbortSignal,
+  revalidate = false
 ) {
-  verse.value = undefined;
+  if (!revalidate) verse.value = undefined;
   verseLoadSequence++;
-  map.clear();
   verseMetasWithLuaCodeData.value = undefined;
   verseMetasWithJsCodeData.value = undefined;
   metasJavaScriptCode.value = "";
@@ -1459,6 +1482,26 @@ async function loadVerseScriptSession(
     if (signal.aborted) return;
     loadedVerse = { ...loadedVerse, data: props.sceneData, metas };
   }
+  if (
+    revalidate &&
+    verse.value &&
+    sameScriptInputs(
+      verse.value,
+      loadedVerse,
+      (owner) => owner.verseCode,
+      (owner) =>
+        owner.metas?.map(({ id, name, title, events }) => [
+          id,
+          name,
+          title,
+          events,
+        ])
+    )
+  ) {
+    verse.value = loadedVerse;
+    return;
+  }
+  map.clear();
   verse.value = loadedVerse;
   if (verse.value && verse.value.data) {
     const data = verse.value.data;
@@ -1591,8 +1634,24 @@ const stopWebMcpTools = () => {
   scriptBlockWebMcpLifecycle?.abort();
   webMcpRpc.cancel();
 };
-onMounted(() => window.addEventListener("message", handleWebMcpEditorMessage));
+onMounted(() => {
+  if (bridgeEnabled.value)
+    window.addEventListener("message", handleWebMcpEditorMessage);
+});
+watch(
+  bridgeEnabled,
+  (enabled) => {
+    isScriptViewActive = enabled;
+    if (enabled) window.addEventListener("message", handleWebMcpEditorMessage);
+    else {
+      window.removeEventListener("message", handleWebMcpEditorMessage);
+      stopWebMcpTools();
+    }
+  },
+  { flush: "sync" }
+);
 onActivated(() => {
+  if (!bridgeEnabled.value || !editorContentReady.value) return;
   isScriptViewActive = true;
   registerVerseScriptTools();
   registerScriptBlockTools();
@@ -1605,7 +1664,8 @@ onBeforeUnmount(() => {
   stopWebMcpTools();
   window.removeEventListener("message", handleWebMcpEditorMessage);
 });
-watch([id, editorFrameKey, editorContentReady], () => {
+watch([id, editorFrameKey, editorContentReady, bridgeEnabled], () => {
+  if (!bridgeEnabled.value) return;
   stopWebMcpTools();
   if (isScriptViewActive && editorContentReady.value) {
     registerVerseScriptTools();
@@ -1614,6 +1674,7 @@ watch([id, editorFrameKey, editorContentReady], () => {
   }
 });
 defineExpose({
+  canRetain,
   save,
   openVersionDialog,
   saveable,

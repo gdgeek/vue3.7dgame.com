@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createApp, defineComponent, h, markRaw } from "vue";
+import { createApp, defineComponent, h, markRaw, ref } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 
 // --- 提升 mock 变量，确保在工厂函数中可用 ---
@@ -42,6 +42,8 @@ vi.mock("@/components/Dialog", () => ({
   Message: mockMessage,
   MessageBox: mockMessageBox,
 }));
+
+vi.mock("element-plus", () => ({ ElMessageBox: mockMessageBox }));
 
 vi.mock("@/utils/logger", () => ({
   logger: { log: vi.fn(), error: vi.fn(), warn: vi.fn() },
@@ -527,6 +529,52 @@ describe("useScriptEditorBase", () => {
     const page = withSetup(() => useScriptEditorBase(makeOptions()));
     expect(onBeforeRouteLeave).toHaveBeenCalledOnce();
     page.unmount();
+  });
+
+  it("ignores iframe messages and suspends the autosave clock while the drawer is hidden", async () => {
+    vi.useFakeTimers();
+    const enabled = ref(true);
+    const { result, unmount, message } = setupEditingBaseline(undefined, {
+      enabled: () => enabled.value,
+      getDraftStorageKey: () => "script-draft:verse:42",
+    });
+    try {
+      result.beginEditorSession({ blocklyData: {}, js: "", lua: "" });
+      await message("PLUGIN_READY", {});
+      const session = result.getEditorInitState()!.hostSessionId;
+      const send = () =>
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            data: {
+              type: "EVENT",
+              payload: {
+                event: "update",
+                hostSessionId: session,
+                workspaceRevision: 1,
+                blocklyData: { changed: true },
+                lua: "x()",
+                js: "x();",
+                dirty: true,
+              },
+            },
+          })
+        );
+      expect(vi.getTimerCount()).toBe(1);
+      enabled.value = false;
+      expect(vi.getTimerCount()).toBe(0);
+      send();
+      expect(result.editorContentReady.value).toBe(false);
+      expect(result.hasUnsavedChanges.value).toBe(false);
+      await expect(result.save()).rejects.toThrow("cannot be saved");
+      enabled.value = true;
+      expect(vi.getTimerCount()).toBe(1);
+      send();
+      expect(result.editorContentReady.value).toBe(true);
+      expect(result.hasUnsavedChanges.value).toBe(true);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
   });
 
   // ----------------------------------------------------------------
@@ -1041,79 +1089,87 @@ describe("useScriptEditorBase", () => {
       unmount();
     });
 
-    it("保存 API 等待期间继续编辑：只推进旧载荷快照，最新内容仍保持待保存", async () => {
-      let completePost!: () => void;
-      const onPost = vi.fn(
-        () =>
-          new Promise<void>((resolve) => {
-            completePost = resolve;
-          })
-      );
-      const { result, unmount } = withSetup(() =>
-        useScriptEditorBase(makeOptions({ onPost }))
-      );
-      const mockPost = vi.fn();
-      result.editor.value = {
-        contentWindow: { postMessage: mockPost },
-      } as MockIframe as HTMLIFrameElement;
-      result.initializeSavedSnapshot(
-        { lua: "saved", js: "saved", blocklyData: { version: 0 } },
-        "meta:1"
-      );
-      await result.handleMessage({
-        data: {
-          type: "EVENT",
-          payload: {
-            event: "update",
-            lua: "version 1",
-            js: "version 1",
-            blocklyData: { version: 1 },
+    it.each(["保存", "关闭并保存"])(
+      "%s API 等待期间继续编辑：只推进旧载荷快照，保留最新内容并阻止关闭",
+      async (action) => {
+        let completePost!: () => void;
+        const onPost = vi.fn(
+          () =>
+            new Promise<void>((resolve) => {
+              completePost = resolve;
+            })
+        );
+        const { result, unmount } = withSetup(() =>
+          useScriptEditorBase(makeOptions({ onPost }))
+        );
+        const mockPost = vi.fn();
+        result.editor.value = {
+          contentWindow: { postMessage: mockPost },
+        } as MockIframe as HTMLIFrameElement;
+        result.initializeSavedSnapshot(
+          { lua: "saved", js: "saved", blocklyData: { version: 0 } },
+          "meta:1"
+        );
+        await result.handleMessage({
+          data: {
+            type: "EVENT",
+            payload: {
+              event: "update",
+              lua: "version 1",
+              js: "version 1",
+              blocklyData: { version: 1 },
+            },
           },
-        },
-      } as MockMessageEvent as MessageEvent);
+        } as MockMessageEvent as MessageEvent);
 
-      const savePromise = result.save();
-      const responsePromise = result.handleMessage({
-        data: {
-          type: "RESPONSE",
-          requestId: requestIdFrom(mockPost),
-          payload: {
-            action: "save",
-            saveId: "save-version-1",
-            lua: "version 1",
-            js: "version 1",
-            data: { version: 1 },
+        const closing = action === "关闭并保存";
+        if (closing) mockMessageBox.confirm.mockResolvedValueOnce("confirm");
+        const savePromise = closing
+          ? result.resolveUnsavedChangesBeforeLeave()
+          : result.save();
+        await Promise.resolve();
+        const responsePromise = result.handleMessage({
+          data: {
+            type: "RESPONSE",
+            requestId: requestIdFrom(mockPost),
+            payload: {
+              action: "save",
+              saveId: "save-version-1",
+              lua: "version 1",
+              js: "version 1",
+              data: { version: 1 },
+            },
           },
-        },
-      } as MockMessageEvent as MessageEvent);
-      expect(onPost).toHaveBeenCalledOnce();
+        } as MockMessageEvent as MessageEvent);
+        expect(onPost).toHaveBeenCalledOnce();
 
-      await result.handleMessage({
-        data: {
-          type: "EVENT",
-          payload: {
-            event: "update",
-            lua: "version 2",
-            js: "version 2",
-            blocklyData: { version: 2 },
+        await result.handleMessage({
+          data: {
+            type: "EVENT",
+            payload: {
+              event: "update",
+              lua: "version 2",
+              js: "version 2",
+              blocklyData: { version: 2 },
+            },
           },
-        },
-      } as MockMessageEvent as MessageEvent);
-      completePost();
+        } as MockMessageEvent as MessageEvent);
+        completePost();
 
-      await responsePromise;
-      await expect(savePromise).resolves.toBeUndefined();
-      expect(result.unsavedBlocklyData.value).toStrictEqual({ version: 2 });
-      expect(result.hasUnsavedChanges.value).toBe(true);
-      expect(mockPost).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "SAVE_ACK",
-          payload: expect.objectContaining({ saveId: "save-version-1" }),
-        }),
-        "https://blockly.test"
-      );
-      unmount();
-    });
+        await responsePromise;
+        await expect(savePromise).resolves.toBe(closing ? false : undefined);
+        expect(result.unsavedBlocklyData.value).toStrictEqual({ version: 2 });
+        expect(result.hasUnsavedChanges.value).toBe(true);
+        expect(mockPost).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: "SAVE_ACK",
+            payload: expect.objectContaining({ saveId: "save-version-1" }),
+          }),
+          "https://blockly.test"
+        );
+        unmount();
+      }
+    );
 
     it("RESPONSE save（带 warnings）：保存成功并显示过滤后的警告汇总", async () => {
       const onPost = vi.fn().mockResolvedValue(undefined);

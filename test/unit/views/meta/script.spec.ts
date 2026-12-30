@@ -151,7 +151,17 @@ function mountScript(
   const saved = vi.fn();
   const root = document.createElement("div");
   document.body.appendChild(root);
-  const app = createApp(MetaScript, { ...props, onSaved: saved });
+  const drawerOpen = ref(true);
+  const editor = ref<InstanceType<typeof MetaScript>>();
+  const app = createApp({
+    render: () =>
+      h(MetaScript, {
+        ...props,
+        drawerOpen: drawerOpen.value,
+        ref: editor,
+        onSaved: saved,
+      }),
+  });
   app.config.globalProperties.$t = (key: string) => key;
   app.config.warnHandler = () => {};
   app.directive("highlight", {});
@@ -174,7 +184,8 @@ function mountScript(
   ]) {
     app.component(name, passthrough);
   }
-  const vm = app.mount(root) as unknown as {
+  app.mount(root);
+  const vm = editor.value as unknown as {
     save: () => Promise<void>;
     resolveBeforeClose: () => Promise<boolean>;
     saveable: boolean;
@@ -191,7 +202,7 @@ function mountScript(
     root.remove();
   };
   cleanups.push(unmount);
-  return { root, vm, saved, unmount, base: bases.at(-1)! };
+  return { root, vm, saved, unmount, drawerOpen, base: bases.at(-1)! };
 }
 
 beforeEach(() => {
@@ -354,6 +365,56 @@ describe("embedded meta script editor", () => {
         lua: scriptPayload.lua,
       },
     });
+  });
+
+  it("reuses animation names and the frame only for an identical live entity", async () => {
+    const live = {
+      resources: [
+        {
+          id: 51,
+          type: "polygen",
+          file: { url: "https://models.test/live.glb" },
+        },
+      ],
+      data: {
+        type: "Root",
+        parameters: {},
+        children: {
+          entities: [
+            {
+              type: "Polygen",
+              parameters: { uuid: "live-node", resource: 51 },
+            },
+          ],
+        },
+      },
+    };
+    mocks.loadModel.mockResolvedValue(["Walk"]);
+    const { root, base, drawerOpen } = mountScript({
+      embedded: true,
+      metaId: 7,
+      metaData: live,
+    });
+    await flushAsync();
+    const frame = root.querySelector("iframe");
+    base.editorContentReady.value = true;
+    await flushAsync();
+    const reopen = async () => {
+      drawerOpen.value = false;
+      await flushAsync();
+      expect(registrations.every((item) => item.signal.aborted)).toBe(true);
+      drawerOpen.value = true;
+      await flushAsync();
+    };
+    await reopen();
+    expect(root.querySelector("iframe")).toBe(frame);
+    expect(mocks.getMeta).toHaveBeenCalledTimes(2);
+    expect(mocks.loadModel).toHaveBeenCalledOnce();
+    expect(base.beginEditorSession).toHaveBeenCalledOnce();
+    live.resources[0].file.url = "https://models.test/replaced.glb";
+    await reopen();
+    expect(mocks.loadModel).toHaveBeenCalledTimes(2);
+    expect(base.beginEditorSession).toHaveBeenCalledTimes(2);
   });
 
   it("does not borrow editable permission from a stale live snapshot", async () => {
