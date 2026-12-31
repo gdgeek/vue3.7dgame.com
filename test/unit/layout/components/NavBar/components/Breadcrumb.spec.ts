@@ -230,6 +230,16 @@ describe("layout/components/NavBar/components/Breadcrumb.vue", () => {
     expect(crumb!.textContent).toContain("breadcrumb.workspace");
   });
 
+  it("places space directly under the workspace", async () => {
+    mockRoute.path = "/space";
+    const { el } = await mount();
+    expect(
+      Array.from(el.querySelectorAll(".crumb-link"), (node) =>
+        node.textContent?.trim()
+      )
+    ).toEqual(["breadcrumb.workspace", "route.space.title"]);
+  });
+
   it.each([
     ["/verse/all", "sidebar.scene", "sidebar.allScenes"],
     ["/verse/organization", "sidebar.scene", "sidebar.organizationScenes"],

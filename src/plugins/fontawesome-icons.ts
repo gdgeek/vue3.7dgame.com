@@ -12,6 +12,7 @@ export {
   faPuzzlePiece,
   faRobot,
   faLayerGroup,
+  faMapLocationDot,
   faBuilding,
   faSliders,
   faRightFromBracket,

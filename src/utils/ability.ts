@@ -118,6 +118,7 @@ export function UpdateAbility(
         /^\/home(\/|$)/,
         /^\/verse(?!\/(?:all|organization)(?:\/|$))(\/|$)/,
         /^\/meta(\/|$)/,
+        "/space",
         /^\/resource\/polygen(\/|$)/,
         /^\/resource\/audio(\/|$)/,
         /^\/resource\/picture(\/|$)/,

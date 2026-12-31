@@ -228,6 +228,10 @@ const resolveMapSegments = (
       { key: "sidebar.scene" },
       { key: "sidebar.organizationScenes" },
     ],
+    "/space": [
+      { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
+      { key: "route.space.title" },
+    ],
     "/help": [{ key: "breadcrumb.support" }],
     "/help/index": [
       { key: "breadcrumb.support" },

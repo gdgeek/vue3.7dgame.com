@@ -373,6 +373,14 @@ const navigation = computed<MenuEntry[]>(() => {
       groups: [{ id: "scenes", links: scenes }],
     },
   ];
+  if (ability.can("open", new AbilityRouter("/space"))) {
+    items.push({
+      id: "space",
+      label: t("route.space.title"),
+      icon: "map-location-dot",
+      to: "/space",
+    });
+  }
   if (ability.can("open", new AbilityRouter("/manager"))) {
     const admin: MenuGroup = {
       id: "adminLinks",

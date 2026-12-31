@@ -297,6 +297,23 @@ describe("SidebarLeft plugin auth", () => {
   });
 
   it.each([false, true])(
+    "shows the space link only while authorized, collapsed=%s",
+    async (collapsed) => {
+      const access = reactive({ value: true });
+      mockAbilityCan.mockImplementation(
+        (action, subject) =>
+          action === "open" && subject.path === "/space" && access.value
+      );
+      const { el } = await mount(collapsed);
+      const link = () => el.querySelector('[data-to="/space"]');
+      expect(link()?.textContent).toContain("route.space.title");
+      access.value = false;
+      await nextTick();
+      expect(link()).toBeNull();
+    }
+  );
+
+  it.each([false, true])(
     "shows and revokes organization scenes in both menu layouts, collapsed=%s",
     async (collapsed) => {
       const organizationAccess = reactive({ value: true });
