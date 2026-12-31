@@ -246,6 +246,64 @@ test("runner source parses and contains no time-derived fake progress", () => {
   assert.doesNotMatch(script, /confirmSceneStarted\s*=/);
 });
 
+test("HTTP loopback runner restores the exact Unity proxy path to its own origin", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../public/modules/local-resource-proxy.js"),
+    "utf8"
+  );
+  function browser(href) {
+    class XMLHttpRequest {
+      open(...args) {
+        return args;
+      }
+    }
+    class HTMLMediaElement {
+      set src(url) {
+        this.source = url;
+      }
+    }
+    const window = {
+      location: new URL(href),
+      fetch: (input, init) => [input, init],
+    };
+    vm.runInNewContext(source, {
+      window,
+      URL,
+      Request,
+      XMLHttpRequest,
+      HTMLMediaElement,
+    });
+    return { window, XMLHttpRequest, HTMLMediaElement };
+  }
+
+  const { window, XMLHttpRequest, HTMLMediaElement } = browser(
+    "http://localhost:3001/webgl-preview/embed.html"
+  );
+  const from =
+    "https://127.0.0.1:3001/__xrugc_proxy__?url=https%3A%2F%2Fdata.7dgame.com%2Fmodel.glb";
+  const to = from.replace("https://127.0.0.1", "http://localhost");
+  const xhr = new XMLHttpRequest();
+  const media = new HTMLMediaElement();
+  assert.deepEqual(xhr.open("GET", from, true), ["GET", to, true]);
+  media.src = from;
+  assert.equal(media.source, to);
+  const [request] = window.fetch(
+    new Request(from, { headers: { Range: "bytes=0-1" } })
+  );
+  assert.equal(request.url, to);
+  assert.equal(request.headers.get("Range"), "bytes=0-1");
+  for (const url of [
+    from.replace("3001", "8081"),
+    from.replace("127.0.0.1", "example.test"),
+    from.replace("__xrugc_proxy__", "other"),
+    from.replace("127.0.0.1", "user@127.0.0.1"),
+  ]) {
+    assert.equal(xhr.open("GET", url)[1], url);
+  }
+  const deployed = browser("https://example.test/webgl-preview/embed.html");
+  assert.equal(deployed.window.fetch(from)[0], from);
+});
+
 function resourceFailureFixture() {
   const html = fs.readFileSync(
     path.join(__dirname, "../public/embed.html"),

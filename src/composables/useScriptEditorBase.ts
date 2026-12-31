@@ -9,6 +9,10 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 import { useI18n } from "vue-i18n";
 import pako from "pako";
+import {
+  decodeScriptDraft,
+  encodeScriptDraft,
+} from "@/utils/scriptDraftStorage";
 import jsBeautify from "js-beautify";
 import { useSettingsStore } from "@/store/modules/settings";
 import { useAppStore } from "@/store/modules/app";
@@ -610,7 +614,10 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
     const key = getDraftStorageKey();
     if (!key) return;
     try {
-      window.localStorage.setItem(key, JSON.stringify(draftVersions.value));
+      window.localStorage.setItem(
+        key,
+        encodeScriptDraft(JSON.stringify(draftVersions.value))
+      );
     } catch (error) {
       logger.error("persistDraftVersions error", error);
     }
@@ -658,7 +665,7 @@ export function useScriptEditorBase(options: UseScriptEditorBaseOptions) {
     try {
       const rawVersions = window.localStorage.getItem(draftKey);
       if (rawVersions) {
-        const parsed = JSON.parse(rawVersions);
+        const parsed = JSON.parse(decodeScriptDraft(rawVersions));
         if (Array.isArray(parsed)) {
           draftVersions.value = parsed;
           const latestVersion = parsed[0] as ScriptDraftVersion | undefined;
