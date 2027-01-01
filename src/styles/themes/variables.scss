@@ -176,9 +176,9 @@
   --editor-frame-radius: 16px;
 }
 
-// 深色模式默认值
+// 暗色默认值仅用于尚未选择主题的页面，避免 body 覆盖根节点中已应用的配色。
 .dark,
-[data-mode="dark"] {
+[data-mode="dark"]:not([data-theme]) {
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
   --text-muted: #64748b;

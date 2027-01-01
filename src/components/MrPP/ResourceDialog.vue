@@ -12,6 +12,8 @@
       <template #header>
         <div class="dialog-header">
           <PageActionBar
+            :key="session"
+            :default-view="viewMode"
             class="dialog-action-bar"
             :title="
               $t(
@@ -23,8 +25,8 @@
             :search-placeholder="$t('ui.search')"
             :show-view-toggle="true"
             :show-name-sort="true"
-            :default-sort="sorted"
-            @search="search"
+            :default-sort="active.sorted"
+            @search="dialogVisible && search($event)"
             @sort-change="sort"
             @view-change="handleViewChange"
           >
@@ -33,20 +35,21 @@
                 <el-button
                   v-if="multiple && selectedIds.length > 0"
                   type="primary"
+                  :disabled="loading || loadFailed"
                   @click="doBatchSelect()"
                 >
                   {{ $t("meta.ResourceDialog.putAllIn") }}
                 </el-button>
                 <el-button
                   v-if="multiple && !isPageSelected"
-                  :disabled="active.items.length === 0"
+                  :disabled="loading || active.items.length === 0"
                   @click="selectAllCurrentPage"
                 >
                   {{ $t("ui.selectAllPage") }}
                 </el-button>
                 <el-button
                   v-if="multiple && isPageSelected"
-                  :disabled="active.items.length === 0"
+                  :disabled="loading || active.items.length === 0"
                   @click="clearCurrentPageSelection"
                 >
                   {{ $t("ui.cancelSelectAll") }}
@@ -65,11 +68,13 @@
         :body-style="{ padding: '0' }"
       >
         <ViewContainer
-          v-if="active.items?.length"
           class="resource-view-container"
           :items="active.items"
           :view-mode="viewMode"
-          :show-empty="false"
+          :loading="loading"
+          :load-failed="loadFailed"
+          :filtered="!!active.searched.trim()"
+          @retry="refresh"
           :card-gutter="26"
           @row-click="handleRowClick"
         >
@@ -158,16 +163,17 @@
                     :icon="['fas', 'headphones']"
                   ></font-awesome-icon>
                 </div>
-                <img
-                  v-else-if="getCardPreviewUrl(item)"
+                <ThumbnailImage
+                  v-else
                   :src="getCardPreviewUrl(item)"
                   :alt="getItemTitle(item)"
-                />
-                <div v-else class="thumb-placeholder">
-                  <font-awesome-icon
-                    :icon="getTypeIcon(item.type)"
-                  ></font-awesome-icon>
-                </div>
+                >
+                  <div class="thumb-placeholder">
+                    <font-awesome-icon
+                      :icon="getTypeIcon(item.type)"
+                    ></font-awesome-icon>
+                  </div>
+                </ThumbnailImage>
               </div>
               <span class="item-name" :title="getItemTitle(item)">
                 {{ getItemTitle(item) }}
@@ -210,14 +216,12 @@
             </div>
           </template>
         </ViewContainer>
-        <template v-else>
-          <el-skeleton></el-skeleton>
-        </template>
       </el-card>
 
       <template #footer>
         <div class="dialog-footer">
           <PagePagination
+            v-if="!loadFailed"
             :current-page="active.pagination.current"
             :total-pages="active.pagination.count || 1"
             @page-change="handleCurrentChange"
@@ -272,12 +276,17 @@
           controls
           class="detail-video"
         ></video>
-        <img
-          v-else-if="detailPreviewUrl"
+        <ThumbnailImage
+          v-else
           :src="detailPreviewUrl"
           :alt="detailResource?.name || ''"
-          class="detail-image"
-        />
+        >
+          <span aria-hidden="true">
+            <font-awesome-icon
+              :icon="detailPlaceholderIcon"
+            ></font-awesome-icon>
+          </span>
+        </ThumbnailImage>
       </template>
     </DetailPanel>
   </div>
@@ -285,7 +294,8 @@
 
 <script setup lang="ts">
 import type { CardInfo, DataInput, DataOutput } from "@/utils/types";
-import { computed, ref } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, ref } from "vue";
+import { useDialogList } from "@/composables/useDialogList";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import {
@@ -296,6 +306,7 @@ import {
   getResources,
   getVideo,
   getVoxel,
+  type ResourceReader,
 } from "@/api/v1/resources";
 import {
   convertToLocalTime,
@@ -312,11 +323,13 @@ import {
   ViewContainer,
 } from "@/components/StandardPage";
 import type { ResourceInfo } from "@/api/v1/resources/model";
-import PolygenView from "@/components/PolygenView.vue";
+const PolygenView = defineAsyncComponent(
+  () => import("@/components/PolygenView.vue")
+);
 import { printVector2 } from "@/assets/js/helper";
 import { toHttps } from "@/utils/helper";
-import { logger } from "@/utils/logger";
 import type { ViewMode } from "@/components/StandardPage/types";
+import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -327,18 +340,17 @@ const props = withDefaults(
     multiple: true,
   }
 );
-const sorted = ref("-created_at");
-const searched = ref("");
 
 // 响应式状态
 const selectedIds = ref<number[]>([]);
 const singleSelectedId = ref<number>();
-const dialogVisible = ref(false);
 const type = ref("polygen");
 const metaId = ref<number | null>(null);
 const value = ref<unknown>(null);
 const mode = ref<"normal" | "replace">("normal");
 const viewMode = ref<ViewMode>("grid");
+const session = ref(0);
+let detailRequest: AbortController | undefined;
 const detailVisible = ref(false);
 const detailLoading = ref(false);
 const detailResource = ref<ResourceInfo | null>(null);
@@ -349,9 +361,50 @@ const loadedModelStats = ref<{ faces?: number; vertices?: number } | null>(
   null
 );
 
-const active = ref<DataOutput>({
-  items: [],
-  pagination: { current: 1, count: 1, size: 24, total: 24 },
+const {
+  dialogVisible,
+  loading,
+  loadFailed,
+  active,
+  sort,
+  search,
+  handleCurrentChange,
+  openDialog,
+  refresh,
+} = useDialogList<CardInfo>(async (sorted, searched, current) => {
+  if (props.onGetDatas) {
+    const { items, pagination } = await props.onGetDatas({
+      type: type.value,
+      sorted,
+      searched,
+      current,
+    });
+    return { data: items, pagination };
+  }
+
+  const { data, headers } = await getResources(
+    type.value,
+    sorted,
+    searched,
+    current,
+    "image",
+    24
+  );
+  const items = data.map(
+    (item): CardInfo => ({
+      id: item.id,
+      context: item,
+      type: item.type,
+      created_at: item.created_at,
+      name: item.name ?? "",
+      image: item.image ? { url: item.image.url } : null,
+      enabled: true,
+    })
+  );
+  return {
+    data: sortByNameWithPinyin(items, sorted, (item) => item.name),
+    headers,
+  };
 });
 
 const emit = defineEmits<{
@@ -525,13 +578,9 @@ const open = async (
   newType: string | null = null,
   openMode: "normal" | "replace" = "normal"
 ) => {
-  active.value = {
-    items: [],
-    // sorted: "-created_at",
-    // searched: "",
-    pagination: { current: 1, count: 1, size: 24, total: 24 },
-  };
-
+  session.value++;
+  detailVisible.value = false;
+  handleDetailClose();
   type.value = newType ?? type.value;
   metaId.value = meta_id ?? null;
   value.value = newValue;
@@ -540,8 +589,7 @@ const open = async (
   selectedIds.value = [];
   singleSelectedId.value = undefined;
 
-  await refresh();
-  dialogVisible.value = true;
+  await openDialog();
 };
 
 type OpenItParams = {
@@ -565,42 +613,37 @@ const doReplace = (data: CardInfo) => {
   dialogVisible.value = false;
 };
 
-const handleViewInfo = (item: CardInfo) => {
+const readers: Record<string, ResourceReader> = {
+  polygen: getPolygen,
+  picture: getPicture,
+  video: getVideo,
+  audio: getAudio,
+  voxel: getVoxel,
+  particle: getParticle,
+};
+
+const handleViewInfo = async (item: CardInfo) => {
+  handleDetailClose();
   detailSourceItem.value = item;
   detailVisible.value = true;
-  detailLoading.value = true;
-  hasAnimations.value = false;
-  loadedModelStats.value = null;
-
-  const id = item.id;
-  const type = item.type;
-
-  const fetchMap: Record<string, () => Promise<{ data: ResourceInfo }>> = {
-    polygen: () => getPolygen(id) as Promise<{ data: ResourceInfo }>,
-    picture: () => getPicture(id),
-    video: () => getVideo(id),
-    audio: () => getAudio(id),
-    voxel: () => getVoxel(id) as Promise<{ data: ResourceInfo }>,
-    particle: () => getParticle(id),
-  };
-
-  const fetcher = fetchMap[type ?? ""];
-  if (!fetcher) {
-    detailResource.value = item.context as ResourceInfo;
-    detailLoading.value = false;
+  const read = readers[item.type];
+  const fallback = item.context as ResourceInfo;
+  if (!read) {
+    detailResource.value = fallback;
     return;
   }
-
-  fetcher()
-    .then((res) => {
-      detailResource.value = res.data;
-    })
-    .catch(() => {
-      detailResource.value = item.context as ResourceInfo;
-    })
-    .finally(() => {
-      detailLoading.value = false;
-    });
+  detailLoading.value = true;
+  detailRequest = new AbortController();
+  const { signal } = detailRequest;
+  try {
+    const { data } = await read(item.id, undefined, signal);
+    if (!signal.aborted)
+      detailResource.value = data?.id === item.id ? data : fallback;
+  } catch {
+    if (!signal.aborted) detailResource.value = fallback;
+  } finally {
+    if (!signal.aborted) detailLoading.value = false;
+  }
 };
 
 const handlePutFromDetail = () => {
@@ -616,6 +659,8 @@ const handlePutFromDetail = () => {
 };
 
 const handleDetailClose = () => {
+  detailRequest?.abort();
+  detailRequest = undefined;
   if (audioRef.value) {
     audioRef.value.pause();
   }
@@ -647,82 +692,6 @@ const handleViewChange = (mode: ViewMode) => {
 const handleRowClick = (item: CardInfo) => {
   handleViewInfo(item);
 };
-async function getDatas(input: DataInput): Promise<DataOutput> {
-  if (props.onGetDatas) {
-    return props.onGetDatas(input);
-  }
-
-  return new Promise(async (resolve, reject) => {
-    try {
-      const response = await getResources(
-        input.type,
-        sorted.value,
-        searched.value,
-        input.current,
-        "image",
-        24
-      );
-      logger.debug("获取数据", response.data);
-      const items = response.data.map((item: ResourceInfo) => {
-        return {
-          id: item.id,
-          context: item,
-          type: item.type,
-          created_at: item.created_at,
-          name: item.name ?? "", // 使用 name
-          image: item.image ? { url: item.image.url } : null,
-          enabled: true,
-        } as CardInfo;
-      });
-
-      const pagination = {
-        current: parseInt(
-          String(response.headers["x-pagination-current-page"] ?? "1")
-        ),
-        count: parseInt(
-          String(response.headers["x-pagination-page-count"] ?? "1")
-        ),
-        size: parseInt(
-          String(response.headers["x-pagination-per-page"] ?? "24")
-        ),
-        total: parseInt(
-          String(response.headers["x-pagination-total-count"] ?? "0")
-        ),
-      };
-      const sortedItems = sortByNameWithPinyin(items, sorted.value, (item) =>
-        String(item.name ?? "")
-      );
-      resolve({ items: sortedItems, pagination });
-    } catch (error) {
-      logger.error("获取数据失败", error);
-      reject(error);
-    }
-  });
-}
-
-async function refresh() {
-  active.value = await getDatas({
-    type: type.value,
-    sorted: sorted.value,
-    searched: searched.value,
-    current: active.value.pagination.current,
-  });
-  // active.value = output;
-  //active.value.pagination = output.pagination;
-}
-
-// 排序和搜索
-function sort(value: string) {
-  sorted.value = value;
-  refresh();
-}
-
-function search(value: string) {
-  searched.value = value;
-  active.value.pagination.current = 1;
-  refresh();
-}
-
 // 选择和取消操作
 function doSelect(data: CardInfo) {
   emit("selected", data, false);
@@ -763,7 +732,7 @@ const doClose = () => {
 };
 
 async function doBatchSelect() {
-  logger.debug("doBatchSelect", selectedIds.value);
+  const owner = session.value;
   if (selectedIds.value.length === 0) {
     ElMessage.warning(t("meta.ResourceDialog.noItemSelected"));
     return;
@@ -784,6 +753,7 @@ async function doBatchSelect() {
       }
     );
 
+    if (owner !== session.value || !dialogVisible.value) return;
     for (const id of selectedIds.value) {
       const obj = active.value.items.find((item) => item.id == id);
       if (obj) {
@@ -796,16 +766,16 @@ async function doBatchSelect() {
     handleDetailClose();
     dialogVisible.value = false;
   } catch {
-    selectedIds.value = [];
+    if (owner === session.value) selectedIds.value = [];
   }
 }
 
-function handleCurrentChange(page: number) {
-  active.value.pagination.current = page;
-  refresh();
-}
-
 // 对外暴露的方法
+onBeforeUnmount(() => {
+  session.value++;
+  handleDetailClose();
+});
+
 defineExpose({
   openIt,
   open,
@@ -955,7 +925,7 @@ defineExpose({
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: var(--radius-sm, 12px);
 
-  img {
+  :deep(img) {
     width: 100%;
     height: 100%;
     object-fit: contain;
@@ -1034,12 +1004,6 @@ defineExpose({
 
 .dialog-footer :deep(.page-pagination) {
   padding: 12px 0 4px;
-}
-
-.detail-image {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
 }
 
 .detail-video {

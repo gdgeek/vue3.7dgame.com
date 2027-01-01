@@ -41,6 +41,7 @@ export interface PluginMessage {
 export type PluginMessageType =
   | "INIT"
   | "PLUGIN_READY"
+  | "INIT_ACK"
   | "TOKEN_UPDATE"
   | "TOKEN_REFRESH_REQUEST"
   | "ROLE_WRITE_CANARY_ARM_REQUEST"

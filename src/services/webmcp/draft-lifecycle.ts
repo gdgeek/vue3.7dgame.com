@@ -1,4 +1,5 @@
 import { bindOperationPreview, operationForSignal } from "./operation-context";
+import { consumeScenePlanApproval } from "./scene-plan-approval";
 /** Page-local, bounded storage. Reading never evicts a valid draft. */
 export const createDraftStore = <T extends { expiresAt: number }>(
   capacity: number
@@ -71,6 +72,7 @@ export const confirmDraft = async <
   if (!draft) return reject("expired_or_missing");
   if (!options.isCurrent(draft.preview)) return reject(options.changedStatus);
   if (
+    !consumeScenePlanApproval(options.signal, draftId) &&
     !(await awaitConfirmation(
       options.confirm(structuredClone(draft.preview)),
       options.signal

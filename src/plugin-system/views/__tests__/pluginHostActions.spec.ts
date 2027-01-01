@@ -2,12 +2,23 @@ import { describe, expect, it } from "vitest";
 import { resolvePluginHostAction } from "../pluginHostActions";
 
 describe("resolvePluginHostAction", () => {
-  it("returns a reload action when the plugin registry changes", () => {
+  it("refreshes the catalog without reloading the entire host", () => {
     expect(
       resolvePluginHostAction({ event: "plugin-registry-changed" })
     ).toEqual({
-      type: "reload-host",
+      type: "refresh-registry",
     });
+  });
+
+  it.each([
+    "//example.test/path",
+    "/\\example.test",
+    "https://example.test",
+    "/\n/path",
+  ])("rejects unsafe navigation %s", (path) => {
+    expect(
+      resolvePluginHostAction({ event: "navigate-host", path })
+    ).toBeNull();
   });
 
   it("returns a navigation action for navigate-host events", () => {

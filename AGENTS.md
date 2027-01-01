@@ -10,7 +10,7 @@
 - `dist/` is the production build output (generated).
 
 ## Build, Test, and Development Commands
-Use `pnpm` (enforced by `preinstall`).
+Use Node.js 24.x (`>=24.0.0 <25`) and pnpm 9.15.0 (enforced/configured by `package.json`).
 - `pnpm install`: install dependencies.
 - `pnpm dev`: start Vite dev server (default port 3001).
 - `pnpm build`: type-check then production build.
@@ -18,7 +18,7 @@ Use `pnpm` (enforced by `preinstall`).
 - `pnpm preview`: preview the production build.
 - `pnpm test` / `pnpm test:run`: run Vitest (watch / once).
 - `pnpm test:coverage`: run tests with coverage output in `coverage/`.
-- `pnpm lint:eslint` / `pnpm lint:prettier` / `pnpm lint:stylelint`: fix lint/format issues.
+- `pnpm lint:eslint` / `pnpm lint:prettier` / `pnpm lint:stylelint`: check lint/format issues; use their `:fix` variants to apply fixes.
 - `pnpm storybook`: run Storybook (UI components).
 
 ## Coding Style & Naming Conventions
@@ -28,7 +28,7 @@ Use `pnpm` (enforced by `preinstall`).
 
 ## Testing Guidelines
 - Unit tests: Vitest + jsdom. Test files live under `test/**` or alongside code as `*.spec.ts`/`*.test.ts`.
-- E2E tests: Playwright in `tests/e2e/`. Base URL is `http://localhost:3003` per `playwright.config.ts`.
+- E2E tests: Playwright in `tests/e2e/`. Base URL is `http://localhost:3001` per `playwright.config.ts`.
 - Coverage reports: generated via `pnpm test:coverage`.
 
 ## Commit & Pull Request Guidelines

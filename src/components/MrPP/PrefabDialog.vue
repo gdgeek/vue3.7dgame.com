@@ -107,6 +107,8 @@
 </template>
 
 <script setup lang="ts">
+import { getMeta } from "@/api/v1/meta";
+import { isLegacyPrefabFlag, legacyPrefabForm } from "@/utils/legacyPrefab";
 import { logger } from "@/utils/logger";
 import { Waterfall } from "vue-waterfall-plugin-next";
 import KnightDataDialog from "@/components/MrPP/KnightDataDialog.vue";
@@ -133,46 +135,51 @@ const {
 
 const knightData = ref<InstanceType<typeof KnightDataDialog>>();
 
-/** 镜像 KnightDataDialog 内部的 Schema / SchemaProperty 接口（未导出） */
-type KnightSchemaProperty = {
-  type: string;
-  title: string;
-  default?: unknown;
-  value?: unknown;
-  "ui:hidden"?: string;
-  "ui:options"?: { placeholder?: string; type?: string; rows?: number };
-  minLength?: number;
-};
-type KnightSchema = {
-  type: string;
-  required?: string[];
-  properties: Record<string, KnightSchemaProperty>;
-};
 const verse_id = ref(-1);
 const value = ref<unknown>(null);
 
 const title = (item: prefabsData) => item.title || "title";
 
+let requestVersion = 0;
+onBeforeUnmount(() => {
+  requestVersion++;
+});
 const open = async (val?: unknown, v_id?: number) => {
+  requestVersion++;
   verse_id.value = v_id!;
   value.value = val;
   await openDialog();
 };
 
-const setup = ({ data }: { data: prefabsData }) => {
-  logger.error("setup", data);
-  if (data.data && data.info !== null) {
+const setup = async ({ data: item }: { data: prefabsData }) => {
+  const ticket = ++requestVersion;
+  try {
+    const response = await getMeta(item.id, { expand: "resources" });
+    if (ticket !== requestVersion || !dialogVisible.value) return;
+    const meta = response.data;
+    if (!isLegacyPrefabFlag(meta.prefab)) throw new Error("请选择旧版预制体");
+    const data = {
+      ...meta,
+      data: typeof meta.data === "string" ? JSON.parse(meta.data) : meta.data,
+      events:
+        typeof meta.events === "string" ? JSON.parse(meta.events) : meta.events,
+    };
+    if (!Array.isArray(data.resources)) throw new Error("预制体资源不完整");
+    const form = legacyPrefabForm(meta.info, {});
     knightData.value?.open({
-      schema: data.info as unknown as KnightSchema,
-      data: {},
-      callback: (setup: Record<string, unknown>) => {
-        selected({ data, setup: setup as Record<string, JsonValue> });
-        dialogVisible.value = false;
+      ...form,
+      callback: async (setup: Record<string, unknown>) => {
+        await selected(
+          {
+            data: data as unknown as prefabsData,
+            setup: setup as Record<string, JsonValue>,
+          },
+          ticket
+        );
       },
     });
-  } else {
-    selected({ data, setup: {} });
-    dialogVisible.value = false;
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "预制体加载失败");
   }
 };
 
@@ -182,10 +189,17 @@ type PrefabSelection = {
   title?: string;
 };
 
-const selected = async (data: PrefabSelection | null = null) => {
+const selected = async (
+  data: PrefabSelection | null = null,
+  ticket = requestVersion
+) => {
+  if (ticket !== requestVersion || !dialogVisible.value)
+    throw new Error("预制体选择已改变，请重新选择");
   logger.log("data", data);
   if (data) {
     const title = await input(t("verse.view.prefabDialog.input"));
+    if (ticket !== requestVersion || !dialogVisible.value)
+      throw new Error("预制体选择已改变，请重新选择");
     data.title = title;
     emit("selected", data);
   } else {
@@ -212,6 +226,7 @@ const input = async (text: string): Promise<string> => {
 };
 
 const cancel = () => {
+  requestVersion++;
   emit("cancel");
 };
 
@@ -219,45 +234,17 @@ const knightDataSubmit = (data: Record<string, JsonValue>) => {
   logger.error(data);
 };
 
-onMounted(() => {
-  openDialog();
-});
-
 defineExpose({
   open,
 });
 
-type ViewCard = {
-  src?: string;
-  id?: string;
-  name?: string;
-  data: prefabsData["data"];
-  info: prefabsData["info"];
-  uuid: prefabsData["uuid"];
-  image_id: prefabsData["image_id"];
-  image: prefabsData["image"];
-  resources: prefabsData["resources"];
-};
-
-const transformToViewCard = (items: prefabsData[]): ViewCard[] => {
-  return items.map((item) => ({
+// Preserve the complete prefab identity; cards are only a presentation of it.
+const viewCards = computed(() =>
+  active.value.items.map((item) => ({
+    ...item,
     src: item.image?.url,
-    id: item.id ? item.id.toString() : undefined,
-    name: item.title,
-    data: item.data,
-    info: item.info,
-    uuid: item.uuid,
-    image_id: item.image_id,
-    image: item.image,
-    resources: item.resources,
-  }));
-};
-
-const viewCards = computed(() => {
-  const cards = transformToViewCard(active.value.items);
-  logger.log("viewCards", cards);
-  return cards;
-});
+  }))
+);
 
 const breakpoints = ref({
   3000: { rowPerView: 8 },

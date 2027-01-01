@@ -12,6 +12,7 @@ export interface DomainDefaultInfo {
   features?: {
     voxel?: boolean;
     subtitle?: boolean;
+    legacyCompatibility?: boolean;
   };
 }
 

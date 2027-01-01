@@ -76,6 +76,17 @@ afterEach(() => {
 });
 
 describe("editor resource repair", () => {
+  it("does not modify linked resources during a scoped scene plan", async () => {
+    await expect(
+      saveWithResourceInfo(scene(), 7, () => true, mocks.save, {
+        skipResourceRepair: true,
+      })
+    ).resolves.toBe("saved");
+    expect(mocks.request).not.toHaveBeenCalled();
+    expect(mocks.measure).not.toHaveBeenCalled();
+    expect(mocks.save).toHaveBeenCalledOnce();
+  });
+
   it("repairs one real duration per used asset before saving, and reuses the acknowledgment", async () => {
     const source = scene([entity(), { ...entity(audio(99)), id: 42 }]);
     await expect(save(source)).resolves.toBe("saved");

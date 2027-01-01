@@ -12,7 +12,7 @@ export type PluginHostAction =
       pluginUrl: string;
     }
   | {
-      type: "reload-host";
+      type: "refresh-registry";
     }
   | null;
 
@@ -24,6 +24,7 @@ function toQueryRecord(value: unknown): LocationQueryRaw {
   const query: LocationQueryRaw = {};
 
   Object.entries(value as Record<string, unknown>).forEach(([key, item]) => {
+    if (["__proto__", "prototype", "constructor"].includes(key)) return;
     if (Array.isArray(item)) {
       query[key] = item.map((entry) => String(entry));
       return;
@@ -44,7 +45,7 @@ export function resolvePluginHostAction(
   const event = typeof payload.event === "string" ? payload.event : "";
 
   if (event === "plugin-registry-changed") {
-    return { type: "reload-host" };
+    return { type: "refresh-registry" };
   }
 
   if (event === "plugin-url-changed") {
@@ -57,7 +58,12 @@ export function resolvePluginHostAction(
   }
 
   const path = typeof payload.path === "string" ? payload.path : "";
-  if (!path) {
+  if (
+    !path.startsWith("/") ||
+    path.startsWith("//") ||
+    path.includes("\\") ||
+    /\s/.test(path)
+  ) {
     return null;
   }
 

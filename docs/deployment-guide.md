@@ -1,20 +1,23 @@
 # 部署与运行指南
 
+## 部署管理入口
+
+主前端由 <https://port.f.01xr.com/> 管理；双后端分别由 <https://port.b0.01xr.com/> 和 <https://port.b1.01xr.com/> 管理；插件由 <https://port.7dgame.com/> 管理。`port.*` 是 Portainer 管理入口，不是主站、API 或 iframe 业务地址。超级项目中的统一索引见 [部署拓扑](../../docs/deployment-topology.md)。
+
 ## 架构概览
 
 本项目是一个 Vue 3 + Vite 前端应用，生产环境使用 Nginx 托管静态文件并提供反向代理。
 
-主 API（`/api/`）采用 Nginx 层面的多后端 failover 机制：通过 `error_page` + 命名 location 链式切换，当主后端不可用时自动尝试备用后端。后端数量通过编号环境变量动态配置。域名白牌信息不再请求域名信息后端，改为读取 `public/config/domains/*.json` 静态文件。
+主 API（`/api/`）采用 Nginx 多后端加权分流与 failover：`split_clients` 按请求分流，`map` 动态选择 URL 与 Host，失败时尝试环形下一后端一次。后端数量与权重通过编号环境变量配置。域名白牌信息不再请求域名信息后端，改为读取 `public/config/domains/*.json` 静态文件。
 
-```
-┌──────────────────────────────────────────────────────────────┐
-│  浏览器                                                       │
-│                                                              │
-│  /api/*               → nginx failover 链 → 后端 1 → 后端 2  │
-│  /config/domains/*    → nginx 静态文件 → 白牌 JSON            │
-│  /api-doc/*           → nginx 反向代理 → WordPress 文档 API     │
-│  其他静态资源           → nginx 直接返回 dist/ 文件             │
-└──────────────────────────────────────────────────────────────┘
+```text
+浏览器
+├─ /api/*            → Nginx 加权分流与 failover → xrteeth / tmrpp
+├─ /api-auth/*       → Identity 认证服务
+├─ /api-config/*     → system-admin 配置服务
+├─ /config/domains/* → 白牌静态 JSON
+├─ /api-doc/*        → WordPress 文档 API
+└─ 其他静态资源      → dist 文件
 ```
 
 ---
@@ -23,8 +26,8 @@
 
 ### 前置条件
 
-- Node.js 24+
-- pnpm（项目强制使用 pnpm）
+- Node.js 24.x（`>=24.0.0 <25`，见 `package.json`）
+- pnpm 9.15.0（项目强制使用 pnpm）
 
 ### 启动步骤
 
@@ -38,17 +41,17 @@ pnpm dev
 
 ### 环境变量
 
-本地开发读取 `.env.development`，所有 API 地址通过 `VITE_APP_*` 变量直接注入到前端代码中：
+本地开发读取 `.env.development`，主业务 API 地址通过 `VITE_APP_API_URL` 读取；宿主配置接口仍走 Vite 的 `/api-config` 代理：
 
 | 变量 | 说明 | 默认值 |
 |------|------|--------|
 | `VITE_APP_API_URL` | 主 API 地址 | `http://localhost:8081` |
 | `VITE_APP_BLOCKLY_URL` | Blockly 编辑器地址 | `http://localhost:3000/` |
-| `VITE_APP_EDITOR_URL` | 代码编辑器地址 | `http://localhost:3002/` |
+| `VITE_APP_EDITOR_URL` | 3D 场景编辑器地址 | `http://localhost:3002/` |
 | `VITE_APP_DOC_API` | 文档 API | `https://hololens2.cn/wp-json/wp/v2/` |
 | `VITE_MOCK_DEV_SERVER` | 是否启用 Mock | `false` |
 
-本地开发时，前端直接请求 `VITE_APP_API_URL` 指定的后端地址，不经过 nginx 反向代理。
+本地开发时，主业务请求使用 `VITE_APP_API_URL` 指定的后端，不经过生产 Nginx；宿主配置 API 使用 `/api-config/api`，代理目标由 `VITE_APP_CONFIG_API_URL` 设置，通常为本地 `http://localhost:8088`。
 
 ---
 
@@ -66,52 +69,52 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 ```yaml
 environment:
-  # 主 API 后端（编号格式，支持多个）
+  # 业务 API 地址，不能填 port.* 管理入口
   - APP_API_1_URL=https://api.xrteeth.com
   - APP_API_2_URL=https://api.tmrpp.com
 
-  # 文档 API（可选，不配置则文档功能不显示）
+  # system-admin 后端 origin，不要附加 /api
+  - APP_CONFIG_1_URL=http://system-admin-backend:8088
+
+  # 编辑器 iframe 地址，运行时写入 /__env.js
+  - APP_BLOCKLY_URL=https://blockly.bujiaban.com
+  - APP_EDITOR_URL=https://editor.bujiaban.com
+
+  # 文档 API 上游（使用文档功能时设置）
   - APP_DOC_API_URL=https://hololens2.cn/wp-json/wp/v2
 ```
 
-### 多后端 Failover 机制
+### 多后端加权分流与 Failover
 
-主 API 使用编号环境变量 `APP_API_N_URL`（N=1,2,3...）配置多个后端。容器启动时，`docker-entrypoint.sh` 脚本会：
+`docker-entrypoint.sh` 连续读取 `APP_API_N_URL`（N 从 1 开始，编号不可跳号），并生成以下配置：
 
-1. 遍历所有 `APP_API_N_URL` 环境变量（按编号顺序）
-2. 自动从 URL 提取 Host 头（因为不同后端域名不同，需要正确的 Host 头）
-3. 生成链式 failover 的 nginx location 块：
-   - `APP_API_1_URL` → `location /api/`（主入口，`proxy_connect_timeout 5s` 快速失败）
-   - `APP_API_2_URL` → `location @api_backup_2`（命名 location，通过 `error_page 502 504` 触发）
-   - `APP_API_3_URL` → `location @api_backup_3`（继续链式）
-   - 最后一个后端不设 `error_page`（兜底）
-4. 将生成的 location 块注入 `nginx.conf.template` 的 `# __API_LOCATIONS__` 占位符
-5. 对其他 `APP_*` 变量执行 envsubst 替换
-6. 启动 nginx
+1. 单后端时生成普通反向代理；多后端通过 `split_clients "$request_id"` 选择请求后端。
+2. `APP_API_N_WEIGHT` 指定相对权重；全部未设置时平均分配，部分未设置时缺省权重为 1。
+3. 用 `map` 同时映射 URL 和 Host，无需统一两个后端的 Host。
+4. `/api/` 遇到 `502/503/504` 时，经 `@api_failover` 尝试环形下一后端一次。该 location 不继续串联重试；三个以上后端时也不会遍历整个池。
+5. `/api-auth/` 读取 `APP_AUTH_N_URL`，采用相同机制；`/api-config/` 读取 `APP_CONFIG_N_URL`，切换状态码为 `401/502/503/504`。
 
-failover 是请求级别的：每个请求独立判断，主后端返回 502/504 时自动尝试下一个备用后端。
-
-### 添加更多备用后端
-
-只需在 `docker-compose.prod.yml` 中添加编号环境变量即可，无需修改任何配置文件：
+例如将两个业务 API 按 60:40 分流：
 
 ```yaml
 environment:
-  - APP_API_1_URL=https://api.primary.com
-  - APP_API_2_URL=https://api.backup1.com
-  - APP_API_3_URL=https://api.backup2.com
+  - APP_API_1_URL=https://api.xrteeth.com
+  - APP_API_1_WEIGHT=60
+  - APP_API_2_URL=https://api.tmrpp.com
+  - APP_API_2_WEIGHT=40
 ```
 
-建议备用后端不超过 3 个，否则链式 failover 延迟累积明显。
+这描述当前代码生成的代理行为；实际在线权重、镜像与会话/数据一致性需要分别核验两个后端。不要将编号 1 理解为所有请求首先访问的主节点。
 
 ### 运行时配置注入机制
 
 容器使用自定义 `docker-entrypoint.sh` 替代 nginx 官方镜像的 envsubst 机制：
 
-1. 解析编号环境变量，动态生成 API failover 配置
+1. 解析编号环境变量，动态生成 API/Auth/Config 的加权分流和 failover 配置
 2. 对模板中的 `${APP_*}` 变量执行 envsubst 替换
 3. 输出最终的 `/etc/nginx/conf.d/default.conf`
-4. 执行 `nginx -g 'daemon off;'`
+4. 生成 `/__env.js` 运行时配置和基础插件 `plugins.json`
+5. 执行 `nginx -g 'daemon off;'`
 
 ### 健康检查
 
@@ -132,8 +135,11 @@ healthcheck:
 
 | 路径 | 代理目标 | 说明 |
 |------|---------|------|
-| `/api/*` | `APP_API_1_URL` → `APP_API_2_URL` → ... | 链式 failover，由 entrypoint 动态生成 |
-| `/api-doc/*` | `${APP_DOC_API_URL}`（可选） | WordPress 文档 API |
+| `/api/*` | `APP_API_N_URL` | 加权分流 + 一次 failover |
+| `/api-auth/*` | `APP_AUTH_N_URL` | Identity/认证服务，加权分流 + 一次 failover |
+| `/api-config/*` | `APP_CONFIG_N_URL` | system-admin 配置服务，origin 不带路径 |
+| `/webgl-preview/*` | `APP_UNITY_PREVIEW_UPSTREAM` | Unity WebGL 运行器同域代理 |
+| `/api-doc/*` | `${APP_DOC_API_URL}` | WordPress 文档 API；镜像默认指向本机不可用端口 |
 
 前端代码在生产环境中直接请求 `/api`、`/api-doc`，由 nginx 转发到实际后端。白牌域名信息直接读取 `/config/domains/{domain}.json` 或 `/config/domains/default.json` 静态文件，不再配置或调用 `APP_DOMAIN_N_URL`。跨端调用统一使用 Host 感知的 `/white-label/`，格式与字段约束见 [前端白牌 JSON 接入指南](./API_INTEGRATION_GUIDE.md)。
 
@@ -144,17 +150,22 @@ api: import.meta.env.DEV ? import.meta.env.VITE_APP_API_URL : "/api",
 doc: import.meta.env.DEV ? import.meta.env.VITE_APP_DOC_API : "/api-doc",
 ```
 
-> 注意：`/api/` 的所有 failover location 都包含 GEEK 自定义请求头和 WebSocket 支持。`/api-doc/` 仅包含标准代理头，是可选的，不配置 `APP_DOC_API_URL` 时前端 `environment.doc` 为空，文档相关功能不显示。
+> `/api/` 生成的代理 location 包含 GEEK 自定义请求头和 WebSocket 支持。`/api-doc/` 始终在模板中；当前镜像的 `APP_DOC_API_URL` 默认值为 `http://127.0.0.1:65535`，前端生产 `environment.doc` 仍为 `/api-doc`。使用文档功能需要设置有效上游，不能将缺省配置理解为自动隐藏文档功能。
 
-### 构建时写死的地址（不可运行时修改）
+### 编辑器与插件运行时地址
 
-| 变量 | 用途 | 来源 |
+| 容器环境变量 | 用途 | 生效方式 |
 |------|------|------|
-| `VITE_APP_BLOCKLY_URL` | Blockly 编辑器 | `.env.production` |
-| `VITE_APP_EDITOR_URL` | 代码编辑器 | `.env.production` |
-| `VITE_APP_BASE_MODE` | 域名模式标识 | `.env.production` |
+| `APP_BLOCKLY_URL` | Blockly iframe | `/__env.js` → `window.__ENV__.BLOCKLY_URL` |
+| `APP_EDITOR_URL` | 3D 编辑器 iframe | `/__env.js` → `window.__ENV__.EDITOR_URL` |
+| `APP_UNITY_PREVIEW_URL` | Unity WebGL 运行器 | `/__env.js`；可使用 `/webgl-preview/embed.html` |
+| `APP_UNITY_PREVIEW_UPSTREAM` | WebGL 运行器代理目标 | Nginx 模板 |
+| `PLUGIN_USER_MANAGEMENT_URL` | 用户管理插件入口 | 基础插件 `plugins.json` |
+| `PLUGIN_SYSTEM_ADMIN_URL` | 系统管理插件入口 | 基础插件 `plugins.json` |
 
-这些值在 `pnpm build` 时由 Vite 内联到 JS bundle 中，容器启动后无法修改。如需更改，必须重新构建镜像。
+Blockly/Editor 优先采用运行时值，未设置时回退到构建时 `VITE_APP_BLOCKLY_URL` / `VITE_APP_EDITOR_URL`。修改容器环境变量后重新创建容器即可注入新值；修改构建时回退值仍需重新构建。
+
+`docker-compose.prod.yml` 是部署示例：其中基础插件仍有 localhost 示例，Identity 地址也使用 `identity.d.*`。实际部署前必须核对并替换为同一环境的业务地址，不能直接认定为线上生产配置。
 
 ---
 
@@ -210,7 +221,7 @@ docker logs vue3-prod -f
 
 ## 6. 发布后验证与常见误判
 
-发布主前端时，CI/CD 全绿只代表代码通过检查并且 Docker 镜像构建推送成功，不代表 `www.bujiaban.com` 已经切换到新容器。生产站点是否已更新，必须以线上 HTML 的 `Last-Modified` 和入口 JS hash 为准。
+发布主前端时，CI/CD 全绿只代表代码通过检查并且 Docker 镜像构建推送成功，不代表 `www.bujiaban.com` 已经切换到新容器。应先在 `port.f.01xr.com` 核对实际镜像摘要/提交，再对照业务站点的入口 JS hash、页面版本与运行时配置；HTML 的 `Last-Modified` 仅作辅助证据。下面的域名是已有白牌站点示例，实际验证使用目标 stack 对应的业务域名。
 
 ```bash
 curl -I 'https://www.bujiaban.com/?lang=zh-CN'

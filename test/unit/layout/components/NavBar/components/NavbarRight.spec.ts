@@ -2,11 +2,17 @@
  * Tests for src/layout/components/NavBar/components/NavbarRight.vue
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { createApp, defineComponent, nextTick } from "vue";
+import { createApp, defineComponent, nextTick, reactive } from "vue";
 
 // ─── Mock stores ───────────────────────────────────────────────────────────────
 const mockAppStore = { device: "desktop" };
-const mockUserStore = { userInfo: null };
+const mockUserStore = reactive({
+  userInfo: null as {
+    id: number;
+    userData: { username: string };
+    userInfo: { avatar: { url: string } };
+  } | null,
+});
 const mockSettingsStore = { settingsVisible: false };
 
 vi.mock("@/store", () => ({
@@ -96,6 +102,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
   cleanups.forEach((fn) => fn());
   cleanups.length = 0;
+  mockUserStore.userInfo = null;
   vi.resetModules();
 });
 
@@ -146,6 +153,31 @@ describe("layout/components/NavBar/components/NavbarRight.vue", () => {
     const { el } = await mount();
     const icons = el.querySelectorAll(".svg-icon-stub");
     expect(icons.length).toBeGreaterThan(0);
+  });
+
+  it("clears the previous profile and ignores its late image failure", async () => {
+    mockUserStore.userInfo = {
+      id: 3,
+      userData: { username: "account-one" },
+      userInfo: { avatar: { url: "/one.jpg" } },
+    };
+    const { el } = await mount();
+    const previous = el.querySelector("img")!;
+    expect(el.textContent).toContain("account-one");
+    mockUserStore.userInfo = null;
+    await nextTick();
+    expect(el.textContent).not.toContain("account-one");
+    expect(el.querySelector("img")!.src).toMatch(/^data:/);
+    mockUserStore.userInfo = {
+      id: 4,
+      userData: { username: "account-two" },
+      userInfo: { avatar: { url: "/two.jpg" } },
+    };
+    await nextTick();
+    previous.dispatchEvent(new Event("error"));
+    await nextTick();
+    expect(el.querySelector("img")!.getAttribute("src")).toBe("/two.jpg");
+    expect(el.textContent).toContain("account-two");
   });
 
   it("renders user avatar element", async () => {

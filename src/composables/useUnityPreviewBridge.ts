@@ -24,10 +24,29 @@ import type UnityPreviewDialog from "@/components/UnityPreviewDialog.vue";
 
 type MaybePromise<T> = T | Promise<T>;
 type UseUnityPreviewBridgeOptions = {
+  /** Embedded Blockly drawers delegate all runtime previews to the 3D host. */
+  listen?: boolean;
   buildPayload: () => MaybePromise<unknown>;
   ensureRuntimeData?: (signal?: AbortSignal) => MaybePromise<void>;
   canOpen?: () => true | string;
   notifyError: (message: string) => void;
+};
+
+export const prepareScenePreviewPayload = <T>(payload: T): T => {
+  const postablePayload = cloneForUnityPreview(payload);
+  if (postablePayload == null) throw new Error("SCENE_PAYLOAD_FAILED");
+  try {
+    const assetOrigin = new URL(env.api, window.location.origin).origin;
+    rewriteUnityPreviewUrls(
+      postablePayload,
+      window.location.origin,
+      assetOrigin,
+      { restrictToRuntimeOrigins: true }
+    );
+  } catch (error) {
+    throw new Error("SCENE_ASSET_ORIGIN_DENIED", { cause: error });
+  }
+  return postablePayload;
 };
 
 const stageTimeouts: Partial<Record<UnityRuntimeStage, [number, string]>> = {
@@ -47,6 +66,7 @@ const disposeTimeoutMs = 5000;
 
 /** One controller owns the iframe, UI and WebMCP state for a scene page. */
 export const useUnityPreviewBridge = ({
+  listen = true,
   buildPayload,
   ensureRuntimeData,
   canOpen,
@@ -205,21 +225,6 @@ export const useUnityPreviewBridge = ({
     }
   };
 
-  const preparePayload = (payload: unknown) => {
-    const postablePayload = cloneForUnityPreview(payload);
-    try {
-      const assetOrigin = new URL(env.api, window.location.origin).origin;
-      rewriteUnityPreviewUrls(
-        postablePayload,
-        window.location.origin,
-        assetOrigin,
-        { restrictToRuntimeOrigins: true }
-      );
-    } catch (error) {
-      throw new Error("SCENE_ASSET_ORIGIN_DENIED", { cause: error });
-    }
-    return postablePayload;
-  };
   const postPayload = (payload: unknown) => {
     if (!ready.value || payloadSent) return;
     if (!post({ type: "xrugc-load-scene-json", payload })) {
@@ -242,7 +247,7 @@ export const useUnityPreviewBridge = ({
       if (!isCurrent(operation, session)) return;
       const payload = await buildPayload();
       if (!isCurrent(operation, session)) return;
-      pendingPayload.value = preparePayload(payload);
+      pendingPayload.value = prepareScenePreviewPayload(payload);
       postPayload(pendingPayload.value);
     } catch (error) {
       if (isCurrent(operation, session))
@@ -492,7 +497,7 @@ export const useUnityPreviewBridge = ({
       if (!isCurrent(operation, session)) return;
       release.value = runtimeRelease;
       // Reject unsupported resource origins before mounting/downloading Unity.
-      pendingPayload.value = preparePayload(payload);
+      pendingPayload.value = prepareScenePreviewPayload(payload);
       frameKey.value += 1;
       frameVisible.value = true;
       moveTo("downloading_runtime");
@@ -523,7 +528,8 @@ export const useUnityPreviewBridge = ({
     /* iframe load alone does not prove Unity readiness. */
   };
 
-  onMounted(() => window.addEventListener("message", handleMessage));
+  if (listen)
+    onMounted(() => window.addEventListener("message", handleMessage));
   onBeforeUnmount(() => {
     destroyed = true;
     requestId += 1;

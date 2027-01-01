@@ -211,6 +211,7 @@ export default {
         resource: "資源上傳",
         entity: "實體編輯",
         scene: "場景編輯",
+        publishInEditor: "在場景編輯器中發佈",
         publish: "場景發布",
       },
       rule: "場景只能添加實體，不能直接添加資源。",

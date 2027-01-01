@@ -9,7 +9,7 @@
       <el-main>
         <el-card class="box-card">
           <el-container>
-            <div class="script-tabs-wrapper">
+            <div class="script-tabs-wrapper" :inert="checking || undefined">
               <div v-if="!embedded" class="script-editor-toolbar">
                 <div
                   class="script-mode-tabs"
@@ -83,8 +83,10 @@
                       class="script-action-button"
                       type="primary"
                       size="small"
-                      :title="$t('route.project.sceneEditor')"
-                      :aria-label="$t('route.project.sceneEditor')"
+                      v-bind="{
+                        title: $t('route.project.sceneEditor'),
+                        'aria-label': $t('route.project.sceneEditor'),
+                      }"
                       @click="goBackToSceneEditor"
                     >
                       <font-awesome-icon
@@ -100,8 +102,10 @@
                       class="script-action-button script-save-button"
                       type="primary"
                       size="small"
-                      :title="$t('verse.view.script.save')"
-                      :aria-label="$t('verse.view.script.save')"
+                      v-bind="{
+                        title: $t('verse.view.script.save'),
+                        'aria-label': $t('verse.view.script.save'),
+                      }"
                       :loading="editorContentLoading || isSaving"
                       :disabled="!saveable || editorContentLoading || isSaving"
                       @click="save"
@@ -128,29 +132,29 @@
                 >
                   <el-main
                     class="blockly-editor-main"
-                    :aria-busy="editorContentLoading"
+                    v-bind="{
+                      'aria-busy': editorContentLoading && !sessionFailed,
+                    }"
                   >
-                    <div
-                      v-if="editorContentLoading"
-                      class="script-editor-loading-indicator"
-                      role="status"
-                      :aria-label="$t('common.editorLoading.message')"
-                    >
-                      <el-icon class="script-editor-loading-spinner is-loading">
-                        <Loading></Loading>
-                      </el-icon>
-                    </div>
+                    <EditorLoadingOverlay
+                      :blocked="showLoading"
+                      :failed="sessionFailed"
+                      :progress="sessionProgress"
+                      @retry="retrySession"
+                    ></EditorLoadingOverlay>
                     <iframe
+                      v-if="sessionAvailable"
                       :key="editorFrameKey"
+                      :title="t('route.project.scriptEditor')"
                       style="width: 100%; height: 100%; padding: 0; margin: 0"
                       class="blockly-editor-frame"
                       scrolling="no"
                       :id="embedded ? 'verse-script-editor' : 'editor'"
                       ref="editor"
-                      :inert="editorContentLoading"
+                      :inert="editorContentLoading || undefined"
                       :tabindex="editorContentLoading ? -1 : 0"
                       :src="src"
-                      @load="handleEditorFrameLoad"
+                      @load="onFrameLoad"
                     ></iframe>
                   </el-main>
                 </el-tab-pane>
@@ -236,7 +240,12 @@
           @clear-history="clearDraftHistory"
           @restore="restoreDraftVersion"
         ></ScriptDraftDialog>
+        <WebXRPreviewFrame
+          v-if="webxrEnabled"
+          :preview="xr"
+        ></WebXRPreviewFrame>
         <UnityPreviewDialog
+          v-else
           ref="unityPreviewDialog"
           v-model="unityPreviewVisible"
           :frame-visible="unityPreviewFrameVisible"
@@ -253,7 +262,7 @@
 </template>
 
 <script setup lang="ts">
-// @ts-nocheck
+import vHighlight from "@/directive/highlight";
 import { readBackScenePublication } from "@/utils/scenePublicationAcknowledgement";
 import PublicationHistoryDialog from "@/components/MrPP/PublicationHistoryDialog.vue";
 import { createPublicationHistoryTools } from "@/services/webmcp/publication-history-tools";
@@ -287,7 +296,7 @@ import {
   type VerseData,
   type VerseMetasWithJsCode,
 } from "@/api/v1/verse";
-import { getMeta } from "@/api/v1/meta";
+import { getMeta, type metaInfo } from "@/api/v1/meta";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { takePhoto } from "@/api/v1/verse";
@@ -299,6 +308,11 @@ import {
   type ScriptSaveTrigger,
 } from "@/composables/useScriptEditorBase";
 import { CopyDocument, Loading } from "@element-plus/icons-vue";
+import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
+import {
+  sameScriptInputs,
+  useScriptSession,
+} from "@/composables/useScriptSession";
 import ScriptDraftDialog from "@/components/ScriptDraftDialog.vue";
 import {
   useEditorVersionToolbar,
@@ -309,6 +323,8 @@ import { useUserStore } from "@/store/modules/user";
 import { translateRouteTitle } from "@/utils/i18n";
 import { registerWebMcpTools } from "@/services/webmcp/model-context";
 import { createSceneRuntimePreviewTools } from "@/services/webmcp/scene-runtime-preview-tools";
+import { webxrEnabled, usePreviewWindow } from "@/webxr/previewWindow";
+import WebXRPreviewFrame from "@/components/WebXRPreviewFrame.vue";
 import UnityPreviewDialog from "@/components/UnityPreviewDialog.vue";
 import { useUnityPreviewBridge } from "@/composables/useUnityPreviewBridge";
 import { normalizeUnityPreviewVerseLua } from "@/utils/unityPreviewLua";
@@ -343,11 +359,12 @@ import { createIframeRpc } from "@/utils/iframeRpc";
 const props = withDefaults(
   defineProps<{
     embedded?: boolean;
+    drawerOpen?: boolean;
     verseId?: number;
-    sceneData?: unknown;
+    sceneData?: VerseData["data"];
     beforePublish?: () => Promise<void | string>;
   }>(),
-  { embedded: false }
+  { embedded: false, drawerOpen: true }
 );
 const emit = defineEmits<{
   close: [];
@@ -355,10 +372,13 @@ const emit = defineEmits<{
 }>();
 
 // ---------- Verse 专有状态 ----------
-const loading = ref(false);
+// 编辑中的场景既有已保存的运行时实体，也可能有尚未发布的实体。
+type PreviewScene = Omit<VerseMetasWithJsCode, "metas"> & {
+  metas: Array<meta | metaInfo>;
+};
 const verse = ref<VerseData>();
-const verseMetasWithJsCodeData = ref<VerseMetasWithJsCode>();
-const verseMetasWithLuaCodeData = ref<VerseMetasWithJsCode>();
+const verseMetasWithJsCodeData = ref<PreviewScene>();
+const verseMetasWithLuaCodeData = ref<PreviewScene>();
 const route = useRoute();
 const router = useRouter();
 const id = computed(() => props.verseId ?? parseInt(route.query.id as string));
@@ -368,6 +388,7 @@ let unityPreviewRuntimeVerseId: number | null = null;
 let map = new Map<string, Array<{ uuid: string; title: string }>>();
 let verseLoadSequence = 0;
 let isScriptViewActive = true;
+const bridgeEnabled = ref(!props.embedded);
 
 const { t } = useI18n();
 const userStore = useUserStore();
@@ -385,7 +406,7 @@ type LoadedMetaOption = {
   name: string;
 };
 
-const selectedLoadedMetaId = ref<number | null>(null);
+const selectedLoadedMetaId = ref<number>();
 const loadedMetaOptions = computed<LoadedMetaOption[]>(() => {
   const metas = Array.isArray(verse.value?.metas) ? verse.value!.metas : [];
   if (metas.length === 0) return [];
@@ -491,7 +512,7 @@ const readSavedEditorSnapshot = () => {
   };
 };
 
-const getMetaJavaScriptCode = (meta: VerseMeta | meta): string => {
+const getMetaJavaScriptCode = (meta: VerseMeta | meta | metaInfo): string => {
   const candidate = meta as VerseMeta;
   if (typeof candidate.script === "string") return candidate.script;
   if (typeof candidate.js === "string") return candidate.js;
@@ -508,7 +529,7 @@ const getMetaJavaScriptCode = (meta: VerseMeta | meta): string => {
 };
 
 const loadMetaJavaScriptCode = async (
-  metas: Array<VerseMeta | meta>,
+  metas: Array<VerseMeta | meta | metaInfo>,
   signal?: AbortSignal
 ) => {
   const directScripts = metas.map((metaItem) => ({
@@ -602,12 +623,12 @@ const postScript = async (
   message: EditorPostPayload,
   context: { trigger: ScriptSaveTrigger; write?: WriteOptions }
 ) => {
-  if (verse.value === null) {
+  if (!verse.value) {
     const errorMessage = t("verse.view.script.error1");
     ElMessage.error(errorMessage);
     throw new Error(errorMessage);
   }
-  if (!verse.value!.editable) {
+  if (!verse.value.editable) {
     const errorMessage = t("verse.view.script.error2");
     ElMessage.error(errorMessage);
     throw new Error(errorMessage);
@@ -654,6 +675,7 @@ const postScript = async (
   // same scene has been reopened. It must not start UI work in its replacement.
   if (!isCurrentSave()) return;
   applyWriteRevision(savedOwner, savedResponse);
+  savedOwner.verseCode = verseCode;
 
   emit("saved", {
     sceneId: savedOwnerId,
@@ -767,12 +789,14 @@ const {
   clearDraftHistory,
   restoreDraftVersion,
   reloadEditorFrame,
-  handleEditorFrameLoad,
+  editorTransportReady,
+  editorInitFailed,
   decompressBlockly,
   isReady,
   copyCode,
 } = useScriptEditorBase({
   registerRouteGuard: !props.embedded,
+  enabled: () => bridgeEnabled.value,
   luaLocalVar: "verse",
   i18nKeys: {
     error1: "verse.view.script.error1",
@@ -805,9 +829,35 @@ const toolbarStatus = computed<EditorToolbarStatus>(() => {
   }
   return "saved";
 });
-const editorContentLoading = computed(
-  () => loading.value || !editorContentReady.value
-);
+const {
+  canRetain,
+  checking,
+  showLoading,
+  onFrameLoad,
+  available: sessionAvailable,
+  blocked: editorContentLoading,
+  failed: sessionFailed,
+  progress: sessionProgress,
+  retry: retrySession,
+} = useScriptSession({
+  owner: () => (props.embedded || route.name === "Script" ? id.value : null),
+  drawer: props.embedded
+    ? {
+        open: () => props.drawerOpen,
+        enabled: bridgeEnabled,
+        identity: () =>
+          userStore.userInfo?.id
+            ? JSON.stringify([userStore.userInfo.id, userStore.getRole()])
+            : null,
+      }
+    : undefined,
+  read: loadVerseScriptSession,
+  frameKey: editorFrameKey,
+  connected: editorTransportReady,
+  ready: editorContentReady,
+  initFailed: editorInitFailed,
+  reload: reloadEditorFrame,
+});
 
 const requireSuccessfulWebMcpResponse = (response: Record<string, unknown>) => {
   if (response.ok !== true) {
@@ -1227,6 +1277,8 @@ const activateToolbar = () => {
       loading: editorContentLoading.value,
       blocked: editorContentLoading.value,
     }),
+    onRunPreview: webxrEnabled ? runSceneRuntimePreview : null,
+    isPreparingWebXR: webxrEnabled ? () => xr.preparing.value : null,
     onOpen: openVersionDialog,
   });
 };
@@ -1360,7 +1412,10 @@ const buildUnityPreviewPayload = () => {
   };
 };
 
+const xr = usePreviewWindow(t);
+watch([id, () => userStore.userInfo?.id], xr.close, { flush: "sync" });
 const unityPreview = useUnityPreviewBridge({
+  listen: !props.embedded,
   ensureRuntimeData: ensureUnityPreviewRuntimeData,
   buildPayload: buildUnityPreviewPayload,
   canOpen: () => (verse.value ? true : "场景数据尚未加载完成"),
@@ -1376,87 +1431,97 @@ const handleUnityPreviewLoad = unityPreview.handleLoad;
 const handleUnityPreviewClosed = unityPreview.handleClosed;
 
 // ---------- 加载 Verse 脚本会话 ----------
-const loadVerseScriptSession = async () => {
-  if (!isScriptViewActive || (!props.embedded && route.name !== "Script"))
-    return;
-  if (!Number.isFinite(id.value)) return;
-  const requestedId = id.value;
-  const loadSequence = ++verseLoadSequence;
-  try {
-    loading.value = true;
-    map.clear();
-    verseMetasWithLuaCodeData.value = undefined;
-    verseMetasWithJsCodeData.value = undefined;
-    metasJavaScriptCode.value = "";
-    unityPreviewRuntimeVerseId = null;
-    const response = await getVerse(
-      id.value,
-      "metas, module, share, verseCode"
+async function loadVerseScriptSession(
+  requestedId: number,
+  signal: AbortSignal,
+  revalidate = false
+) {
+  if (!revalidate) verse.value = undefined;
+  verseLoadSequence++;
+  verseMetasWithLuaCodeData.value = undefined;
+  verseMetasWithJsCodeData.value = undefined;
+  metasJavaScriptCode.value = "";
+  unityPreviewRuntimeVerseId = null;
+  const response = await getVerse(
+    requestedId,
+    "metas, module, share, verseCode",
+    "lua",
+    signal,
+    { skipErrorMessage: true }
+  );
+  if (signal.aborted) return;
+  if (response.data?.id !== requestedId) throw new Error("Unexpected scene");
+  let loadedVerse = response.data;
+  if (props.embedded && props.sceneData) {
+    const modules =
+      (props.sceneData as VerseEntityNode).children?.modules ?? [];
+    const metaIds = [
+      ...new Set(
+        modules
+          .map((item) => Number(item.parameters?.meta_id))
+          .filter((value) => value > 0)
+      ),
+    ];
+    const knownMetas = new Map(
+      (loadedVerse.metas ?? []).map((meta) => [Number(meta.id), meta])
     );
-    if (loadSequence !== verseLoadSequence || requestedId !== id.value) return;
-    verse.value = response.data;
-    if (props.embedded && props.sceneData) {
-      verse.value = { ...verse.value, data: props.sceneData };
-      const modules =
-        (props.sceneData as VerseEntityNode).children?.modules ?? [];
-      const metaIds = [
-        ...new Set(
-          modules
-            .map((item) => Number(item.parameters?.meta_id))
-            .filter((value) => value > 0)
-        ),
-      ];
-      const knownMetas = new Map(
-        (verse.value.metas ?? []).map((meta) => [Number(meta.id), meta])
-      );
-      const metas = await Promise.all(
-        metaIds.map(
-          async (metaId) =>
-            knownMetas.get(metaId) ??
-            (await getMeta(metaId, { expand: "events,metaCode,resources" }))
-              .data
-        )
-      );
-      if (loadSequence !== verseLoadSequence || requestedId !== id.value)
-        return;
-      verse.value = { ...verse.value, metas };
-    }
-    logger.error(verse.value);
-    logger.log("Verse", verse.value);
-    if (verse.value && verse.value.data) {
-      const data = verse.value.data;
-      (data as VerseEntityNode).children?.modules?.forEach((module) => {
-        if (!module.parameters?.meta_id || !module.parameters?.uuid) return;
-        const key = module.parameters.meta_id.toString();
-        const entry = {
-          uuid: module.parameters.uuid,
-          title: module.parameters.title || "",
-        };
-        const arr = map.get(key) || [];
-        arr.push(entry);
-        map.set(key, arr);
-      });
-    }
-    const savedSnapshot = readSavedEditorSnapshot();
-    if (savedSnapshot) {
-      beginEditorSession(savedSnapshot, `verse:${verse.value!.id}`);
-    }
-    initEditor();
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : String(error));
-  } finally {
-    if (loadSequence === verseLoadSequence) {
-      loading.value = false;
-    }
+    const metas = await Promise.all(
+      metaIds.map(
+        async (metaId) =>
+          knownMetas.get(metaId) ??
+          (
+            await getMeta(
+              metaId,
+              { expand: "events,metaCode,resources" },
+              signal,
+              { skipErrorMessage: true }
+            )
+          ).data
+      )
+    );
+    if (signal.aborted) return;
+    loadedVerse = { ...loadedVerse, data: props.sceneData, metas };
   }
-};
-
-onMounted(loadVerseScriptSession);
-onActivated(() => {
-  if (!verse.value || verse.value.id !== id.value) {
-    void loadVerseScriptSession();
+  if (
+    revalidate &&
+    verse.value &&
+    sameScriptInputs(
+      verse.value,
+      loadedVerse,
+      (owner) => owner.verseCode,
+      (owner) =>
+        owner.metas?.map(({ id, name, title, events }) => [
+          id,
+          name,
+          title,
+          events,
+        ])
+    )
+  ) {
+    verse.value = loadedVerse;
+    return;
   }
-});
+  map.clear();
+  verse.value = loadedVerse;
+  if (verse.value && verse.value.data) {
+    const data = verse.value.data;
+    (data as VerseEntityNode).children?.modules?.forEach((module) => {
+      if (!module.parameters?.meta_id || !module.parameters?.uuid) return;
+      const key = module.parameters.meta_id.toString();
+      const entry = {
+        uuid: module.parameters.uuid,
+        title: module.parameters.title || "",
+      };
+      const arr = map.get(key) || [];
+      arr.push(entry);
+      map.set(key, arr);
+    });
+  }
+  const savedSnapshot = readSavedEditorSnapshot();
+  if (savedSnapshot) {
+    beginEditorSession(savedSnapshot, `verse:${verse.value!.id}`);
+  }
+}
 
 if (!props.embedded) {
   onBeforeRouteUpdate(async (to, from, next) => {
@@ -1471,29 +1536,19 @@ if (!props.embedded) {
     next(canLeave ? undefined : false);
   });
   onBeforeRouteLeave(async () => {
+    xr.close();
     await unityPreview.close();
   });
 }
-
-watch(id, (nextId, previousId) => {
-  if (
-    isScriptViewActive &&
-    (props.embedded || route.name === "Script") &&
-    Number.isFinite(nextId) &&
-    nextId !== previousId
-  ) {
-    void loadVerseScriptSession();
-  }
-});
 
 let runtimeWebMcpLifecycle: AbortController | null = null;
 const getSceneRuntimePreviewStatus = () => ({
   sceneId: verse.value?.id ?? null,
   sceneName: verse.value?.name ?? null,
-  ...unityPreview.runtimeState.value,
+  ...(webxrEnabled ? xr.status() : unityPreview.runtimeState.value),
 });
 
-const startSceneRuntimePreview = async () => {
+const validateRuntimePreview = async () => {
   if (props.embedded)
     throw new Error("请先关闭脚本编辑抽屉，再从场景编辑器运行场景");
   const session = getEditorInitState()?.hostSessionId;
@@ -1512,7 +1567,34 @@ const startSceneRuntimePreview = async () => {
     throw new Error("编辑器会话已经切换");
   if (needsPersistence.value || hasUnsavedChanges.value || isSaving.value)
     throw new Error("请先保存当前 Blockly 工作区，再启动场景运行预览");
-  await unityPreview.open();
+  return session;
+};
+const startSceneRuntimePreview = async () => {
+  if (webxrEnabled) {
+    await xr.open(async (signal) => {
+      const session = await validateRuntimePreview();
+      signal.throwIfAborted();
+      await ensureUnityPreviewRuntimeData(signal);
+      signal.throwIfAborted();
+      if (
+        !isScriptViewActive ||
+        session !== getEditorInitState()?.hostSessionId
+      )
+        throw new Error("编辑器会话已经切换");
+      if (needsPersistence.value || hasUnsavedChanges.value || isSaving.value)
+        throw new Error("请先保存当前 Blockly 工作区，再启动场景运行预览");
+      const payload = buildUnityPreviewPayload();
+      return {
+        ...payload,
+        protocolVersion: 1,
+        sceneType: "verse",
+        resources: payload.resources ?? [],
+      };
+    });
+  } else {
+    await validateRuntimePreview();
+    await unityPreview.open();
+  }
   return getSceneRuntimePreviewStatus();
 };
 const runSceneRuntimePreview = () => {
@@ -1537,6 +1619,7 @@ const registerRuntimeTools = () => {
       getPreviewStatus: getSceneRuntimePreviewStatus,
       startPreview: startSceneRuntimePreview,
       stopPreview: async () => {
+        xr.close();
         await unityPreview.close();
         return getSceneRuntimePreviewStatus();
       },
@@ -1544,14 +1627,31 @@ const registerRuntimeTools = () => {
   ]);
 };
 const stopWebMcpTools = () => {
+  xr.close();
   runtimeWebMcpLifecycle?.abort();
   unityPreview.close();
   webMcpLifecycle?.abort();
   scriptBlockWebMcpLifecycle?.abort();
   webMcpRpc.cancel();
 };
-onMounted(() => window.addEventListener("message", handleWebMcpEditorMessage));
+onMounted(() => {
+  if (bridgeEnabled.value)
+    window.addEventListener("message", handleWebMcpEditorMessage);
+});
+watch(
+  bridgeEnabled,
+  (enabled) => {
+    isScriptViewActive = enabled;
+    if (enabled) window.addEventListener("message", handleWebMcpEditorMessage);
+    else {
+      window.removeEventListener("message", handleWebMcpEditorMessage);
+      stopWebMcpTools();
+    }
+  },
+  { flush: "sync" }
+);
 onActivated(() => {
+  if (!bridgeEnabled.value || !editorContentReady.value) return;
   isScriptViewActive = true;
   registerVerseScriptTools();
   registerScriptBlockTools();
@@ -1564,7 +1664,8 @@ onBeforeUnmount(() => {
   stopWebMcpTools();
   window.removeEventListener("message", handleWebMcpEditorMessage);
 });
-watch([id, editorFrameKey, editorContentReady], () => {
+watch([id, editorFrameKey, editorContentReady, bridgeEnabled], () => {
+  if (!bridgeEnabled.value) return;
   stopWebMcpTools();
   if (isScriptViewActive && editorContentReady.value) {
     registerVerseScriptTools();
@@ -1573,6 +1674,7 @@ watch([id, editorFrameKey, editorContentReady], () => {
   }
 });
 defineExpose({
+  canRetain,
   save,
   openVersionDialog,
   saveable,
@@ -1758,27 +1860,6 @@ defineExpose({
   background: var(--bg-card, #fff);
   border: 0;
   border-radius: inherit;
-}
-
-.script-editor-loading-indicator {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: wait;
-  background: var(--el-mask-color, rgb(255 255 255 / 90%));
-}
-
-.script-editor-loading-spinner {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  font-size: 22px;
-  color: var(--primary-color, #06a7ee);
 }
 
 .dark-theme :deep(.hljs) {

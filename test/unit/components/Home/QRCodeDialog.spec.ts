@@ -59,7 +59,7 @@ const mountDialog = async () => {
   document.body.appendChild(el);
 
   const app = createApp(QRCodeDialog);
-  app.component("el-dialog", {
+  app.component("ElDialog", {
     props: {
       modelValue: Boolean,
     },
@@ -78,16 +78,14 @@ const mountDialog = async () => {
       </section>
     `,
   });
-  app.component("el-button", {
+  app.component("ElButton", {
     emits: ["click"],
     template:
       '<button class="el-button-stub" @click="$emit(\'click\')"><slot></slot></button>',
   });
-  app.component("font-awesome-icon", {
+  app.component("FontAwesomeIcon", {
     template: '<i class="font-awesome-icon-stub"></i>',
   });
-  app.directive("loading", {});
-
   const vm = app.mount(el) as unknown as DialogExpose;
   let mounted = true;
   const unmount = () => {
@@ -112,6 +110,106 @@ afterEach(() => {
 });
 
 describe("QRCodeDialog", () => {
+  it("reserves one square while loading and only then announces a scannable code", async () => {
+    let finish!: (value: unknown) => void;
+    getUserLinkedMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    const { el, vm } = await mountDialog();
+    vm.openDialog();
+    vm.openDialog();
+    await nextTick();
+    const box = el.querySelector(".qrcode-box")!;
+    expect(box.getAttribute("aria-busy")).toBe("true");
+    expect(
+      box.querySelector(".workspace-skeleton")?.getAttribute("aria-hidden")
+    ).toBe("true");
+    expect(el.querySelector('[role="status"]')?.textContent).toBe(
+      "login.loginCodeLoading"
+    );
+    expect(el.textContent).not.toContain("login.scanTip");
+    expect(el.querySelector(".qrcode-refresh")).toBeNull();
+    expect(getUserLinkedMock).toHaveBeenCalledTimes(1);
+
+    finish({ data: { key: "ready", expires_in: 30 } });
+    await flushAsync();
+    expect(el.querySelector(".qrcode-box")).toBe(box);
+    expect(box.getAttribute("aria-busy")).toBe("false");
+    expect(box.querySelector(".workspace-skeleton")).toBeNull();
+    expect(
+      box
+        .querySelector(".qrcode-img.content-reveal")
+        ?.getAttribute("data-value")
+    ).toBe("web_ready");
+    expect(el.querySelector('[role="status"]')?.textContent).toBe(
+      "login.scanTip"
+    );
+    expect(el.querySelector(".qrcode-subtip")).not.toBeNull();
+  });
+
+  it.each(["request error", "missing code", "blank code"])(
+    "offers a single manual retry after a %s",
+    async (failure) => {
+      if (failure === "request error")
+        getUserLinkedMock.mockRejectedValueOnce(new Error("offline"));
+      else
+        getUserLinkedMock.mockResolvedValueOnce({
+          data: failure === "blank code" ? { key: " " } : {},
+        });
+      getUserLinkedMock.mockResolvedValueOnce({ data: { key: "second" } });
+      const { el, vm } = await mountDialog();
+      vm.openDialog();
+      await flushAsync();
+      expect(el.querySelector(".qrcode-box")?.getAttribute("aria-busy")).toBe(
+        "false"
+      );
+      expect(el.querySelector(".workspace-skeleton")).toBeNull();
+      expect(el.querySelector(".qrcode-img")).toBeNull();
+      expect(el.querySelector('[role="status"]')?.textContent).toBe(
+        "login.loginCodeFailed"
+      );
+      expect(getUserLinkedMock).toHaveBeenCalledTimes(1);
+      const retry = el.querySelector<HTMLButtonElement>(".qrcode-refresh")!;
+      expect(retry.textContent).toBe("tools.retry");
+      retry.click();
+      retry.click();
+      await flushAsync();
+      expect(getUserLinkedMock).toHaveBeenCalledTimes(2);
+      expect(el.querySelector(".qrcode-img")?.getAttribute("data-value")).toBe(
+        "web_second"
+      );
+      expect(el.querySelector(".qrcode-refresh")).toBeNull();
+    }
+  );
+
+  it("ignores a late failure from a closed dialog after reopening", async () => {
+    let fail!: (reason: Error) => void;
+    getUserLinkedMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            fail = reject;
+          })
+      )
+      .mockResolvedValueOnce({ data: { key: "new" } });
+    const { el, vm } = await mountDialog();
+    vm.openDialog();
+    await nextTick();
+    el.querySelector<HTMLButtonElement>(".dialog-close-stub")!.click();
+    await nextTick();
+    vm.openDialog();
+    await flushAsync();
+    fail(new Error("stale"));
+    await flushAsync();
+    expect(el.querySelector(".qrcode-img")?.getAttribute("data-value")).toBe(
+      "web_new"
+    );
+    expect(el.querySelector(".qrcode-refresh")).toBeNull();
+  });
+
   it("does not poll for another login code after loading or expiry", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-08T00:00:00Z"));
@@ -146,6 +244,7 @@ describe("QRCodeDialog", () => {
     await nextTick();
 
     expect(el.querySelector(".qrcode-blocker")).not.toBeNull();
+    expect(el.querySelector(".qrcode-img")).toBeNull();
     expect(el.textContent).toContain("login.loginCodeExpired");
     expect(getUserLinkedMock).toHaveBeenCalledTimes(1);
 

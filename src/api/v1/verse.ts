@@ -59,6 +59,7 @@ export type VerseMetasWithJsCode = {
   uuid: string;
   data: string;
   code: string;
+  verseCode?: { lua?: string; js?: string; blockly?: unknown };
   resources: ResourceInfo[];
 };
 
@@ -156,21 +157,26 @@ export const createVerseQueryParams = ({
   return query;
 };
 
-export const getPublic = (params: VersesParams) => {
+export const getPublic = (params: VersesParams, signal?: AbortSignal) => {
   const query = createVerseQueryParams(params);
 
   //expand = "id,name,description,data,metas,resources,code,uuid,code",
   return request<VerseData[]>({
     url: `/v1/verses/public${qs.stringify(query, true)}`,
     method: "get",
+    ...(signal && { signal }),
   });
 };
 
 /** Read-only scenes created by members of the manager's or admin's organizations. */
-export const getOrganizationVerses = (params: VersesParams) => {
+export const getOrganizationVerses = (
+  params: VersesParams,
+  signal?: AbortSignal
+) => {
   return request<VerseData[]>({
     url: `/v1/verses/organization${qs.stringify(createVerseQueryParams(params), true)}`,
     method: "get",
+    ...(signal && { signal }),
   });
 };
 
@@ -183,16 +189,17 @@ export const getOrganizationVerse = (
     method: "get",
   });
 };
-export const getVerses = (params: VersesParams) => {
+export const getVerses = (params: VersesParams, signal?: AbortSignal) => {
   const query = createVerseQueryParams(params);
   return request<VerseData[]>({
     url: `/v1/verses${qs.stringify(query, true)}`,
     method: "get",
+    ...(signal && { signal }),
   });
 };
 
 /** Root-only list of all scenes, including private scenes. */
-export const getAllVerses = (params: AllVersesParams) => {
+export const getAllVerses = (params: AllVersesParams, signal?: AbortSignal) => {
   const query = createVerseQueryParams(params);
   if (params.authorSearch) query.authorSearch = params.authorSearch;
   if (params.authorId !== undefined) query.authorId = params.authorId;
@@ -201,6 +208,7 @@ export const getAllVerses = (params: AllVersesParams) => {
   return request<VerseData[]>({
     url: `/v1/verses/all${qs.stringify(query, true)}`,
     method: "get",
+    ...(signal && { signal }),
   });
 };
 

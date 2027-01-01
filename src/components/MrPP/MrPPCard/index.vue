@@ -47,14 +47,14 @@
           <el-button
             type="success"
             size="small"
-            icon="Edit"
+            :icon="EditIcon"
             @click="named"
           ></el-button>
           <el-button
             type="danger"
             size="small"
-            icon="Delete"
-            loading-icon="Eleme"
+            :icon="Delete"
+            :loading-icon="Eleme"
             :loading="deleteLoading"
             @click="deleted"
           ></el-button>
@@ -66,6 +66,7 @@
 </template>
 
 <script setup lang="ts">
+import { Delete, Edit as EditIcon, Eleme } from "@element-plus/icons-vue";
 import Id2Image from "@/components/Id2Image.vue";
 
 const props = defineProps({

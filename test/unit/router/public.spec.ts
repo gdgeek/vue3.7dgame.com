@@ -3,6 +3,7 @@
  * 验证 Web 首页、SSO、隐私政策等公共路由的结构完整性
  */
 import { describe, it, expect } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { publicRoutes } from "@/router/modules/public";
 
 describe("publicRoutes 路由模块", () => {
@@ -13,8 +14,15 @@ describe("publicRoutes 路由模块", () => {
     expect(Array.isArray(publicRoutes)).toBe(true);
   });
 
-  it("publicRoutes 包含 7 个顶级路由配置", () => {
-    expect(publicRoutes).toHaveLength(7);
+  it("公共入口路径唯一，并包含独立的工作台及数据桥接路由", () => {
+    const paths = publicRoutes.map((route) => route.path);
+    expect(new Set(paths).size).toBe(paths.length);
+    for (const path of ["/studio/", "/internal/studio-data"]) {
+      expect(publicRoutes.find((route) => route.path === path)).toMatchObject({
+        meta: { hidden: true, private: true },
+        component: expect.any(Function),
+      });
+    }
   });
 
   // -------------------------------------------------------------------------
@@ -93,6 +101,26 @@ describe("publicRoutes 路由模块", () => {
       );
       expect(logoutRoute).toBeDefined();
       expect(typeof logoutRoute?.component).toBe("function");
+    });
+
+    it("drops old invitation codes, scan tokens, redirects and fragments before registration", async () => {
+      const registration = siteRoute()?.children?.find(
+        (r) => r.path === "/site/register"
+      )!;
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          {
+            path: registration.path,
+            beforeEnter: registration.beforeEnter,
+            component: {},
+          },
+        ],
+      });
+      await router.push(
+        "/site/register?token=old&invite=legacy&redirect=/profile#secret"
+      );
+      expect(router.currentRoute.value.fullPath).toBe("/site/register");
     });
 
     it("/site/register 子路由 component 是函数", () => {

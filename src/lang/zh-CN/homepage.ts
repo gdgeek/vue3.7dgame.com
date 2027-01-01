@@ -211,6 +211,7 @@ export default {
         resource: "资源上传",
         entity: "实体编辑",
         scene: "场景编辑",
+        publishInEditor: "在场景编辑器中发布",
         publish: "场景发布",
       },
       rule: "场景只能添加实体，不能直接添加资源。",

@@ -17,6 +17,7 @@ export type OperationPhase =
 export type OperationContext = {
   operationId: string;
   target: WriteTarget;
+  skipResourceRepair?: boolean;
   phase: (phase: OperationPhase) => void;
   acknowledge: (receipt: WriteReceipt) => void;
 };
@@ -46,6 +47,7 @@ export const writeOptionsForPreview = (
   return {
     operationId: operation.operationId,
     expectedRevision: operation.target.serverRevision,
+    ...(operation.skipResourceRepair ? { skipResourceRepair: true } : {}),
     onSubmitting: () => operation.phase("submitting"),
     onAcknowledged: operation.acknowledge,
   };

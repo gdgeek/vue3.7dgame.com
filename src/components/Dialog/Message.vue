@@ -1,39 +1,56 @@
 <template>
-  <Transition
-    name="message-fade"
-    @before-leave="onClose"
-    @after-leave="$emit('destroy')"
-  >
+  <Transition name="message-fade" @after-leave="$emit('destroy')">
     <div
       v-show="visible"
       class="custom-message"
       :class="type"
       :style="{ top: top + 'px', zIndex }"
-      @mouseenter="clearTimer"
-      @mouseleave="startTimer"
+      @mouseenter="pauseHover(true)"
+      @mouseleave="pauseHover(false)"
+      @focusin="pauseFocus(true)"
+      @focusout="pauseFocus(false)"
     >
-      <div class="message-content-wrapper">
-        <font-awesome-icon
-          :icon="iconName"
-          class="message-icon"
-        ></font-awesome-icon>
-        <span class="message-text">{{ message }}</span>
-      </div>
-      <button v-if="showClose" class="message-close" @click.stop="close">
-        <font-awesome-icon :icon="['fas', 'xmark']"></font-awesome-icon>
+      <FontAwesomeIcon
+        :icon="icons[type]"
+        class="message-icon"
+      ></FontAwesomeIcon>
+      <span
+        class="message-text"
+        :role="type === 'error' ? 'alert' : 'status'"
+        aria-atomic="true"
+        >{{ message }}</span
+      >
+      <button
+        v-if="showClose"
+        type="button"
+        class="message-close"
+        :aria-label="i18n.global.t('ui.close')"
+        @click.stop="close"
+      >
+        <FontAwesomeIcon :icon="faXmark"></FontAwesomeIcon>
       </button>
     </div>
   </Transition>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from "vue";
+import { ref, onMounted, onBeforeUnmount } from "vue";
+import { FontAwesomeIcon } from "@fortawesome/vue-fontawesome";
+import {
+  faCircleCheck,
+  faTriangleExclamation,
+  faCircleInfo,
+  faCircleExclamation,
+  faXmark,
+} from "@/plugins/fontawesome-icons";
+import i18n from "@/lang";
+import type { MessageType } from "./message";
 
 const props = withDefaults(
   defineProps<{
     id: string;
     message: string;
-    type?: "success" | "warning" | "info" | "error";
+    type?: MessageType;
     duration?: number;
     offset?: number;
     zIndex?: number;
@@ -49,195 +66,141 @@ const props = withDefaults(
   }
 );
 
-defineEmits<{
-  (e: "destroy"): void;
-}>();
+defineEmits<{ (e: "destroy"): void }>();
 
-const visible = ref(false);
-let timer: ReturnType<typeof setTimeout> | null = null;
-
-const iconName = computed(() => {
-  const icons: Record<string, string[]> = {
-    success: ["fas", "circle-check"],
-    warning: ["fas", "triangle-exclamation"],
-    info: ["fas", "circle-info"],
-    error: ["fas", "circle-exclamation"],
-  };
-  return icons[props.type] || ["fas", "circle-info"];
-});
-
-const top = computed(() => props.offset);
-
-const startTimer = () => {
-  if (props.duration > 0) {
-    timer = setTimeout(() => {
-      close();
-    }, props.duration);
-  }
+// Toasts are mounted independently, outside the application's icon registry.
+const icons = {
+  success: faCircleCheck,
+  warning: faTriangleExclamation,
+  info: faCircleInfo,
+  error: faCircleExclamation,
 };
 
-const clearTimer = () => {
-  if (timer) {
-    clearTimeout(timer);
-    timer = null;
-  }
-};
+const top = ref(props.offset);
+const visible = ref(true);
+let timer: ReturnType<typeof setTimeout> | undefined;
+let focused = false;
+let hovered = false;
 
-const close = () => {
+function close() {
+  if (!visible.value) return;
+  clearTimeout(timer);
   visible.value = false;
-};
+  props.onClose?.();
+}
 
-onMounted(() => {
-  startTimer();
-  visible.value = true;
-});
+function scheduleClose() {
+  clearTimeout(timer);
+  if (visible.value && props.duration > 0 && !hovered && !focused)
+    timer = setTimeout(close, props.duration);
+}
 
+function pauseHover(value: boolean) {
+  hovered = value;
+  scheduleClose();
+}
+
+function pauseFocus(value: boolean) {
+  focused = value;
+  scheduleClose();
+}
+
+onMounted(scheduleClose);
+onBeforeUnmount(() => clearTimeout(timer));
 defineExpose({
   visible,
   close,
+  positionAt: (value: number) => {
+    top.value = value;
+  },
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .custom-message {
   position: fixed;
   left: 50%;
   box-sizing: border-box;
   display: flex;
+  gap: 10px;
   align-items: center;
-  justify-content: space-between;
-  min-width: 0;
-  max-width: min(420px, calc(100vw - 32px));
-  padding: 10px 16px;
-  pointer-events: all;
-  background: #f4fbef;
-  border: 1px solid #d8efc9;
-  border-radius: 14px;
-  box-shadow: 0 8px 24px rgb(31 41 55 / 8%);
-  transition:
-    opacity 0.3s,
-    transform 0.4s,
-    top 0.4s;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 11px 14px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--text-primary, #202123);
+  pointer-events: auto;
+  background: var(--bg-card, white);
+  border: 1px solid var(--border-color, #e5e5e5);
+  border-radius: 12px;
+  box-shadow: 0 4px 18px rgb(0 0 0 / 10%);
   transform: translateX(-50%);
-
-  // Type variants
-  &.success {
-    background: #f4fbef;
-    border-color: #d8efc9;
-
-    .message-icon {
-      color: #67c23a;
-    }
-
-    .message-text {
-      color: #67c23a;
-    }
-  }
-
-  &.warning {
-    background: #fff8e8;
-    border-color: #f5e1a5;
-
-    .message-icon {
-      color: #e6a23c;
-    }
-
-    .message-text {
-      color: #c98517;
-    }
-  }
-
-  &.error {
-    background: #fff1f0;
-    border-color: #f6c9c6;
-
-    .message-icon {
-      color: #f56c6c;
-    }
-
-    .message-text {
-      color: #e15656;
-    }
-  }
-
-  &.info {
-    background: #eef8ff;
-    border-color: #cfe8fb;
-
-    .message-icon {
-      color: #409eff;
-    }
-
-    .message-text {
-      color: #3487dc;
-    }
-  }
-}
-
-.message-content-wrapper {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.message-icon {
-  flex-shrink: 0;
-  font-size: 16px;
 }
 
 .message-text {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: #67c23a;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.message-icon {
+  flex: none;
+  font-size: 16px;
+  color: var(--text-secondary, #626262);
+}
+
+.success .message-icon {
+  color: var(--success-color, #168352);
+}
+
+.warning .message-icon {
+  color: var(--warning-color, #ba780d);
+}
+
+.error .message-icon {
+  color: var(--danger-color, #d43939);
 }
 
 .message-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  margin-left: 12px;
-  color: var(--text-secondary, #64748b);
+  margin: -4px -6px -4px 0;
+  font-size: 16px;
+  color: var(--text-secondary, #626262);
   cursor: pointer;
   background: transparent;
   border: none;
+  border-radius: 7px;
+}
 
-  .svg-inline--fa {
-    font-size: 18px;
+.message-close:hover {
+  color: var(--text-primary, #202123);
+  background: var(--bg-hover, rgb(127 127 127 / 10%));
+}
+
+.message-close:focus-visible {
+  outline: 2px solid currentcolor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .custom-message {
+    transition: top 0.16s ease;
   }
 
-  &:hover {
-    color: var(--text-primary, #1e293b);
-  }
-}
-
-// Transitions
-.message-fade-enter-from,
-.message-fade-leave-to {
-  opacity: 0;
-  transform: translate(-50%, -20px);
-}
-
-.message-fade-enter-active {
-  animation: message-slide-down 0.3s ease-out;
-}
-
-.message-fade-leave-active {
-  transition:
-    opacity 0.2s ease-in,
-    transform 0.2s ease-in;
-}
-
-@keyframes message-slide-down {
-  0% {
+  .message-fade-leave-to {
     opacity: 0;
-    transform: translate(-50%, -20px);
+    transform: translate(-50%, -4px);
   }
 
-  100% {
-    opacity: 1;
-    transform: translate(-50%, 0);
+  .message-fade-leave-active {
+    transition:
+      opacity 0.14s ease,
+      transform 0.14s ease;
   }
 }
 </style>

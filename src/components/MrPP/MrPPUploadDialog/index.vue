@@ -132,7 +132,6 @@ import { postFile } from "@/api/v1/files";
 import { FileHandler } from "@/assets/js/file/server";
 import { Delete, Document, UploadFilled } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
-import { processModel } from "@/utils/modelProcessor";
 import { readVoxelFileInfo } from "@/utils/voxelMetadata";
 
 const { t } = useI18n();
@@ -515,6 +514,7 @@ const select = async () => {
           file.name.toLowerCase().endsWith(".glb")
         ) {
           try {
+            const { processModel } = await import("@/utils/modelProcessor");
             const processed = await processModel(file);
             info = processed.info;
 

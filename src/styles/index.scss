@@ -2,6 +2,7 @@
 @use "./themes/variables";
 @use "./themes/theme-styles";
 @use "./ar-platform";
+@use "./loading";
 
 .app-container {
   padding: 15px;

@@ -42,7 +42,7 @@ function mountInSetup<T>(factory: () => T): T {
 describe("useBasicInfoForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockSetUserInfo.mockResolvedValue(undefined);
+    mockSetUserInfo.mockResolvedValue({ id: 1 });
   });
   afterEach(() => {
     cleanups.forEach((cleanup) => cleanup());

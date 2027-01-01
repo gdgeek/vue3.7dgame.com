@@ -4,17 +4,19 @@
     :class="{ 'dark-theme': isDark }"
     v-loading="loading"
   >
-    <el-card class="login-card" :body-style="{ padding: '20px' }">
+    <el-card class="login-card">
       <el-form
         ref="formRef"
         class="login-form"
         :rules="rules"
         :model="form"
         label-position="top"
+        v-on="{ submit }"
       >
         <el-form-item :label="''" prop="username" class="form-item">
           <el-input
             v-model="form.username"
+            v-bind="usernameAttrs"
             :placeholder="t('login.username')"
             class="custom-input"
           >
@@ -29,8 +31,9 @@
         <el-form-item :label="''" prop="password" class="form-item">
           <el-input
             v-model="form.password"
+            v-bind="passwordAttrs"
             type="password"
-            :placeholder="t('login.password')"
+            :placeholder="t('login.rules.password.message1')"
             class="custom-input"
             show-password
           >
@@ -56,7 +59,7 @@
           <el-button
             class="login-button"
             type="primary"
-            @click="submit"
+            native-type="submit"
             :loading="loading"
           >
             {{ $t("login.login") }}
@@ -158,9 +161,12 @@
 
 <script setup lang="ts">
 import { Lock, UserFilled } from "@element-plus/icons-vue";
+import { computed, onBeforeUnmount, reactive, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import "@/assets/font/font.css";
 import { FormInstance, type FormItemRule } from "element-plus";
-import { useRouter, LocationQuery, useRoute } from "vue-router";
+import { useRouter, useRoute } from "vue-router";
+import { afterSignIn } from "@/services/auth/signInTarget";
 import { useUserStore } from "@/store";
 import { useSettingsStore } from "@/store/modules/settings";
 import { ThemeEnum } from "@/enums/ThemeEnum";
@@ -181,27 +187,27 @@ const settingsStore = useSettingsStore();
 const isDark = computed(() => settingsStore.theme === ThemeEnum.DARK);
 
 const { t } = useI18n();
+const usernameAttrs = computed(() => ({
+  name: "username",
+  autocomplete: "username",
+  ariaLabel: t("login.username"),
+}));
+const passwordAttrs = computed(() => ({
+  name: "password",
+  autocomplete: "current-password",
+  ariaLabel: t("login.rules.password.message1"),
+}));
 
 const router = useRouter();
 const route = useRoute();
-const { form } = storeToRefs(userStore);
-
-const parseRedirect = (): {
-  path: string;
-  queryParams: Record<string, string>;
-} => {
-  const query: LocationQuery = route.query;
-  const redirect = (query.redirect as string) ?? "/home/index";
-  const url = new URL(redirect, window.location.origin);
-  const path = url.pathname;
-  const queryParams: Record<string, string> = {};
-
-  url.searchParams.forEach((value, key) => {
-    queryParams[key] = value;
-  });
-
-  return { path, queryParams };
-};
+// Credentials belong to this dialog, never to shared Pinia state.
+const form = ref({ username: "", password: "" });
+onBeforeUnmount(() => {
+  form.value.password = "";
+  forgotForm.code = "";
+  forgotForm.password = "";
+  forgotForm.confirmPassword = "";
+});
 
 const rules = computed<Record<string, FormItemRule[]>>(() => {
   return {
@@ -216,12 +222,6 @@ const rules = computed<Record<string, FormItemRule[]>>(() => {
       {
         required: true,
         message: t("login.rules.password.message1"),
-        trigger: "blur",
-      },
-      {
-        min: 6,
-        max: 32,
-        message: t("login.rules.password.message2"),
         trigger: "blur",
       },
     ],
@@ -294,31 +294,37 @@ const forgotRules = computed<Record<string, FormItemRule[]>>(() => {
   };
 });
 
-const emit = defineEmits(["login-success", "switch-to-register"]);
+const emit = defineEmits(["login-success"]);
 
-const submit = () => {
-  formRef.value?.validate(async (valid: boolean) => {
-    if (valid) {
-      loading.value = true;
-      try {
-        await userStore.login(form.value);
-        await userStore.getUserInfo();
-        const { path, queryParams } = parseRedirect();
-        emit("login-success");
-        router.push({ path: path, query: queryParams });
-      } catch (e) {
-        loading.value = false;
-        const errorMessage = isInvalidCredentialsError(e)
-          ? t("login.invalidCredentials")
-          : e instanceof Error
-            ? e.message
-            : t("login.loginFailed");
-        Message.error(errorMessage);
-      }
-    } else {
+const submit = async (event: Event) => {
+  event.preventDefault();
+  if (loading.value || !formRef.value) return;
+  loading.value = true;
+  try {
+    if (!(await formRef.value.validate().catch(() => false))) {
       Message.warning(t("login.error"));
+      return;
     }
-  });
+    await userStore.login({ ...form.value });
+    form.value.password = "";
+    const target = await afterSignIn(route.query.redirect, () =>
+      userStore.getUserInfo()
+    );
+    if (!target) {
+      Message.error(t("login.profileInvalid"));
+      return;
+    }
+    if (typeof target === "string") emit("login-success");
+    await router.push(target);
+  } catch (e) {
+    Message.error(
+      isInvalidCredentialsError(e)
+        ? t("login.invalidCredentials")
+        : t("login.loginFailed")
+    );
+  } finally {
+    loading.value = false;
+  }
 };
 
 const getApiErrorMessage = (result: PasswordApiResponse, fallback: string) => {

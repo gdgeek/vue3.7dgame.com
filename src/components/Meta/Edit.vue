@@ -46,7 +46,7 @@
           <el-button
             v-if="item.viewable"
             @click="editor"
-            icon="Edit"
+            :icon="EditIcon"
             type="primary"
             size="small"
             style="width: 100%"
@@ -69,6 +69,7 @@
 </template>
 
 <script setup lang="ts">
+import { Edit as EditIcon } from "@element-plus/icons-vue";
 import { logger } from "@/utils/logger";
 import { ref, computed, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";

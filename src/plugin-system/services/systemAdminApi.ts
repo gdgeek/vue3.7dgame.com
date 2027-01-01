@@ -22,13 +22,16 @@ export function getSystemAdmin<T = unknown>(
 }
 
 interface SystemAdminPluginListResponse {
+  code?: number;
+  success?: boolean;
   data?: unknown;
 }
 
-export function getSystemAdminPluginList(): Promise<
-  AxiosResponse<SystemAdminPluginListResponse>
-> {
+export function getSystemAdminPluginList(
+  signal?: AbortSignal
+): Promise<AxiosResponse<SystemAdminPluginListResponse>> {
   return getSystemAdmin("/v1/plugin/list", {
     skipErrorMessage: true,
+    signal,
   });
 }

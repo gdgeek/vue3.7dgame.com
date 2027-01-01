@@ -1,28 +1,27 @@
 /**
  * 管理后台路由模块
- * 包含：用户管理、Phototype 管理、Game 等
+ * 包含预制体管理和开发环境的 Game 等
  */
 import type { RouteRecordRaw } from "vue-router";
+import { phototypeLocation } from "@/plugin-system/utils/phototype";
 
 export const shouldRegisterVueFormDemoRoute = (isProduction: boolean) =>
   !isProduction;
 
 const managerChildren: RouteRecordRaw[] = [
   {
-    path: "/manager/user",
-    component: () => import("@/views/manager/user.vue"),
-    name: "ManagerUser",
-    meta: {
-      title: "manager.userManagement",
-      icon: "cascader",
-      hidden: true,
-      roles: ["admin", "root"],
-      requiredCapabilities: ["platform.users.manage"],
-    },
+    path: "/plugins/prefab-manager",
+    name: "LegacyPrefabManagerPlugin",
+    redirect: (to) => ({
+      path: phototypeLocation().path,
+      query: to.query,
+      hash: to.hash,
+    }),
+    meta: { hidden: true },
   },
   {
     path: "/phototype/list",
-    component: () => import("@/views/phototype/list.vue"),
+    redirect: phototypeLocation(),
     name: "PhototypeList",
     meta: {
       title: "phototype.title",
@@ -34,6 +33,11 @@ const managerChildren: RouteRecordRaw[] = [
   },
   {
     path: "/phototype/edit",
+    redirect: (to) =>
+      phototypeLocation(
+        "edit",
+        Array.isArray(to.query.id) ? to.query.id[0] : to.query.id
+      ),
     name: "PhototypeEdit",
     meta: {
       title: "meta.edit",
@@ -42,7 +46,6 @@ const managerChildren: RouteRecordRaw[] = [
       roles: ["root"],
       requiredCapabilities: ["platform.phototypes.manage"],
     },
-    component: () => import("@/views/phototype/edit.vue"),
   },
 ];
 
@@ -62,15 +65,15 @@ export const managerRoutes: RouteRecordRaw = {
   path: "/manager",
   component: null,
   name: "Manager",
-  redirect: "/manager/user",
+  redirect: "/phototype/list",
   meta: {
     title: "manager.title",
     icon: "el-icon-Management",
     hidden: true,
     alwaysShow: false,
     params: null,
-    roles: ["admin", "root"],
-    requiredCapabilities: ["platform.users.manage"],
+    roles: ["root"],
+    requiredCapabilities: ["platform.phototypes.manage"],
   },
   children: managerChildren,
 };

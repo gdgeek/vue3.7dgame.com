@@ -67,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import { isDshStudio } from "@/utils/dshStudio";
 import { logger } from "@/utils/logger";
 import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { useDark } from "@vueuse/core";
@@ -129,7 +130,7 @@ const showAnimationBar = computed(
   () => Boolean(props.hasAnimations) || animations.value.length > 0
 );
 
-const isDark = useDark();
+const isDark = isDshStudio ? ref(false) : useDark();
 
 // 监听主题变化，调整 3D 场景氛围
 watch(

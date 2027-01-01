@@ -206,9 +206,10 @@ export function saveWithResourceInfo<T>(
   source: SaveSource,
   actorId: number | null | undefined,
   isCurrent: () => boolean,
-  save: () => Promise<T>
+  save: () => Promise<T>,
+  write?: { skipResourceRepair?: boolean }
 ): Promise<T> {
-  if (!actorId) return save();
+  if (!actorId || write?.skipResourceRepair) return save();
   let plan: ReturnType<typeof planRepairs>;
   try {
     plan = planRepairs(source);

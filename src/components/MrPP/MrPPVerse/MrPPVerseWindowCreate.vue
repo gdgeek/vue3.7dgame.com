@@ -2,14 +2,22 @@
   <el-dialog
     v-model="dialogVisible"
     append-to-body
-    :close-on-click-modal="closeOnClickModal"
-    width="70%"
-    @keydown.enter="submitForm"
+    :show-close="!submitting"
+    :close-on-press-escape="!submitting"
+    :close-on-click-modal="!submitting && closeOnClickModal"
+    width="min(680px, calc(100vw - 32px))"
   >
     <template #header>
       {{ dialogTitle }}
     </template>
-    <el-form ref="formRef" :rules="rules" :model="item" label-width="auto">
+    <el-form
+      ref="formRef"
+      :rules="rules"
+      :model="item"
+      label-width="auto"
+      :disabled="submitting"
+      v-bind="{ onSubmit: preventSubmit }"
+    >
       <el-form-item :label="$t('verse.page.form.picture')">
         <ImageSelector
           :item-id="item.id"
@@ -19,7 +27,7 @@
         ></ImageSelector>
       </el-form-item>
       <el-form-item prop="name" :label="$t('verse.page.form.name')">
-        <el-input v-model="item.name"></el-input>
+        <el-input v-model="item.name" @keydown.enter="submitName"></el-input>
       </el-form-item>
 
       <el-form-item :label="$t('verse.page.form.description')">
@@ -29,10 +37,10 @@
 
     <template #footer>
       <span class="dialog-footer">
-        <el-button @click="dialogVisible = false">{{
+        <el-button :disabled="submitting" @click="dialogVisible = false">{{
           $t("verse.page.form.cancel")
         }}</el-button>
-        <el-button type="primary" @click="submitForm">
+        <el-button type="primary" :loading="submitting" @click="submitForm">
           {{ dialogSubmit }}
         </el-button>
       </span>
@@ -42,14 +50,18 @@
 
 <script setup lang="ts">
 import { VerseData } from "@/api/v1/verse";
-import ImageSelector from "@/components/MrPP/ImageSelector.vue";
 import { FormInstance, ElMessage } from "element-plus";
-import { ref, computed } from "vue";
+import { ref, computed, defineAsyncComponent } from "vue";
 import { useI18n } from "vue-i18n";
 import { formatSceneName } from "@/utils/sceneName";
 
+const ImageSelector = defineAsyncComponent(
+  async () => (await import("@/components/MrPP/ImageSelector.vue")).default
+);
+
 const { t } = useI18n();
 const props = defineProps({
+  submitting: Boolean,
   dialogTitle: String,
   dialogSubmit: String,
   closeOnClickModal: {
@@ -70,7 +82,14 @@ const emit = defineEmits(["submit"]);
 const dialogVisible = ref(false);
 const imageId = ref<number | null>(null);
 
-const item = ref<VerseData>({} as VerseData);
+interface SceneDraft {
+  id?: number;
+  name: string;
+  description: string;
+  image?: { id: number; url: string };
+}
+const item = ref<SceneDraft>({ name: "", description: "" });
+const preventSubmit = (event: Event) => event.preventDefault();
 
 const rules = computed(() => ({
   name: [
@@ -93,8 +112,18 @@ const formRef = ref<FormInstance>();
 const generateDefaultName = () =>
   formatSceneName(t("verse.create.defaultName"));
 
-const submitForm = async () => {
+const submitName = (event: KeyboardEvent) => {
+  if (event.isComposing) return;
+  event.preventDefault();
+  submitForm();
+};
+
+const submitForm = () => {
+  if (!dialogVisible.value || props.submitting) return;
+  const draft = item.value;
   formRef.value?.validate((valid: boolean) => {
+    if (!dialogVisible.value || props.submitting || draft !== item.value)
+      return;
     if (valid) {
       emit("submit", item.value, imageId.value);
     } else {
@@ -104,18 +133,18 @@ const submitForm = async () => {
 };
 
 const show = (selected: VerseData | null = null) => {
-  if (selected) {
-    item.value = selected;
-    // Reset imageId when opening dialog
-    imageId.value = null;
-  } else {
-    // Creating new verse, set default name
-    item.value = {
-      name: generateDefaultName(),
-      description: "",
-    } as VerseData;
-    imageId.value = null;
-  }
+  // 只复制可编辑字段，避免对场景树建立深层响应式代理或修改列表原值。
+  item.value = selected
+    ? {
+        id: selected.id,
+        name: selected.name,
+        description: selected.description ?? "",
+        image: selected.image
+          ? { id: selected.image.id, url: selected.image.url }
+          : undefined,
+      }
+    : { name: generateDefaultName(), description: "" };
+  imageId.value = null;
   dialogVisible.value = true;
 };
 
@@ -129,21 +158,8 @@ const handleImageSelected = (data: {
   imageUrl?: string;
 }) => {
   imageId.value = data.imageId;
-  // Optionally update item.image.url for immediate feedback if needed,
-  // but ImageSelector handles its own display.
-  // Updating item.image ensures consistency if the dialog is reopened without saving?
-  // Actually show() resets item from props, so this local update is just for current session.
-  if (item.value && data.imageUrl) {
-    if (!item.value.image) {
-      item.value.image = {
-        url: data.imageUrl,
-        id: data.imageId,
-      } as unknown as typeof item.value.image;
-    } else {
-      item.value.image.url = data.imageUrl;
-      item.value.image.id = data.imageId;
-    }
-  }
+  if (data.imageUrl)
+    item.value.image = { id: data.imageId, url: data.imageUrl };
 };
 
 defineExpose({
@@ -151,5 +167,3 @@ defineExpose({
   hide,
 });
 </script>
-
-<style scoped></style>

@@ -2,6 +2,20 @@
 
 # __LB_HTTP_BLOCK__
 
+# The ingress briefly returns 404 while replacing a backend container.
+# Only these two GET routes are guaranteed to exist on every healthy node.
+map "$request_method:$uri" $backend_health_get {
+    default 0;
+    ~^GET:/api(-auth)?/health$ 1;
+}
+
+# A gateway error may arrive after a committed write. Never replay that
+# operation on the other node. $uri is evaluated before stripping the prefix.
+map "$request_method:$uri" $allow_identity_failover {
+    default 1;
+    ~^(POST|PUT|PATCH|DELETE):/api(-auth)?/v1/(auth|user|people|plugin-user|organization|password|email|wechat|plugin-campus/users/password)(/|$) 0;
+}
+
 # Generated from public/config/domains/*.json at build time. Nginx `hostnames`
 # maps select the longest matching domain suffix, so any subdomain resolves to
 # the nearest checked-in white-label config and unknown hosts use default.json.
@@ -123,7 +137,13 @@ server {
     # __API_LOCATIONS__
 
     # ============ 反向代理 - 统一认证 API (由 docker-entrypoint.sh 动态生成) ============
+    location ~* ^/api-auth/internal/session(/|$) { return 404; }
     # __AUTH_LOCATIONS__
+
+    # Keep private downloads out of the SPA and asset caches when AIUI is off.
+    location = /api-aiui { return 404; }
+    location ^~ /api-aiui/ { return 404; }
+    # __AIUI_LOCATIONS__
 
     # ============ 反向代理 - 配置 API (由 docker-entrypoint.sh 动态生成) ============
     # __CONFIG_LOCATIONS__
@@ -157,6 +177,17 @@ server {
         add_header Cache-Control "no-store, no-cache, must-revalidate, max-age=0" always;
         add_header Pragma "no-cache" always;
         add_header Expires "0" always;
+        try_files $uri =404;
+    }
+
+    # These URLs stay the same across releases and container restarts.
+    location = /app-release.json {
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        try_files $uri =404;
+    }
+
+    location = /config/plugins.json {
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
         try_files $uri =404;
     }
 
@@ -212,6 +243,23 @@ server {
         add_header Cache-Control "no-cache, no-store, must-revalidate";
     }
 
+    location = /studio {
+        return 308 /studio/;
+    }
+
+    location ^~ /studio/ {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" always;
+        try_files $uri $uri/index.html =404;
+    }
+
+    location = /internal/studio-data {
+        add_header Cache-Control "no-store" always;
+        add_header Content-Security-Policy "frame-ancestors 'self'" always;
+        try_files /index.html =404;
+    }
+
     location / {
         # Do not probe $uri/ here. Vite emits real asset directories such as
         # /resource/, and that probe rewrites the SPA parent route /resource
@@ -221,5 +269,8 @@ server {
 
     location = /index.html {
         internal;
+        # SPA routes reach this exact location, bypassing the HTML regex.
+        # An old entry page can reference chunks removed by the next release.
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
     }
 }

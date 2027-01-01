@@ -2,11 +2,13 @@ import { logger } from "@/utils/logger";
 import type { App } from "vue";
 import { createI18n } from "vue-i18n";
 import { useAppStoreHook } from "@/store/modules/app";
+import { isDshStudio } from "@/utils/dshStudio";
 import defaultSettings from "@/settings";
 // 本地语言包（模块化结构）
 import zhCnLocale from "./zh-CN";
 
 const getInitialLocale = () => {
+  if (isDshStudio) return "zh-CN";
   if (typeof window === "undefined") {
     return defaultSettings.language;
   }
@@ -41,6 +43,8 @@ export const loadLanguageAsync = async (
   locale: string,
   options: { persistPreference?: boolean } = {}
 ) => {
+  // Simplified Chinese is bundled synchronously. Keep SSO and URL overrides out of storage.
+  if (isDshStudio) return;
   const appStore = useAppStoreHook();
   const persistPreference = options.persistPreference !== false;
 

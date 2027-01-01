@@ -1,3 +1,4 @@
+import { profileWriteErrorKey } from "@/views/settings/composables/profileWrite";
 import { ref, computed } from "vue";
 import type { Ref } from "vue";
 import { ElMessage } from "element-plus";
@@ -94,10 +95,16 @@ export const useBasicInfoForm = (deps: UseBasicInfoFormDeps) => {
       if (valid) {
         try {
           deps.isLoading.value = true;
-          await userStore.setUserInfo({ info: infoForm.value });
+          const updated = await userStore.setUserInfo({ info: infoForm.value });
+          if (!updated) {
+            ElMessage.error(t("request.profileWriteUnknown"));
+            return;
+          }
           ElMessage.success(t("homepage.edit.rules.success"));
-        } catch {
-          ElMessage.error(t("homepage.edit.rules.error1"));
+        } catch (error) {
+          ElMessage.error(
+            t(profileWriteErrorKey(error, "homepage.edit.rules.error1"))
+          );
         } finally {
           deps.isLoading.value = false;
         }

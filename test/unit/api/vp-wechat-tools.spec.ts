@@ -166,15 +166,6 @@ describe("Wechat API", () => {
       expect.objectContaining({ url: "/v1/wechat/link", method: "post" })
     );
   });
-
-  it("register calls POST /v1/wechat/register", async () => {
-    await wechatApi.register({ code: "reg-code" } as Parameters<
-      typeof wechatApi.register
-    >[0]);
-    expect(request).toHaveBeenCalledWith(
-      expect.objectContaining({ url: "/v1/wechat/register", method: "post" })
-    );
-  });
 });
 
 // ============================================================

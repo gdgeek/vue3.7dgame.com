@@ -1,6 +1,38 @@
 // common translations for en-US
 export default {
+  tools: {
+    partialAnimations:
+      "Some model animations could not be listed. Other blocks are still available.",
+    catalog: "Loading tools…",
+    access: "Checking access…",
+    connecting: "Connecting to the plugin…",
+    partial: "Some tools are missing",
+    partialHint: "The tool list could not be loaded in full. Try again.",
+    refresh: "Refresh plugins",
+    refreshed: "Plugin list refreshed",
+    menuRetry: "Retry loading tools",
+    degraded: "This plugin is temporarily unavailable. Try again.",
+    failed: "Couldn’t load the plugin",
+    timeout: "The plugin didn’t respond",
+    timeoutHint: "Check your connection or the plugin service and try again.",
+    forbidden: "Access denied",
+    rootOnly: "Only the root account can open this plugin.",
+    forbiddenHint: "This account doesn’t have access to the plugin.",
+    unavailable: "Plugin unavailable",
+    unavailableHint: "This plugin is not registered in this environment.",
+    select: "Select a tool in the sidebar.",
+    retry: "Retry",
+    filterScene: "Filter by scene",
+    filterEntity: "Filter by entity",
+    listFailed: "Couldn’t load the list",
+    listHint: "Data is temporarily unavailable. Try again.",
+    loading: "Loading…",
+    noResults: "No matches",
+    noResultsHint: "Try different keywords or adjust the filters.",
+  },
   common: {
+    routeLoadFailed:
+      "This page could not load. Check your connection and try again.",
     appUpdate: {
       available:
         "A new version is available. Save or export local edits, resolve pending operations and close the runtime before reloading manually. Rediscover WebMCP tools afterwards.",
@@ -59,9 +91,18 @@ export default {
         "Reading or verification failed. Retry reading only; this does not republish or substitute the current snapshot.",
     },
     editorLoading: {
+      preparing: {
+        scene: "Preparing your scene",
+        entity: "Preparing your entity",
+        script: "Preparing your script",
+      },
+      layoutReady: "You can adjust the layout now",
+      previewRecoveryFailed:
+        "Could not read your latest edits. The current view is still open. Please try again.",
+      transformHint: "Saving will be available when loading finishes.",
       progressLabel: "Resource loading progress",
       count: "Completed {completed} / {total} items",
-      workFailed: "Loading did not finish. Please reload.",
+      workFailed: "Try again or check your connection.",
       stages: {
         connecting: "Connecting to the editor",
         data: "Reading scene / entity data",
@@ -77,7 +118,7 @@ export default {
       },
       message: "Loading editor…",
       hint: "Editing, saving, running and scripts will be available when loading completes.",
-      failed: "The editor could not finish loading. Please retry.",
+      failed: "The editor couldn’t open",
       retry: "Reload editor",
     },
     editorSave: {
@@ -210,6 +251,7 @@ export default {
     adminCenter: "Admin Center",
     userManagement: "User Management",
     prefabManagement: "Prefab Management",
+    rootOnly: "Root only",
     tools: "Tools",
     logout: "Sign Out",
     logoutConfirmTitle: "Sign Out",
@@ -228,6 +270,7 @@ export default {
   },
   ui: {
     moreActions: "More actions",
+    toggleSidebar: "Toggle sidebar",
     personalSettings: "Personal Settings",
     user: "User",
     adminAccount: "Admin Account",
@@ -244,6 +287,10 @@ export default {
     selectAllPage: "Select Current Page",
     paginationPrev: "Previous",
     paginationNext: "Next",
+    paginationPage: "Page number",
+    clearFilters: "Clear filters",
+    chooseCover: "Choose cover",
+    selectItem: "Select {name}",
     paginationPrefix: "Page",
     paginationSuffix: "of {total}",
     batchDownload: "Batch Download",
@@ -310,6 +357,8 @@ export default {
     position: "Position",
   },
   request: {
+    profileWriteUnknown:
+      "Save status unknown. Refresh to check your profile before submitting again.",
     loginExpired: "Login expired, please log in again",
     networkError: "Network error, please check your internet connection",
     serverError: "Internal server error, please try again later",

@@ -1,3 +1,4 @@
+import { isDshStudio, fixedPreference } from "@/utils/dshStudio";
 import defaultSettings from "@/settings";
 
 // 导入 Element Plus 中英文语言包
@@ -9,12 +10,20 @@ import { SidebarStatusEnum } from "@/enums/SidebarStatusEnum";
 // setup
 export const useAppStore = defineStore("app", () => {
   // state
-  const device = useStorage("device", DeviceEnum.DESKTOP);
+  // Viewport dimensions belong to this tab, not to the shared account.
+  const device = ref<string>(DeviceEnum.DESKTOP);
   const size = useStorage("size", defaultSettings.size);
-  const language = useStorage("language", defaultSettings.language, undefined, {
-    writeDefaults: false,
-  });
-  const sidebarStatus = useStorage("sidebarStatus", SidebarStatusEnum.CLOSED);
+  const language = isDshStudio
+    ? fixedPreference("zh-CN")
+    : useStorage("language", defaultSettings.language, undefined, {
+        writeDefaults: false,
+      });
+  const sidebarStatus = useStorage<string>(
+    "sidebarStatus",
+    SidebarStatusEnum.OPENED,
+    undefined,
+    { writeDefaults: false }
+  );
   const locale = ref<typeof zhCn | Record<string, unknown>>(zhCn); // 默认使用中文
 
   const sidebar = reactive({
@@ -24,27 +33,30 @@ export const useAppStore = defineStore("app", () => {
   const activeTopMenuPath = useStorage("activeTopMenuPath", "");
 
   // actions
+  function setSidebar(opened: boolean) {
+    sidebar.opened = opened;
+    if (device.value === DeviceEnum.DESKTOP) {
+      sidebarStatus.value = opened
+        ? SidebarStatusEnum.OPENED
+        : SidebarStatusEnum.CLOSED;
+    }
+  }
   function toggleSidebar() {
-    sidebar.opened = !sidebar.opened;
-    sidebarStatus.value = sidebar.opened
-      ? SidebarStatusEnum.OPENED
-      : SidebarStatusEnum.CLOSED;
+    setSidebar(!sidebar.opened);
   }
-
   function closeSideBar() {
-    sidebar.opened = false;
-    sidebarStatus.value = SidebarStatusEnum.CLOSED;
+    setSidebar(false);
   }
-
   function openSideBar() {
-    sidebar.opened = true;
-    sidebarStatus.value = SidebarStatusEnum.OPENED;
+    setSidebar(true);
   }
-
   function toggleDevice(val: string) {
+    if (device.value === val) return;
     device.value = val;
+    sidebar.opened =
+      val === DeviceEnum.DESKTOP &&
+      sidebarStatus.value === SidebarStatusEnum.OPENED;
   }
-
   function changeSize(val: string) {
     size.value = val;
   }
@@ -54,6 +66,7 @@ export const useAppStore = defineStore("app", () => {
    * @param val
    */
   async function changeLanguage(val: string) {
+    if (isDshStudio) return;
     language.value = val;
     switch (val) {
       case "en-US":

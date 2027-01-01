@@ -46,39 +46,6 @@
   }
 }
 
-.theme-cyber-tech {
-  .header-actions {
-    .icon-btn {
-      color: #8ba3ad !important;
-
-      &:hover {
-        color: #00f2ff !important;
-        background: rgb(0 242 255 / 10%) !important;
-      }
-    }
-
-    .theme-dropdown .el-dropdown-menu,
-    .language-dropdown .el-dropdown-menu {
-      background: rgb(11 14 20 / 95%) !important;
-      backdrop-filter: blur(20px) !important;
-      border: 1px solid rgb(0 242 255 / 20%) !important;
-    }
-  }
-}
-
-.theme-deep-space {
-  .header-actions {
-    .icon-btn {
-      color: #b0b3b8 !important;
-
-      &:hover {
-        color: #2d68ff !important;
-        background: #1c2128 !important;
-      }
-    }
-  }
-}
-
 // ============================================
 // 登录页面主题适配（基础样式）
 // ============================================
@@ -175,28 +142,5 @@
     .menu-divider {
       background: var(--border-color) !important;
     }
-  }
-}
-
-.theme-cyber-tech {
-  .user-dropdown .dropdown-menu {
-    background: rgb(11 14 20 / 95%) !important;
-    backdrop-filter: blur(20px) !important;
-    border: 1px solid rgb(0 242 255 / 20%) !important;
-  }
-}
-
-.theme-neo-brutalism {
-  .user-dropdown .dropdown-menu {
-    background: #fff !important;
-    border: 3px solid #000 !important;
-    box-shadow: 5px 5px 0 #000 !important;
-  }
-}
-
-.theme-deep-space {
-  .user-dropdown .dropdown-menu {
-    background: #151921 !important;
-    border: 1px solid #21262d !important;
   }
 }

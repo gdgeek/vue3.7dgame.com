@@ -18,6 +18,9 @@ export function useEditorLoading(options: {
   target: () => unknown;
   probe: () => Promise<Record<string, unknown>>;
   timeoutMs?: number;
+  fastStart?: boolean;
+  onTimeout?: () => void;
+  onConnectionDelay?: () => boolean;
 }) {
   const status = ref<"loading" | "ready" | "error">("loading");
   const error = ref<string | null>(null);
@@ -37,6 +40,27 @@ export function useEditorLoading(options: {
     status.value = "error";
     progress.value = { ...progress.value, phase: "error" };
   };
+  const armDeadline = (connecting = false) => {
+    clearTimeout(deadline);
+    const current = generation;
+    deadline = setTimeout(
+      () => {
+        if (current !== generation || !active) return;
+        if (
+          connecting &&
+          !options.initialized() &&
+          options.onConnectionDelay?.()
+        ) {
+          // Remounting synchronously starts a new target and deadline.
+          if (current === generation) armDeadline(true);
+          return;
+        }
+        fail("timeout");
+        options.onTimeout?.();
+      },
+      options.timeoutMs ?? (connecting ? 15_000 : 60_000)
+    );
+  };
   const start = () => {
     stop();
     if (!active) return;
@@ -46,7 +70,8 @@ export function useEditorLoading(options: {
       options.initialized() ? "initializing" : "connecting"
     );
     const current = generation;
-    deadline = setTimeout(() => fail("timeout"), options.timeoutMs ?? 60000);
+    armDeadline(!options.initialized());
+    let interval = options.fastStart ? 80 : 500;
     const check = async () => {
       if (current !== generation || !options.initialized()) return;
       try {
@@ -77,12 +102,21 @@ export function useEditorLoading(options: {
       } catch {
         if (current !== generation) return;
       }
-      poll = setTimeout(check, 500);
+      poll = setTimeout(check, interval);
+      interval = Math.min(interval * 2, 500);
     };
     if (options.initialized()) poll = setTimeout(check, 0);
   };
   const ready = computed(
     () => options.initialized() && status.value === "ready"
+  );
+  const previewEditable = computed(
+    () =>
+      options.initialized() &&
+      status.value === "loading" &&
+      progress.value.previewEditable === true &&
+      (progress.value.phase === "assets" ||
+        progress.value.phase === "finishing")
   );
   const getState = () => ({
     ready: ready.value,
@@ -116,10 +150,16 @@ export function useEditorLoading(options: {
     stop();
   });
   const setPhase = (phase: EditorLoadPhase) => {
+    if (phase === "data" && active) {
+      status.value = "loading";
+      error.value = null;
+      armDeadline();
+    }
     progress.value = emptyEditorProgress(phase);
   };
   return {
     ready,
+    previewEditable,
     status,
     error,
     progress,

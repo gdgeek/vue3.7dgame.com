@@ -16,7 +16,7 @@
       <br />
 
       <el-button
-        icon="box"
+        :icon="Box"
         @click="selecteModel"
         size="small"
         style="width: 100%"
@@ -28,7 +28,7 @@
   <div v-else>
     <el-card class="box-card">
       <el-button
-        icon="box"
+        :icon="Box"
         @click="selecteModel"
         size="small"
         style="width: 100%"
@@ -40,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import { Box } from "@element-plus/icons-vue";
 const resourceDialog = ref<InstanceType<typeof ResourceDialog> | null>(null);
 import { logger } from "@/utils/logger";
 import ResourceDialog from "@/components/MrPP/ResourceDialog.vue";

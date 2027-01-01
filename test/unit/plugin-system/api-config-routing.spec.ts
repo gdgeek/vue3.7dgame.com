@@ -45,7 +45,7 @@ describe("web api-config routing semantics", () => {
       "utf-8"
     );
 
-    expect(source).toContain("getSystemAdminPluginList()");
+    expect(source).toContain("getSystemAdminPluginList(signal)");
     expect(source).not.toContain('request.get("/v1/plugin/list"');
   });
 

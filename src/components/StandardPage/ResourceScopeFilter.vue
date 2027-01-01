@@ -1,5 +1,9 @@
 <template>
-  <div class="resource-scope-filter">
+  <div
+    class="resource-scope-filter"
+    @focusin.capture="requestScenes"
+    @pointerdown.capture="requestScenes"
+  >
     <el-select
       v-if="showSceneSelect"
       :model-value="sceneId ?? undefined"
@@ -8,7 +12,7 @@
       clearable
       filterable
       :loading="loadingScenes || loadingSceneDetail"
-      :placeholder="'按场景筛选'"
+      :placeholder="$t('tools.filterScene')"
       popper-class="resource-scope-select-popper"
       @change="
         (value: number | null | undefined) =>
@@ -31,7 +35,7 @@
       clearable
       filterable
       :loading="loadingEntityDetail"
-      :placeholder="'按实体筛选'"
+      :placeholder="$t('tools.filterEntity')"
       popper-class="resource-scope-select-popper"
       @change="
         (value: number | null | undefined) =>
@@ -59,7 +63,7 @@ type EntityOption = {
   name: string;
 };
 
-defineProps<{
+const props = defineProps<{
   mode: "all" | "scene";
   sceneId: number | null;
   entityId: number | null;
@@ -73,9 +77,14 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{
+  (e: "request-scenes"): void;
   (e: "scene-change", value: number | null): void;
   (e: "entity-change", value: number | null): void;
 }>();
+
+function requestScenes() {
+  if (!props.loadingScenes) emit("request-scenes");
+}
 </script>
 
 <style scoped lang="scss">

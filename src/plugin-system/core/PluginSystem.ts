@@ -1,5 +1,9 @@
 import { createLogger } from "@/utils/logger";
-import { PluginRegistry } from "@/plugin-system/core/PluginRegistry";
+import {
+  PluginRegistry,
+  sameManifest,
+} from "@/plugin-system/core/PluginRegistry";
+import { PluginMount, type MountResult } from "./PluginMount";
 import { PluginLoader } from "@/plugin-system/core/PluginLoader";
 import type { PluginLoadOptions } from "@/plugin-system/core/PluginLoader";
 import { MessageBus } from "@/plugin-system/core/MessageBus";
@@ -15,6 +19,7 @@ import type {
   PluginState,
   PluginInfo,
   PluginManifest,
+  PluginsConfig,
   PluginMessage,
 } from "@/plugin-system/types";
 
@@ -94,7 +99,7 @@ const VALID_TRANSITIONS: ReadonlyMap<
   ReadonlySet<PluginState>
 > = new Map<PluginState, ReadonlySet<PluginState>>([
   ["unloaded", new Set(["loading"])],
-  ["loading", new Set(["active", "error"])],
+  ["loading", new Set(["active", "unloaded", "error"])],
   ["active", new Set(["unloaded", "error"])],
   ["error", new Set(["loading", "unloaded"])],
 ]);
@@ -177,6 +182,7 @@ export class PluginSystem {
 
   /** PLUGIN_READY message unsubscribe handle */
   private readyUnsubscribe: (() => void) | null = null;
+  private initAckUnsubscribe: Unsubscribe | null = null;
 
   /** TOKEN_REFRESH_REQUEST message unsubscribe handle */
   private tokenRefreshUnsubscribe: (() => void) | null = null;
@@ -191,8 +197,8 @@ export class PluginSystem {
   private pendingRoleWriteHandoffs: Map<string, PendingRoleWriteHandoff> =
     new Map();
 
-  /** First accepted handshake per load epoch; null marks a legacy handshake. */
-  private handshakeSessions: Map<string, string | null> = new Map();
+  private readonly mounts = new Map<string, PluginMount>();
+  private catalogRevision = 0;
 
   /** Whether initialize() has been called */
   private initialized = false;
@@ -220,7 +226,7 @@ export class PluginSystem {
    * 并发安全：多个调用方同时 await initialize() 时，只会执行一次初始化逻辑，
    * 所有调用方都会等待同一个 promise 完成。
    */
-  async initialize(): Promise<void> {
+  async initialize(onLocal?: (config: PluginsConfig) => void): Promise<void> {
     if (this.initialized) {
       logger.warn("PluginSystem already initialized");
       return;
@@ -231,48 +237,106 @@ export class PluginSystem {
       return this.initPromise;
     }
 
-    this.initPromise = this._doInitialize();
+    const promise = this.readCatalog(this.catalogRevision, onLocal);
+    this.initPromise = promise;
     try {
-      await this.initPromise;
+      await promise;
     } finally {
-      this.initPromise = null;
+      if (this.initPromise === promise) this.initPromise = null;
     }
   }
 
-  private async _doInitialize(): Promise<void> {
-    logger.info("Initializing PluginSystem...");
+  get incompleteConfig() {
+    return this.configService.incomplete;
+  }
 
-    const config = await this.configService.loadConfig();
+  /** Recover only missing sources. Do not restart a healthy iframe. */
+  async recoverConfig(refreshApi = false) {
+    if (this.initPromise) return this.initPromise;
+    if (refreshApi) this.configService.invalidateApi();
+    if (!this.incompleteConfig) return;
+    this.initialized = false;
+    await this.initialize();
+  }
 
-    // Register all enabled plugins from config
-    for (const manifest of config.plugins) {
-      if (!manifest.enabled) {
-        logger.debug(`Skipping disabled plugin: ${manifest.id}`);
-        continue;
-      }
+  /** Clear the principal-specific registry without losing view subscriptions. */
+  invalidateCatalog() {
+    this.catalogRevision++;
+    this.initPromise = null;
+    this.initialized = false;
+    this.configService.clearCache();
+    this.pendingRoleWriteHandoffs.clear();
+    for (const id of this.plugins.keys()) {
+      this.detach(id, "cancelled");
+      this.registry.unregister(id);
+    }
+    this.plugins.clear();
+  }
 
+  private async readCatalog(
+    revision: number,
+    onLocal?: (config: PluginsConfig) => void
+  ) {
+    const config = await this.configService.loadConfig(
+      onLocal &&
+        ((local) => {
+          if (revision !== this.catalogRevision) return;
+          this.syncRegistry(local);
+          onLocal(local);
+        })
+    );
+    if (revision !== this.catalogRevision) return;
+    this.syncRegistry(config);
+    this.initialized = true;
+  }
+
+  private syncRegistry(config: PluginsConfig) {
+    // Recovery retains the original objects from the successful source.
+    // Remove stale bindings before accepting any new origin or access scope.
+    const enabled = new Map(
+      config.plugins.filter((p) => p.enabled).map((p) => [p.id, p])
+    );
+    for (const id of this.plugins.keys()) {
+      const next = enabled.get(id);
+      const current = this.registry.get(id);
+      // Re-reading the remote JSON creates new manifest objects. Only a
+      // complete match (including origin, configuration and scope) can reuse
+      // the prior authenticated window.
+      if (next && current && sameManifest(next, current)) continue;
+      this.detach(id, "cancelled");
+      this.pendingRoleWriteHandoffs.delete(id);
+      this.registry.unregister(id);
+      this.plugins.delete(id);
+    }
+    for (const manifest of enabled.values()) {
+      if (this.plugins.has(manifest.id)) continue;
       try {
         this.registry.register(manifest);
         this.plugins.set(manifest.id, this.createPluginInfo(manifest));
-        logger.info(
-          `[${new Date().toISOString()}] Plugin "${manifest.id}" state: unloaded`
-        );
       } catch (err) {
         logger.error(`Failed to register plugin "${manifest.id}":`, err);
       }
     }
+    if (!this.readyUnsubscribe) this.bindListeners();
+  }
 
+  private bindListeners() {
     // Listen for token changes and broadcast to all active plugins
-    this.tokenUnsubscribe = this.authService.onTokenChange((token) => {
-      signalSensitiveRuntimeActivity();
-      this.pendingRoleWriteHandoffs.clear();
-      logger.info("Token changed, broadcasting TOKEN_UPDATE to active plugins");
-      this.broadcastAfterHandshake({
-        type: "TOKEN_UPDATE",
-        id: `token-update-${Date.now()}`,
-        payload: { token: token ?? "" },
-      });
-    });
+    this.tokenUnsubscribe = this.authService.onTokenChange(
+      (token) => {
+        signalSensitiveRuntimeActivity();
+        this.pendingRoleWriteHandoffs.clear();
+        logger.info(
+          "Token changed, broadcasting TOKEN_UPDATE to active plugins"
+        );
+        this.broadcastAfterHandshake({
+          type: "TOKEN_UPDATE",
+          id: `token-update-${Date.now()}`,
+          payload: { token: token ?? "" },
+        });
+      },
+      () => this.invalidateCatalog()
+    );
 
     // Listen for PLUGIN_READY messages from plugins
     this.readyUnsubscribe = this.messageBus.onMessageType(
@@ -280,6 +344,10 @@ export class PluginSystem {
       (pluginId, message) => {
         this.handlePluginReady(pluginId, message);
       }
+    );
+    this.initAckUnsubscribe = this.messageBus.onMessageType(
+      "INIT_ACK",
+      (pluginId, message) => this.handleInitAck(pluginId, message)
     );
 
     // Refresh through authClient. A successful refresh synchronously emits a
@@ -328,65 +396,45 @@ export class PluginSystem {
         this.handleRoleWriteHandoffClaim(pluginId, message.payload);
       }
     );
-
-    this.initialized = true;
-    logger.info("PluginSystem initialized successfully");
   }
 
-  /**
-   * 加载并挂载插件 iframe。
-   *
-   * 状态转换：unloaded → loading → active（或 → error）
-   * 当前 active 表示宿主已挂载 iframe 并建立消息连接；
-   * 插件业务初始化仍由 PLUGIN_READY → INIT 完成。
-   *
-   * @param pluginId  插件唯一标识
-   * @param container 挂载 iframe 的 DOM 容器
-   * @param options   可选的 lang/theme 参数
-   */
+  /** Mount only. The frame remains loading until its own READY → INIT. */
   async loadPlugin(
     pluginId: string,
     container: HTMLElement,
-    options?: PluginLoadOptions
+    options?: PluginLoadOptions,
+    hasAccess?: () => boolean
   ): Promise<void> {
-    const pluginInfo = this.plugins.get(pluginId);
-    if (!pluginInfo) {
+    if (!this.plugins.has(pluginId))
       throw new Error(`Plugin "${pluginId}" is not registered`);
-    }
-
     const manifest = this.registry.get(pluginId);
-    if (!manifest) {
+    if (!manifest)
       throw new Error(`Plugin manifest not found for "${pluginId}"`);
-    }
-
-    logger.debug(`loadPlugin("${pluginId}") start`);
-
-    // Transition: current → loading
     this.transitionState(pluginId, "loading");
-
-    // A successful state transition starts a new load epoch. Only the first
-    // valid PLUGIN_READY observed during this epoch may establish trust.
-    this.handshakeSessions.delete(pluginId);
-
-    let registeredIframe: HTMLIFrameElement | undefined;
-
+    const mount = new PluginMount(() => {
+      if (this.mounts.get(pluginId) !== mount) return;
+      this.detach(
+        pluginId,
+        mount.pendingSession === undefined ? "timeout" : "init-timeout"
+      );
+      this.transitionState(pluginId, "error", "Plugin handshake timed out");
+    }, hasAccess);
+    this.mounts.set(pluginId, mount);
     try {
       if (!isCurrentHostAllowed(manifest)) {
-        const errorMessage = `Current host origin "${window.location.origin}" is not allowed for plugin "${pluginId}"`;
-        this.transitionState(pluginId, "error", errorMessage);
-        logger.warn(errorMessage);
-        throw new Error(errorMessage);
+        throw new Error(
+          `Current host origin "${window.location.origin}" is not allowed for plugin "${pluginId}"`
+        );
       }
-
       const loaded = await this.loader.load(
         pluginId,
         manifest,
         container,
         options,
-        // Register in MessageBus as soon as the iframe is mounted into the host DOM,
-        // so PLUGIN_READY from the plugin is not discarded.
         (iframe) => {
-          registeredIframe = iframe;
+          if (this.mounts.get(pluginId) !== mount)
+            throw new DOMException("Mount superseded", "AbortError");
+          mount.iframe = iframe;
           this.messageBus.registerPlugin(
             pluginId,
             iframe,
@@ -394,81 +442,61 @@ export class PluginSystem {
           );
         }
       );
-
-      logger.debug(
-        `loadPlugin("${pluginId}") iframe mounted, origin=${loaded.origin}`
-      );
-
-      // PLUGIN_READY can arrive immediately after iframe navigation starts.
-      // Avoid a second loading → active transition if the handshake won that race.
-      if (pluginInfo.state === "loading") {
-        this.transitionState(pluginId, "active");
+      if (this.mounts.get(pluginId) === mount) {
+        mount.iframe = loaded.iframe;
+        loaded.state = mount.session === undefined ? "loading" : "active";
       }
-
-      // Do NOT proactively send INIT here — the iframe may not have finished
-      // loading its JS bundle yet. Instead, wait for PLUGIN_READY from the plugin,
-      // which is handled by handlePluginReady → sendInitToPlugin.
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : String(err);
-
-      // A failed load ends the epoch even if PLUGIN_READY raced ahead of the
-      // loader promise and completed a handshake first.
-      this.handshakeSessions.delete(pluginId);
-
-      if (registeredIframe) {
-        this.messageBus.unregisterPlugin(pluginId);
-        if (this.loader.isLoaded(pluginId)) {
-          this.loader.unload(pluginId);
-        } else {
-          registeredIframe.remove();
-        }
+      if (this.mounts.get(pluginId) === mount) {
+        logger.error(`Plugin "${pluginId}" could not be mounted`);
+        this.detach(pluginId, "failed");
+        this.transitionState(
+          pluginId,
+          "error",
+          err instanceof Error ? err.message : String(err)
+        );
       }
-
-      // Transition: loading → error
-      const alreadyInErrorState = pluginInfo.state === "error";
-      if (!alreadyInErrorState) {
-        this.transitionState(pluginId, "error", errorMessage);
-      }
-
-      logger.error(`Failed to load plugin "${pluginId}":`, err);
       throw err;
     }
   }
 
-  /**
-   * 卸载插件（销毁 iframe，清理资源）。
-   *
-   * 状态转换：active → unloaded 或 error → unloaded
-   */
-  async unloadPlugin(pluginId: string): Promise<void> {
-    const pluginInfo = this.plugins.get(pluginId);
-    if (!pluginInfo) {
-      logger.warn(`Cannot unload: plugin "${pluginId}" not registered`);
-      return;
-    }
+  waitForReady(pluginId: string): Promise<MountResult> {
+    const mount = this.mounts.get(pluginId);
+    if (mount) return mount.result;
+    return Promise.resolve(
+      this.plugins.get(pluginId)?.state === "error" ? "failed" : "cancelled"
+    );
+  }
 
-    if (pluginInfo.state === "unloaded") {
-      logger.warn(`Plugin "${pluginId}" is already unloaded`);
-      return;
+  private detach(pluginId: string, result: Exclude<MountResult, "ready">) {
+    const mount = this.mounts.get(pluginId);
+    if (!mount) return;
+    // Close the message boundary before DOM teardown. A failed DESTROY
+    // notification cannot keep a stale frame or timer alive.
+    if (mount.session !== undefined || mount.waitingForAck) {
+      try {
+        this.messageBus.sendToPlugin(
+          pluginId,
+          this.bindHandshakeSession(pluginId, {
+            type: "DESTROY",
+            id: `destroy-${pluginId}-${Date.now()}`,
+          })
+        );
+      } catch {
+        logger.warn("Plugin frame was already detached");
+      }
     }
-
-    // Send DESTROY message before unloading
-    if (pluginInfo.state === "active") {
-      this.sendAfterHandshake(pluginId, {
-        type: "DESTROY",
-        id: `destroy-${pluginId}-${Date.now()}`,
-      });
-    }
-
-    // Close the trust boundary before removing the iframe so late messages
-    // cannot be routed during teardown.
+    this.mounts.delete(pluginId);
+    mount.finish(result);
     this.messageBus.unregisterPlugin(pluginId);
-    this.handshakeSessions.delete(pluginId);
+    if (this.loader.isLoaded(pluginId)) this.loader.unload(pluginId);
+    else mount.iframe?.remove();
+  }
 
-    // Unload iframe
-    this.loader.unload(pluginId);
-
-    // Transition to unloaded
+  async unloadPlugin(pluginId: string): Promise<void> {
+    const info = this.plugins.get(pluginId);
+    if (!info || info.state === "unloaded") return;
+    this.detach(pluginId, "cancelled");
     this.transitionState(pluginId, "unloaded");
   }
 
@@ -495,14 +523,7 @@ export class PluginSystem {
   async destroy(): Promise<void> {
     logger.info("Destroying PluginSystem...");
 
-    // Unload all active/error plugins
-    const unloadPromises: Promise<void>[] = [];
-    for (const [pluginId, info] of this.plugins) {
-      if (info.state !== "unloaded") {
-        unloadPromises.push(this.unloadPlugin(pluginId));
-      }
-    }
-    await Promise.all(unloadPromises);
+    this.invalidateCatalog();
 
     // Cleanup subscriptions
     if (this.tokenUnsubscribe) {
@@ -513,6 +534,8 @@ export class PluginSystem {
       this.readyUnsubscribe();
       this.readyUnsubscribe = null;
     }
+    this.initAckUnsubscribe?.();
+    this.initAckUnsubscribe = null;
     if (this.tokenRefreshUnsubscribe) {
       this.tokenRefreshUnsubscribe();
       this.tokenRefreshUnsubscribe = null;
@@ -537,11 +560,6 @@ export class PluginSystem {
     // Destroy sub-modules
     this.messageBus.destroy();
     this.authService.destroy();
-
-    this.handshakeSessions.clear();
-    this.plugins.clear();
-    this.pendingRoleWriteHandoffs.clear();
-    this.initialized = false;
 
     logger.info("PluginSystem destroyed");
   }
@@ -625,42 +643,90 @@ export class PluginSystem {
 
   /** Handle the first valid PLUGIN_READY in the current load epoch. */
   private handlePluginReady(pluginId: string, message: PluginMessage): void {
-    const info = this.plugins.get(pluginId);
-    if (!info) {
-      logger.warn(`Received PLUGIN_READY from unknown plugin: ${pluginId}`);
+    const mount = this.mounts.get(pluginId);
+    if (
+      !mount?.iframe ||
+      mount.session !== undefined ||
+      mount.pendingSession !== undefined
+    )
       return;
-    }
-
-    if (info.state !== "loading" && info.state !== "active") {
-      logger.warn(
-        `Ignoring PLUGIN_READY from plugin "${pluginId}" in state "${info.state}"`
-      );
-      return;
-    }
-
-    if (this.handshakeSessions.has(pluginId)) {
-      logger.debug(
-        `Ignoring repeated PLUGIN_READY in the current load epoch from "${pluginId}"`
-      );
-      return;
-    }
-
     const candidate = readHandshakeSession(message);
-    if (candidate.present && !candidate.valid) {
-      logger.warn(
-        `Ignoring PLUGIN_READY with an invalid handshake session from "${pluginId}"`
-      );
+    if (candidate.present && !candidate.valid) return;
+    if (message.payload?.initAck === true) {
+      if (message.id.length > 256) return;
+      mount.initRequestId = message.id;
+    }
+    mount.pendingSession = candidate.value;
+    this.resumeAfterAuthorization(pluginId);
+  }
+
+  private handleInitAck(pluginId: string, message: PluginMessage) {
+    const mount = this.mounts.get(pluginId);
+    if (
+      !mount?.waitingForAck ||
+      !mount.initRequestId ||
+      message.requestId !== mount.initRequestId ||
+      !mount.hasAccess()
+    )
+      return;
+    const session = readHandshakeSession(message);
+    if (
+      (session.present && !session.valid) ||
+      session.value !== mount.pendingSession
+    )
+      return;
+    this.completeHandshake(pluginId, mount);
+  }
+
+  /** Re-check the live mount. Only the handshake nonce or a refresh flag
+   * waits here, never a credential belonging to a prior access revision. */
+  resumeAfterAuthorization(pluginId: string): void {
+    const mount = this.mounts.get(pluginId);
+    if (!mount?.iframe || !mount.hasAccess()) return;
+    if (mount.session !== undefined) {
+      if (!mount.needsToken) return;
+      const token = this.authService.getAccessToken();
+      if (token)
+        this.sendAfterHandshake(pluginId, {
+          type: "TOKEN_UPDATE",
+          id: `token-update-${Date.now()}`,
+          payload: { token },
+        });
       return;
     }
-
-    const handshakeSession = candidate.value;
-    // Only transition if still loading (proactive path already sets active)
-    if (info.state === "loading") {
-      this.transitionState(pluginId, "active");
+    if (mount.pendingSession === undefined) return;
+    try {
+      this.sendInitToPlugin(
+        pluginId,
+        mount.iframe,
+        mount.pendingSession ?? undefined,
+        mount.initRequestId
+      );
+    } catch {
+      this.detach(pluginId, "failed");
+      this.transitionState(pluginId, "error", "Could not initialize plugin");
+      return;
     }
+    if (mount.initRequestId) {
+      // Never cache a token for retransmission. Resolve it again only after
+      // checking the very same mount and the current access decision.
+      mount.waitForAck(() => {
+        if (this.mounts.get(pluginId) === mount)
+          this.resumeAfterAuthorization(pluginId);
+      });
+      return;
+    }
+    this.completeHandshake(pluginId, mount);
+  }
 
-    this.handshakeSessions.set(pluginId, handshakeSession);
-    this.sendInitToPlugin(pluginId, handshakeSession ?? undefined);
+  private completeHandshake(pluginId: string, mount: PluginMount) {
+    mount.session = mount.pendingSession;
+    mount.pendingSession = undefined;
+    this.transitionState(pluginId, "active");
+    const loaded = this.loader.getLoaded(pluginId);
+    if (loaded) loaded.state = "active";
+    mount.finish("ready");
+    if (mount.needsToken) this.resumeAfterAuthorization(pluginId);
     this.sendPendingRoleWriteHandoff(pluginId);
   }
 
@@ -781,36 +847,31 @@ export class PluginSystem {
     });
   }
 
-  /**
-   * Send INIT message to an already-registered plugin.
-   * Safe to call regardless of plugin state — no state transition performed.
-   */
-  private sendInitToPlugin(pluginId: string, handshakeSession?: string): void {
+  private sendInitToPlugin(
+    pluginId: string,
+    iframe: HTMLIFrameElement,
+    handshakeSession?: string,
+    requestId?: string
+  ): void {
     const manifest = this.registry.get(pluginId);
-    if (!manifest) {
-      logger.warn(`sendInit("${pluginId}") — no manifest found`);
-      return;
-    }
-
-    const iframe = this.loader.getIframe(pluginId);
-    if (!iframe) {
-      logger.warn(`sendInit("${pluginId}") — no iframe found`);
-      return;
-    }
-
+    const token = this.authService.getAccessToken();
+    if (!manifest || !token) throw new Error("Missing plugin or session");
     signalSensitiveRuntimeActivity();
-    const token = this.authService.getAccessToken() || "";
-    logger.debug(
-      `sendInit("${pluginId}") token=${token ? "(present)" : "(empty)"}`
+    this.loader.sendInitMessage(
+      iframe,
+      manifest,
+      token,
+      handshakeSession,
+      ...(requestId ? [requestId] : [])
     );
-    this.loader.sendInitMessage(iframe, manifest, token, handshakeSession);
   }
 
   private bindHandshakeSession(
     pluginId: string,
     message: PluginMessage
   ): PluginMessage {
-    const handshakeSession = this.handshakeSessions.get(pluginId);
+    const mount = this.mounts.get(pluginId);
+    const handshakeSession = mount?.session ?? mount?.pendingSession;
     if (!handshakeSession) {
       return message;
     }
@@ -825,10 +886,17 @@ export class PluginSystem {
   }
 
   private sendAfterHandshake(pluginId: string, message: PluginMessage): void {
-    if (!this.handshakeSessions.has(pluginId)) {
+    const mount = this.mounts.get(pluginId);
+    if (mount?.waitingForAck && message.type === "TOKEN_UPDATE") {
+      mount.needsToken = true;
       return;
     }
-    if (message.type === "TOKEN_UPDATE") signalSensitiveRuntimeActivity();
+    if (mount?.session === undefined) return;
+    if (message.type === "TOKEN_UPDATE") {
+      mount.needsToken = !mount.hasAccess();
+      if (mount.needsToken) return;
+      signalSensitiveRuntimeActivity();
+    }
     this.messageBus.sendToPlugin(
       pluginId,
       this.bindHandshakeSession(pluginId, message)
@@ -836,7 +904,7 @@ export class PluginSystem {
   }
 
   private broadcastAfterHandshake(message: PluginMessage): void {
-    for (const pluginId of this.handshakeSessions.keys()) {
+    for (const pluginId of this.mounts.keys()) {
       this.sendAfterHandshake(pluginId, message);
     }
   }
@@ -845,11 +913,12 @@ export class PluginSystem {
     pluginId: string,
     message: PluginMessage
   ): boolean {
-    if (!this.handshakeSessions.has(pluginId)) {
+    const mount = this.mounts.get(pluginId);
+    if (mount?.session === undefined || !mount.hasAccess()) {
       return false;
     }
 
-    const expected = this.handshakeSessions.get(pluginId);
+    const expected = mount.session;
     const candidate = readHandshakeSession(message);
     if (expected === null) {
       return !candidate.present;

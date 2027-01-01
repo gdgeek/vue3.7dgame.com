@@ -224,6 +224,31 @@ describe("getTheme()", () => {
 // themes registry integrity
 // ---------------------------------------------------------------------------
 describe("themes registry", () => {
+  it("keeps the original domain style numbers and assigns standard number 7", () => {
+    expect(themes.slice(0, 7).map((theme) => theme.name)).toEqual([
+      "modern-blue",
+      "deep-space",
+      "cyber-tech",
+      "edu-friendly",
+      "neo-brutalism",
+      "minimal-pure",
+      "standard",
+    ]);
+    expect(themes.slice(0, 7).map((theme) => theme.displayName)).toEqual([
+      "日间模式",
+      "夜间模式",
+      "赛博科技",
+      "暖阳橙韵",
+      "新粗犷主义",
+      "极简纯净",
+      "标准",
+    ]);
+    expect(getTheme("standard")).toMatchObject({
+      displayName: "标准",
+      isDark: false,
+    });
+  });
+
   it("has at least one theme", () => {
     expect(themes.length).toBeGreaterThan(0);
   });
@@ -249,6 +274,38 @@ describe("themes registry", () => {
     const hasDark = themes.some((t) => t.isDark);
     expect(hasLight).toBe(true);
     expect(hasDark).toBe(true);
+  });
+});
+
+describe.each(themes)("$name theme contrast", ({ colors: c }) => {
+  function luminance(hex: string) {
+    const { r, g, b } = parseHex(hex);
+    const linear = (value: number) => {
+      const v = value / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  }
+
+  it.each([
+    [c.textPrimary, c.bgPage],
+    [c.primary, c.bgCard],
+    [c.textSecondary, c.bgPage],
+    [c.textSecondary, c.bgSidebar],
+    [c.textMuted, c.bgCard],
+    [c.textMuted, c.bgHover],
+    [c.textPrimary, c.bgActive],
+    [c.textInverse, c.primary],
+    [c.textInverse, c.primaryHover],
+    [c.success, c.successLight],
+    [c.warning, c.warningLight],
+    [c.danger, c.dangerLight],
+    [c.info, c.infoLight],
+  ])("keeps %s on %s readable at normal size", (text, background) => {
+    const [dark, light] = [luminance(text), luminance(background)].sort(
+      (a, b) => a - b
+    );
+    expect((light + 0.05) / (dark + 0.05)).toBeGreaterThanOrEqual(4.5);
   });
 });
 
