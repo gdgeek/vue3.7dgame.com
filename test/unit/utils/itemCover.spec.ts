@@ -3,12 +3,65 @@ import { getItemCoverUrl } from "@/utils/itemCover";
 
 const kinds = ["entity", "audio", "scene"] as const;
 
+function parseCover(url: string) {
+  return new DOMParser().parseFromString(
+    decodeURIComponent(url.slice(url.indexOf(",") + 1)),
+    "image/svg+xml"
+  );
+}
+
 describe("item cover themes", () => {
   it("keeps three distinct covers for the same ID in the cache", () => {
     const covers = kinds.map((kind) => getItemCoverUrl({ id: 502 }, kind));
     expect(new Set(covers).size).toBe(3);
     for (const [index, kind] of kinds.entries()) {
       expect(getItemCoverUrl({ id: "502" }, kind)).toBe(covers[index]);
+    }
+  });
+
+  it("gives an ID the same gentle tilt in all themes, in both directions across IDs", () => {
+    const angles = new Set<number>();
+    for (let id = 1; id <= 20; id++) {
+      const poses = kinds.map((kind) => {
+        const svg = parseCover(getItemCoverUrl({ id }, kind));
+        const transform = svg
+          .querySelector('g[transform^="rotate("]')
+          ?.getAttribute("transform");
+        const angle = Number(transform?.match(/^rotate\((-?\d+) 50 60\)/)?.[1]);
+        expect(Math.abs(angle)).toBeGreaterThanOrEqual(4);
+        expect(Math.abs(angle)).toBeLessThanOrEqual(10);
+        return angle;
+      });
+      expect(new Set(poses).size).toBe(1);
+      angles.add(poses[0]);
+    }
+    expect(Math.min(...angles)).toBeLessThan(0);
+    expect(Math.max(...angles)).toBeGreaterThan(0);
+    expect(angles.size).toBeGreaterThan(2);
+  });
+
+  it("turns accessories with the head and keeps the scenery still", () => {
+    for (const kind of kinds) {
+      const svg = parseCover(getItemCoverUrl({ id: 456 }, kind));
+      const head = svg.querySelector('g[transform^="rotate("]');
+      expect(
+        head?.querySelector('g[transform="translate(29 33)"]')
+      ).toBeTruthy();
+      if (kind === "audio") {
+        expect(head?.querySelectorAll("rect")).toHaveLength(2);
+        expect(head?.querySelector('path[stroke-width="5"]')).toBeTruthy();
+        expect(head?.contains(svg.querySelector("ellipse"))).toBe(false);
+      } else if (kind === "entity") {
+        expect(head?.querySelector('path[d^="M50 5l8"]')).toBeTruthy();
+        expect(head?.contains(svg.querySelector('path[d^="M17 20"]'))).toBe(
+          false
+        );
+      } else {
+        expect(head?.contains(svg.querySelector("circle"))).toBe(false);
+        expect(head?.contains(svg.querySelector('path[d^="M0 74"]'))).toBe(
+          false
+        );
+      }
     }
   });
 
@@ -52,10 +105,7 @@ describe.each(kinds)("%s covers", (kind) => {
       const url = getItemCoverUrl({ id }, kind);
       expect(url).toBe(getItemCoverUrl({ id: String(id) }, kind));
       expect(url).toMatch(/^data:image\/svg\+xml[;,]/);
-      const svg = new DOMParser().parseFromString(
-        decodeURIComponent(url.slice(url.indexOf(",") + 1)),
-        "image/svg+xml"
-      );
+      const svg = parseCover(url);
       expect(svg.documentElement.localName).toBe("svg");
       expect(svg.querySelector("metadata")?.textContent).toContain("Thumbs");
       expect(svg.querySelector("image, script, foreignObject")).toBeNull();
