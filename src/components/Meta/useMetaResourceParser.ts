@@ -4,6 +4,8 @@ import type { metaInfo } from "@/api/v1/meta";
 interface MetaNodeParameters {
   uuid: string;
   action?: string;
+  phrase?: unknown;
+  pinyin?: unknown;
   parameter?: unknown;
   name?: string;
   animations?: unknown;
@@ -27,6 +29,8 @@ interface MetaNode {
 export interface ActionInfo {
   uuid: string;
   name: string | null;
+  phrase?: string;
+  pinyin?: string;
   parameter: unknown;
   type: string | null;
   parentUuid?: string | null;
@@ -39,6 +43,7 @@ export interface EntityInfo {
   moved?: boolean;
   rotate?: boolean;
   hasTooltips?: boolean;
+  hasSubtitles?: boolean;
 }
 
 export interface MetaResourceIndex {
@@ -125,18 +130,34 @@ function parseAction(
   node: MetaNode | undefined,
   parentUuid?: string
 ): ActionInfo | null {
-  if (
-    !node ||
-    !node.parameters ||
-    typeof node.parameters.uuid !== "string" ||
-    typeof node.parameters.action === "undefined"
-  )
+  if (typeof node?.parameters?.uuid !== "string") return null;
+  const hasPhrase = Object.prototype.hasOwnProperty.call(
+    node.parameters,
+    "phrase"
+  );
+  const isCustomVoice =
+    node.type === "Voice" &&
+    (hasPhrase ||
+      Object.prototype.hasOwnProperty.call(node.parameters, "pinyin"));
+  const phrase = hasPhrase ? node.parameters.phrase : node.parameters.action;
+  if (typeof node.parameters.action === "undefined" && !isCustomVoice)
     return null;
   return {
     uuid: node.parameters.uuid,
     name: node.parameters.action ?? null,
     parameter: node.parameters.parameter ?? null,
     type: node.type ?? null,
+    // This is a display index only. Preserve custom-field presence, including
+    // invalid values, so Blockly never reinterprets them as an old action key.
+    ...(isCustomVoice
+      ? {
+          phrase: typeof phrase === "string" ? phrase : "",
+          pinyin:
+            typeof node.parameters.pinyin === "string"
+              ? node.parameters.pinyin
+              : "",
+        }
+      : {}),
     ...(node.type === "Tooltip" ? { parentUuid: parentUuid ?? null } : {}),
   };
 }
@@ -179,7 +200,12 @@ function parsePoint(node: MetaNode, type: PointType): EntityInfo {
 
 // Traverse once in display order. A malformed node must not hide its valid
 // children, siblings or the independently loaded event catalog.
-function walk(root: MetaNode, acc: MetaResourceIndex, onModel?: OnModel) {
+function walk(
+  root: MetaNode,
+  acc: MetaResourceIndex,
+  subtitles: ReadonlyMap<string, string>,
+  onModel?: OnModel
+) {
   const pending = [root];
   while (pending.length) {
     const node = pending.pop();
@@ -197,6 +223,13 @@ function walk(root: MetaNode, acc: MetaResourceIndex, onModel?: OnModel) {
       acc.entity.push(point);
       if (kind !== "entity") acc[kind].push(point);
       const id = node.parameters.resource;
+      if (
+        (kind === "video" || kind === "sound") &&
+        (typeof id === "number" || typeof id === "string")
+      ) {
+        point.hasSubtitles =
+          subtitles.get(String(id)) === (kind === "sound" ? "audio" : "video");
+      }
       if (
         kind === "polygen" &&
         (typeof id === "number" || typeof id === "string")
@@ -242,6 +275,14 @@ export function buildMetaResourceIndex(
         }
       : { inputs: [], outputs: [] },
   };
-  if (data) walk(data, index, onModel);
+  if (data) {
+    // The live API projects the binding onto each resource. Never infer it from stale editor metadata.
+    const subtitles = new Map<string, string>();
+    for (const item of Array.isArray(meta.resources) ? meta.resources : []) {
+      if (item?.hasSubtitle === true && item.id != null)
+        subtitles.set(String(item.id), item.type);
+    }
+    walk(data, index, subtitles, onModel);
+  }
   return index;
 }
