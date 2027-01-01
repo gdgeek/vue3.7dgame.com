@@ -35,10 +35,10 @@ defineProps<{ name: string }>();
 
     &::after {
       position: absolute;
-      top: 10px;
-      left: 17px;
-      width: 16px;
-      height: 5px;
+      top: 40%;
+      left: 45%;
+      width: 40%;
+      height: 20%;
       content: "";
       background: #202020;
       border-radius: 3px;

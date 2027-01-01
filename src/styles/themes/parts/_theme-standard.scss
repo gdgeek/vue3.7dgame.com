@@ -210,6 +210,18 @@ body.theme-standard .app-container:is(:not(.dark-theme), :has(.hero-section)) {
       padding-block: 104px 124px;
     }
 
+    .art-controls {
+      position: absolute;
+      bottom: 32px;
+      left: 60px;
+      margin: 0;
+
+      @media (width <= 1024px) {
+        position: static;
+        align-self: center;
+      }
+    }
+
     .hero-background,
     .decoration-elements {
       display: none;

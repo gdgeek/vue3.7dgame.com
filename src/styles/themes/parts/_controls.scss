@@ -1,5 +1,5 @@
-// 六套主视觉共用的控件。变量放在 body 上，使挂载到 body 的弹框和下拉保持同步。
-// 标准保持原排版。只有六套新版为原色素材绘制边框和衬底。
+// 变量放在 body 上，使挂载到 body 的弹框和下拉保持同步。
+// 标准保持原排版，其他主题为原色素材绘制边框和衬底。
 picture.site-mark,
 picture.art-media {
   display: contents;

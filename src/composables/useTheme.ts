@@ -317,8 +317,9 @@ function createTheme() {
   /**
    * 切换主题
    */
-  function setTheme(themeName: string) {
-    if (isDshStudio || !getTheme(themeName)) return;
+  function setTheme(name: string) {
+    const themeName = getTheme(name)?.name;
+    if (isDshStudio || !themeName) return;
 
     // 域名配置可能紧接着读取偏好，首次显式选择默认主题也需要同步保存。
     try {

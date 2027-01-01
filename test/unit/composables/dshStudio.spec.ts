@@ -180,8 +180,30 @@ describe("dsh2 创作窗口的显示偏好", () => {
     expect(location.search + location.hash).toBe(
       "?lang=zh-TW&theme=standard&keep=42#recent"
     );
-    browser.theme.setTheme("minimal-pure");
-    expect(document.body.dataset.theme).toBe("minimal-pure");
+    browser.theme.setTheme("edu-friendly");
+    expect(document.body.dataset.theme).toBe("edu-friendly");
     browser.stop();
   });
+
+  it.each(["链接", "本地偏好"])(
+    "普通浏览器将旧%s中的极简主题迁移为标准",
+    async (source) => {
+      if (source === "链接") {
+        localStorage.setItem("appTheme", "deep-space");
+        history.replaceState({}, "", "/?theme=minimal-pure");
+      } else {
+        localStorage.setItem("appTheme", "minimal-pure");
+      }
+      const browser = await boot(false);
+      await browser.domain.fetchDefaultInfo();
+      await nextTick();
+      expect(browser.theme.currentThemeName.value).toBe("standard");
+      expect(document.body.dataset.theme).toBe("standard");
+      expect(localStorage.getItem("appTheme")).toBe("standard");
+      expect(new URLSearchParams(location.search).get("theme")).toBe(
+        "standard"
+      );
+      browser.stop();
+    }
+  );
 });

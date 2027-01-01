@@ -17,7 +17,9 @@
     </div>
 
     <div :class="isStandardTheme ? 'hero-content' : 'art-shell'">
+      <!-- AOS 只识别新增的动画节点，切换布局时重新挂载标题和演示图。 -->
       <div
+        :key="isStandardTheme ? 'standard-text' : 'art-text'"
         :class="isStandardTheme ? 'hero-text' : 'art-intro'"
         :data-aos="isStandardTheme ? 'fade-up' : undefined"
         data-aos-delay="200"
@@ -64,31 +66,38 @@
         </div>
       </div>
 
-      <div v-if="!isStandardTheme" class="art-controls">
+      <div v-if="!isDshStudio" class="art-controls">
         <div
+          ref="themeOptions"
           class="art-options"
           role="group"
           :aria-label="$t('ui.switchTheme')"
         >
           <button
-            v-for="theme in illustratedThemes"
+            v-for="theme in availableThemes"
             :key="theme.name"
             type="button"
             :aria-pressed="currentThemeName === theme.name"
             :aria-label="theme.displayName"
             :title="theme.displayName"
-            @click="setTheme(theme.name)"
+            @click="selectTheme(theme.name)"
           >
-            <img :src="`/media/themes/${theme.name}-small.webp`" alt="" />
+            <ThemeMenuPreview :name="theme.name"></ThemeMenuPreview>
           </button>
         </div>
-        <button type="button" class="art-scroll" @click="scrollToFeatures">
+        <button
+          v-if="!isStandardTheme"
+          type="button"
+          class="art-scroll"
+          @click="scrollToFeatures"
+        >
           {{ $t("web.hero.scrollDown") }}
           <el-icon><ArrowDown></ArrowDown></el-icon>
         </button>
       </div>
 
       <div
+        :key="isStandardTheme ? 'standard-image' : 'art-image'"
         :class="isStandardTheme ? 'hero-image' : 'art-credits'"
         :data-aos="isStandardTheme ? 'fade-left' : undefined"
         data-aos-delay="400"
@@ -231,12 +240,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, nextTick } from "vue";
 import { RouterLink } from "vue-router";
 import { useSettingsStore } from "@/store/modules/settings";
 import { useDomainStore } from "@/store/modules/domain";
 import { useTheme } from "@/composables/useTheme";
 import { isStandardTheme } from "@/composables/themeState";
+import { isDshStudio } from "@/utils/dshStudio";
+import ThemeMenuPreview from "@/layout/components/NavBar/components/ThemeMenuPreview.vue";
 import { useAOS } from "@/composables/useAOS";
 import { useSiteTitle } from "@/composables/useSiteTitle";
 import { VideoPlay, ArrowDown, ArrowRight } from "@element-plus/icons-vue";
@@ -251,9 +262,20 @@ const isDark = computed(() => settingsStore.theme === "dark");
 
 const emit = defineEmits(["openLogin"]);
 const { availableThemes, currentThemeName, setTheme } = useTheme();
-const illustratedThemes = computed(() =>
-  availableThemes.value.filter((theme) => theme.name !== "standard")
-);
+const themeOptions = ref<HTMLElement | null>(null);
+
+async function selectTheme(name: string) {
+  const wasStandard = isStandardTheme.value;
+  setTheme(name);
+  if (wasStandard === isStandardTheme.value) return;
+  // 两种首屏布局的切换栏位置不同，窄屏下避免落到固定导航后面。
+  await nextTick();
+  themeOptions.value?.scrollIntoView?.({
+    block: "nearest",
+    behavior: "instant",
+  });
+}
+
 // 视频弹窗控制
 const videoDialogVisible = ref(false);
 

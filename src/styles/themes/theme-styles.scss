@@ -7,7 +7,7 @@
 @use "parts/preview";
 @use "parts/fixes";
 
-// 六套有主视觉的主题。先定义共用布局，再按风格定制局部细节。
+// 先定义共用布局，再按风格定制局部细节。
 @use "parts/controls";
 @use "parts/landing";
 @use "parts/workspace";
@@ -18,7 +18,6 @@
 @use "parts/theme-cyber-tech";
 @use "parts/theme-edu-friendly";
 @use "parts/theme-neo-brutalism";
-@use "parts/theme-minimal-pure";
 @use "parts/theme-standard";
 @use "parts/standard-navigation";
 @use "parts/standard-library";

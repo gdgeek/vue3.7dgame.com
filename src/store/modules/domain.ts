@@ -9,6 +9,7 @@ import {
 } from "@/api/domain-query";
 import { clearStaticDomainConfigCache } from "@/api/domain-static-config";
 import { store } from "@/store";
+import { getTheme, themes } from "@/styles/themes";
 
 // 支持的语言列表（与 LanguageEnum 保持一致）
 const SUPPORTED_LANGUAGES = new Set([
@@ -187,22 +188,19 @@ export const useDomainStore = defineStore("domain", {
       }
 
       // 域名样式仅作为首次访问默认值；已保存的用户选择优先。
-      // style 从 1 开始，themes 数组从 0 开始。
       if (
         !isDshStudio &&
         this.defaultInfo?.style &&
         this.defaultInfo.style > 0
       ) {
         const { useTheme } = await import("@/composables/useTheme");
-        const { availableThemes, setTheme } = useTheme();
         const storedTheme = getStoredUserPreference("appTheme");
-        const hasValidStoredTheme = availableThemes.value.some(
-          (theme) => theme.name === storedTheme
-        );
-        const themeIndex = this.defaultInfo.style - 1;
-        const targetTheme = availableThemes.value[themeIndex];
-        if (!hasValidStoredTheme && targetTheme) {
-          setTheme(targetTheme.name);
+        // 序号从 1 开始，标准移至第 6 项后仍接受原来的 7 号配置。
+        const style = Number(this.defaultInfo.style);
+        const targetTheme =
+          style === 7 ? getTheme("standard") : themes[style - 1];
+        if (!getTheme(storedTheme || "") && targetTheme) {
+          useTheme().setTheme(targetTheme.name);
         }
       }
 

@@ -140,9 +140,16 @@ describe("首页沿用域名配置", () => {
       for (const [index, choice] of choices.entries()) {
         const theme = themes[index];
         expect(choice.getAttribute("aria-label")).toBe(theme.displayName);
-        expect(choice.querySelector("img")?.getAttribute("src")).toBe(
-          `/media/themes/${theme.name}-small.webp`
-        );
+        if (theme.name === "standard") {
+          expect(
+            choice.querySelector(".theme-preview-mini.standard")
+          ).not.toBeNull();
+          expect(choice.querySelector("img")).toBeNull();
+        } else {
+          expect(choice.querySelector("img")?.getAttribute("src")).toBe(
+            `/media/themes/${theme.name}-small.webp`
+          );
+        }
         choice.click();
         await nextTick();
         expect(document.body.dataset.theme).toBe(theme.name);
@@ -155,6 +162,10 @@ describe("首页沿用域名配置", () => {
           content.description
         );
       }
+      choices[0].click();
+      await nextTick();
+      expect(document.body.dataset.theme).toBe("modern-blue");
+      expect(el.querySelector(".art-shell")).not.toBeNull();
     }
   );
 

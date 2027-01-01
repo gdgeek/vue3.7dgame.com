@@ -38,9 +38,6 @@ vi.mock("@/lang", () => ({
 const mockSetTheme = vi.hoisted(() => vi.fn());
 vi.mock("@/composables/useTheme", () => ({
   useTheme: vi.fn(() => ({
-    availableThemes: {
-      value: [{ name: "modern-blue" }, { name: "dark" }, { name: "nature" }],
-    },
     setTheme: mockSetTheme,
   })),
 }));
@@ -177,34 +174,18 @@ describe("useDomainStore — language and style defaults (domain2)", () => {
   // ── Style default ───────────────────────────────────────────────────────
 
   describe("fetchDefaultInfo() — domain style default", () => {
-    it("style=1 triggers setTheme with first available theme (index 0)", async () => {
-      const info = makeDefaultInfo({ style: 1 });
-      getDomainDefault.mockResolvedValue({ data: info });
-
-      const store = useDomainStore();
-      await store.fetchDefaultInfo();
-
-      expect(mockSetTheme).toHaveBeenCalledWith("modern-blue");
-    });
-
-    it("style=2 triggers setTheme with second available theme (index 1)", async () => {
-      const info = makeDefaultInfo({ style: 2 });
-      getDomainDefault.mockResolvedValue({ data: info });
-
-      const store = useDomainStore();
-      await store.fetchDefaultInfo();
-
-      expect(mockSetTheme).toHaveBeenCalledWith("dark");
-    });
-
-    it("style=3 triggers setTheme with third available theme (index 2)", async () => {
-      const info = makeDefaultInfo({ style: 3 });
-      getDomainDefault.mockResolvedValue({ data: info });
-
-      const store = useDomainStore();
-      await store.fetchDefaultInfo();
-
-      expect(mockSetTheme).toHaveBeenCalledWith("nature");
+    it.each([
+      [1, "modern-blue"],
+      [2, "deep-space"],
+      [3, "cyber-tech"],
+      [4, "edu-friendly"],
+      [5, "neo-brutalism"],
+      [6, "standard"],
+      [7, "standard"],
+    ])("style=%i applies %s", async (style, expected) => {
+      getDomainDefault.mockResolvedValue({ data: makeDefaultInfo({ style }) });
+      await useDomainStore().fetchDefaultInfo();
+      expect(mockSetTheme).toHaveBeenCalledWith(expected);
     });
 
     it("style=99 (out of bounds) does NOT call setTheme (targetTheme is undefined)", async () => {
@@ -214,7 +195,6 @@ describe("useDomainStore — language and style defaults (domain2)", () => {
       const store = useDomainStore();
       await store.fetchDefaultInfo();
 
-      // themes array only has 3 items, index 98 is undefined → no setTheme call
       expect(mockSetTheme).not.toHaveBeenCalled();
     });
 
@@ -228,17 +208,20 @@ describe("useDomainStore — language and style defaults (domain2)", () => {
       expect(mockSetTheme).not.toHaveBeenCalled();
     });
 
-    it("saved theme preference is not overwritten", async () => {
-      localStorage.setItem("appTheme", "nature");
-      const info = makeDefaultInfo({ style: 1 });
-      getDomainDefault.mockResolvedValue({ data: info });
+    it.each(["cyber-tech", "minimal-pure"])(
+      "saved theme %s is not overwritten",
+      async (name) => {
+        localStorage.setItem("appTheme", name);
+        const info = makeDefaultInfo({ style: 1 });
+        getDomainDefault.mockResolvedValue({ data: info });
 
-      const store = useDomainStore();
-      await store.fetchDefaultInfo();
+        const store = useDomainStore();
+        await store.fetchDefaultInfo();
 
-      expect(mockSetTheme).not.toHaveBeenCalled();
-      expect(localStorage.getItem("appTheme")).toBe("nature");
-    });
+        expect(mockSetTheme).not.toHaveBeenCalled();
+        expect(localStorage.getItem("appTheme")).toBe(name);
+      }
+    );
 
     it("invalid saved theme does not block the domain default", async () => {
       localStorage.setItem("appTheme", "missing-theme");

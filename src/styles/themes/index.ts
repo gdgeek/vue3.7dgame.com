@@ -247,20 +247,6 @@ const brutalismStyle: StyleVariables = {
   fontWeightBold: "750",
 };
 
-const minimalStyle: StyleVariables = {
-  ...standardStyle,
-  radiusSmall: "2px",
-  radiusMedium: "3px",
-  radiusLarge: "4px",
-  radiusFull: "2px",
-  sidebarItemRadius: "2px",
-  sidebarWidth: "220px",
-  shadowSmall: "none",
-  shadowMedium: "none",
-  shadowLarge: "0 12px 40px rgb(35 30 21 / 10%)",
-  cardHoverShadow: "none",
-};
-
 // 语义色成对使用，文字在实色底和浅色提示底上都要清晰。
 const lightStatus = {
   success: "#13704C",
@@ -423,34 +409,6 @@ const brutalismColors: ColorVariables = {
   borderColorActive: "#242DB9",
 };
 
-const minimalColors: ColorVariables = {
-  ...lightStatus,
-  primary: "#242521",
-  primaryHover: "#40413C",
-  primaryDark: "#11120F",
-  primaryLight: "rgba(36, 37, 33, 0.07)",
-  primaryGradient: "linear-gradient(#242521, #242521)",
-  secondary: "#585A53",
-  secondaryLight: "#F0F0EB",
-  accent: "#655738",
-  accentLight: "#F1EFE7",
-  textPrimary: "#20211E",
-  textSecondary: "#50524B",
-  textMuted: "#666861",
-  textInverse: "#FFFFFF",
-  bgPage: "#F9F9F6",
-  bgPageGradient: "none",
-  bgCard: "#FFFFFF",
-  bgCardGradient: "none",
-  bgHover: "#F1F1ED",
-  bgActive: "#E8E8E2",
-  bgSidebar: "#F5F5F1",
-  bgSidebarGradient: "none",
-  borderColor: "#DEDED7",
-  borderColorHover: "#979990",
-  borderColorActive: "#242521",
-};
-
 /**
  * 根据主色生成完整的颜色配置
  * @param primaryColor 主色调 HEX 值
@@ -590,7 +548,7 @@ const standardColors: ColorVariables = {
 // 主题定义 - 每个主题是独立的风格
 // ============================================
 
-// 域名配置 default_config.style 使用从 1 开始的序号，新主题追加到末尾。
+// 域名配置 default_config.style 从 1 开始，原来的 6 和 7 都对应标准。
 export const themes: Theme[] = [
   {
     name: "modern-blue",
@@ -633,14 +591,6 @@ export const themes: Theme[] = [
     colors: brutalismColors,
   },
   {
-    name: "minimal-pure",
-    displayName: "极简纯净",
-    description: "石灰白与墨色衬线标题",
-    isDark: false,
-    style: minimalStyle,
-    colors: minimalColors,
-  },
-  {
     name: "standard",
     displayName: "标准",
     description: "浅灰侧栏与白色工作区，简洁专注",
@@ -652,7 +602,8 @@ export const themes: Theme[] = [
 
 // 获取主题
 export function getTheme(name: string): Theme | undefined {
-  return themes.find((t) => t.name === name);
+  const key = name === "minimal-pure" ? "standard" : name;
+  return themes.find((t) => t.name === key);
 }
 
 // 默认主题

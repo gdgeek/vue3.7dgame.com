@@ -94,7 +94,7 @@ describe("HeaderActions", () => {
     await vi.waitFor(() => expect(locale.value).toBe("en-US"));
   });
 
-  it("shows the six artwork previews in order and keeps standard selectable", async () => {
+  it("shows five artwork previews followed by standard", async () => {
     currentThemeName.value = "cyber-tech";
     const action = await mount();
     action("moreActions").click();
@@ -106,7 +106,7 @@ describe("HeaderActions", () => {
     expect(previews).toHaveLength(themes.length);
     expect(Array.from(previews, (node) => node.getAttribute("src"))).toEqual([
       ...themes
-        .slice(0, 6)
+        .slice(0, 5)
         .map(({ name }) => `/media/themes/${name}-small.webp`),
       null,
     ]);

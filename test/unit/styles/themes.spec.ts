@@ -209,6 +209,10 @@ describe("getTheme()", () => {
     expect(getTheme("nonexistent-theme")).toBeUndefined();
   });
 
+  it("resolves the retired minimal theme to standard", () => {
+    expect(getTheme("minimal-pure")).toBe(getTheme("standard"));
+  });
+
   it("returns undefined for empty string", () => {
     expect(getTheme("")).toBeUndefined();
   });
@@ -224,23 +228,21 @@ describe("getTheme()", () => {
 // themes registry integrity
 // ---------------------------------------------------------------------------
 describe("themes registry", () => {
-  it("keeps the original domain style numbers and assigns standard number 7", () => {
-    expect(themes.slice(0, 7).map((theme) => theme.name)).toEqual([
+  it("offers standard once in the sixth slot", () => {
+    expect(themes.map((theme) => theme.name)).toEqual([
       "modern-blue",
       "deep-space",
       "cyber-tech",
       "edu-friendly",
       "neo-brutalism",
-      "minimal-pure",
       "standard",
     ]);
-    expect(themes.slice(0, 7).map((theme) => theme.displayName)).toEqual([
+    expect(themes.map((theme) => theme.displayName)).toEqual([
       "日间模式",
       "夜间模式",
       "赛博科技",
       "暖阳橙韵",
       "新粗犷主义",
-      "极简纯净",
       "标准",
     ]);
     expect(getTheme("standard")).toMatchObject({

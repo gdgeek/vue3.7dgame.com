@@ -92,8 +92,8 @@ JSON 对象的键顺序不影响解析，但仓库会校验上述标准排列，
 
 当前支持的语言代码为 `zh-CN`、`zh-TW`、`en-US`、`ja-JP` 和
 `th-TH`。当前主题序号为：`1` modern-blue、`2` deep-space、`3`
-cyber-tech、`4` edu-friendly、`5` neo-brutalism、`6` minimal-pure、
-`7` standard（标准）。
+cyber-tech、`4` edu-friendly、`5` neo-brutalism、`6` standard（标准）。
+旧配置值 `7` 和旧链接、浏览器偏好中的 `minimal-pure` 均使用标准主题。
 
 `configs` 至少包含一套语言配置，并且必须包含有效默认语言：即
 `default_config.lang` 指定的语言，未指定时则为 `zh-CN`。

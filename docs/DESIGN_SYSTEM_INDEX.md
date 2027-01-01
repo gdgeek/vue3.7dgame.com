@@ -7,7 +7,7 @@
 ### 1. 完整设计指南
 **文件：** [`plugin-design-guide.md`](./plugin-design-guide.md)  
 **内容：** 完整的设计系统规范，包括：
-- 颜色系统（7 种主题）
+- 颜色系统（6 种主题）
 - 排版规范
 - 间距系统
 - 圆角、阴影、动画
@@ -44,10 +44,9 @@
 | **cyber-tech** | #00F2FF | 赛博霓虹，未来感 | 高科技场景 |
 | **edu-friendly** | #FF6B35 | 活力橙，温暖友好 | 教育场景 |
 | **neo-brutalism** | #FFF000 | 大胆黄，艺术风格 | 创意场景 |
-| **minimal-pure** | #000000 | 极简黑白，专注 | 内容优先 |
 | **standard** | #202020 | 浅灰导航、白色工作区、线性图标 | 日常创作 |
 
-「标准」对应域名配置 `default_config.style: 7`，本地可通过 [我的主页](http://localhost:3001/home/index?theme=standard) 预览。保持现有主题序号稳定。选中项使用灰底和加重字形，主操作用深色实底，焦点和状态提示保留语义色。素材预览保持原色。
+「标准」对应域名配置 `default_config.style` 的第 6 项，兼容原配置值 `7`。本地可通过 [我的主页](http://localhost:3001/home/index?theme=standard) 预览。选中项使用灰底和加重字形，主操作用深色实底，焦点和状态提示保留语义色。素材预览保持原色。
 
 ### 核心设计令牌
 
@@ -160,7 +159,7 @@
 - [ ] 所有过渡使用 `var(--transition-*)`
 
 ### 测试阶段
-- [ ] 在所有 7 种主题下测试视觉效果
+- [ ] 在所有 6 种主题下测试视觉效果
 - [ ] 检查深色模式下的对比度
 - [ ] 检查浅色模式下的可读性
 - [ ] 验证悬停/激活状态在各主题下的表现
@@ -175,7 +174,7 @@
 
 | 文件 | 位置 | 说明 |
 |------|------|------|
-| 主题配置 | `web/src/styles/themes/index.ts` | 7 种主题的完整定义 |
+| 主题配置 | `web/src/styles/themes/index.ts` | 6 种主题的完整定义 |
 | CSS 变量 | `web/src/styles/themes/variables.scss` | 所有 CSS 变量的默认值 |
 | 全局样式 | `web/src/styles/index.scss` | 全局样式入口 |
 | Element Plus 适配 | `web/src/styles/themes/parts/_element-plus.scss` | Element Plus 主题覆盖 |
