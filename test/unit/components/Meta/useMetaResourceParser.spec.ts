@@ -330,6 +330,43 @@ describe("buildMetaResourceIndex", () => {
     }
   );
 
+  it("keeps voice-only legacy keys visible without overriding custom data or non-voice actions", () => {
+    const meta = makeMeta(
+      makeNode(
+        "Entity",
+        "root",
+        {},
+        {
+          commands: [
+            makeNode("Voice", "old", { voice: "openFilm3" }),
+            makeNode("Voice", "named", { voice: "打开下一个" }),
+            makeNode("Voice", "current", {
+              voice: "openFilm1",
+              action: "openFilm5",
+            }),
+            makeNode("Voice", "custom", {
+              voice: "openFilm2",
+              phrase: "",
+              pinyin: "",
+            }),
+            makeNode("Gesture", "gesture", { voice: "openFilm2" }),
+            makeNode("Voice", "invalid", { voice: 42 }),
+          ],
+        }
+      )
+    );
+    const before = JSON.stringify(meta);
+    expect(
+      buildMetaResourceIndex(meta).action.map(({ uuid, name }) => [uuid, name])
+    ).toEqual([
+      ["old", "openFilm3"],
+      ["named", "打开下一个"],
+      ["current", "openFilm5"],
+      ["custom", null],
+    ]);
+    expect(JSON.stringify(meta)).toBe(before);
+  });
+
   it("sets parentUuid on Tooltip component action", () => {
     const parent = {
       type: "Polygen",

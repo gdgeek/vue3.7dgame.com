@@ -4,6 +4,7 @@ import type { metaInfo } from "@/api/v1/meta";
 interface MetaNodeParameters {
   uuid: string;
   action?: string;
+  voice?: unknown;
   phrase?: unknown;
   pinyin?: unknown;
   parameter?: unknown;
@@ -140,11 +141,23 @@ function parseAction(
     (hasPhrase ||
       Object.prototype.hasOwnProperty.call(node.parameters, "pinyin"));
   const phrase = hasPhrase ? node.parameters.phrase : node.parameters.action;
-  if (typeof node.parameters.action === "undefined" && !isCustomVoice)
+  // Earlier editor versions stored a voice key without an action. Never
+  // substitute it for custom data or change the persisted command.
+  const legacyVoice =
+    node.type === "Voice" &&
+    !isCustomVoice &&
+    typeof node.parameters.voice === "string"
+      ? node.parameters.voice
+      : undefined;
+  if (
+    node.parameters.action === undefined &&
+    legacyVoice === undefined &&
+    !isCustomVoice
+  )
     return null;
   return {
     uuid: node.parameters.uuid,
-    name: node.parameters.action ?? null,
+    name: node.parameters.action ?? legacyVoice ?? null,
     parameter: node.parameters.parameter ?? null,
     type: node.type ?? null,
     // This is a display index only. Preserve custom-field presence, including
