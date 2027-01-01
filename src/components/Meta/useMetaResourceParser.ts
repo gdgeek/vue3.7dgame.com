@@ -1,4 +1,5 @@
 import type { metaInfo } from "@/api/v1/meta";
+import { readAudioSubtitles } from "@/utils/audioSubtitles";
 
 /** 场景节点参数（来自后端 JSON，字段可变） */
 interface MetaNodeParameters {
@@ -216,7 +217,7 @@ function parsePoint(node: MetaNode, type: PointType): EntityInfo {
 function walk(
   root: MetaNode,
   acc: MetaResourceIndex,
-  subtitles: ReadonlyMap<string, string>,
+  subtitles: ReadonlyMap<string, string | undefined>,
   onModel?: OnModel
 ) {
   const pending = [root];
@@ -289,11 +290,21 @@ export function buildMetaResourceIndex(
       : { inputs: [], outputs: [] },
   };
   if (data) {
-    // The live API projects the binding onto each resource. Never infer it from stale editor metadata.
-    const subtitles = new Map<string, string>();
+    // The API may return a link per occurrence. Cache negative results too,
+    // and trust only hasSubtitle for library bindings.
+    const subtitles = new Map<string, string | undefined>();
     for (const item of Array.isArray(meta.resources) ? meta.resources : []) {
-      if (item?.hasSubtitle === true && item.id != null)
-        subtitles.set(String(item.id), item.type);
+      if (item?.id == null || (item.type !== "audio" && item.type !== "video"))
+        continue;
+      const id = String(item.id);
+      if (item.hasSubtitle === true) {
+        subtitles.set(id, item.type);
+      } else if (!subtitles.has(id)) {
+        subtitles.set(
+          id,
+          readAudioSubtitles(item.info).length ? item.type : undefined
+        );
+      }
     }
     walk(data, index, subtitles, onModel);
   }

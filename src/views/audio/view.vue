@@ -27,6 +27,7 @@
                 </div>
                 <audio
                   id="audio"
+                  ref="mediaRef"
                   controls
                   style="width: 95%; height: 84px"
                   :src="file"
@@ -36,6 +37,11 @@
                   @ended="listenEnd"
                   @canplaythrough="dealWith"
                 ></audio>
+                <InlineSubtitlePreview
+                  v-if="audioData"
+                  :resource="audioData"
+                  :player="mediaRef"
+                ></InlineSubtitlePreview>
               </section>
             </div>
           </el-card>
@@ -60,6 +66,8 @@
           <MediaSubtitleBinding
             v-if="audioData"
             :resource="audioData"
+            :player="mediaRef"
+            @saved="updateSubtitles"
           ></MediaSubtitleBinding>
           <br />
         </el-col>
@@ -69,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import InlineSubtitlePreview from "@/components/subtitles/InlineSubtitlePreview.vue";
 import MediaSubtitleBinding from "@/views/subtitle/MediaSubtitleBinding.vue";
 import { logger } from "@/utils/logger";
 import { useRoute, useRouter } from "vue-router";
@@ -89,6 +98,10 @@ const router = useRouter();
 const store = useFileStore().store;
 const { t } = useI18n();
 const audioData = ref<ResourceInfo | null>(null);
+const mediaRef = ref<HTMLMediaElement | null>(null);
+function updateSubtitles(id: number, patch: Pick<ResourceInfo, "info">) {
+  if (audioData.value?.id === id) audioData.value.info = patch.info;
+}
 const file = ref<string>();
 const expire = ref(true);
 const isPlay = ref(false);

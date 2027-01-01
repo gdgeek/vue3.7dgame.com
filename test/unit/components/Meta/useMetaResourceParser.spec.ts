@@ -553,6 +553,66 @@ describe("buildMetaResourceIndex", () => {
 });
 
 describe("Blockly media binding availability", () => {
+  it("indexes embedded cues once per resource, even without a library binding", () => {
+    const meta = makeMeta({
+      children: {
+        items: [
+          makeNode("Sound", "audio", { resource: "11" }),
+          makeNode("Sound", "reused", { resource: 11 }),
+          makeNode("Video", "video", { resource: 12 }),
+          makeNode("Video", "wrong-type", { resource: 11 }),
+        ],
+      },
+    });
+    const info = {
+      subtitles: [{ start: 0, end: 3, text: "讲解", translation: "Guide" }],
+    };
+    let reads = 0;
+    const audio = {
+      id: 11,
+      type: "audio",
+      hasSubtitle: false,
+      get info() {
+        reads++;
+        return JSON.stringify(info);
+      },
+    };
+    Object.assign(meta, {
+      resources: [audio, audio, { id: "12", type: "video", info }],
+    });
+
+    const index = buildMetaResourceIndex(meta);
+    expect(index.sound.map((item) => item.hasSubtitles)).toEqual([true, true]);
+    expect(index.video.map((item) => item.hasSubtitles)).toEqual([true, false]);
+    expect(reads).toBe(1);
+  });
+
+  it("rejects broken or empty inline cues without hiding a valid binding", () => {
+    const meta = makeMeta({
+      children: {
+        items: [1, 2, 3, 4].map((id) =>
+          makeNode("Video", String(id), { resource: id })
+        ),
+      },
+    });
+    Object.assign(meta, {
+      resources: [
+        { id: 1, type: "video", info: "{" },
+        { id: 2, type: "video", info: { subtitles: [] } },
+        {
+          id: 3,
+          type: "video",
+          info: { subtitles: [{ start: 3, end: 1, text: "无效" }] },
+        },
+        { id: 4, type: "video", hasSubtitle: true, info: "{" },
+      ],
+    });
+
+    expect(
+      buildMetaResourceIndex(meta).video.map((item) => item.hasSubtitles)
+    ).toEqual([false, false, false, true]);
+  });
+
   it("uses the current server flag, matching both resource id and media type", () => {
     const meta = makeMeta(
       makeNode(

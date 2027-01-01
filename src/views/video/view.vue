@@ -9,13 +9,21 @@
               <span v-if="videoData">{{ videoData.name }}</span>
             </template>
             <div class="box-item" style="text-align: center">
-              <video
-                id="video"
-                controls="true"
-                style="width: auto; height: 300px"
-              >
-                <source v-if="file !== null" id="src" :src="file" />
-              </video>
+              <div class="video-caption-container">
+                <video
+                  id="video"
+                  ref="mediaRef"
+                  controls="true"
+                  style="width: auto; height: 300px"
+                >
+                  <source v-if="file !== null" id="src" :src="file" />
+                </video>
+                <InlineSubtitlePreview
+                  v-if="videoData"
+                  :resource="videoData"
+                  :player="mediaRef"
+                ></InlineSubtitlePreview>
+              </div>
               <video
                 id="new_video"
                 style="width: auto; height: 100%"
@@ -45,6 +53,8 @@
           <MediaSubtitleBinding
             v-if="videoData"
             :resource="videoData"
+            :player="mediaRef"
+            @saved="updateSubtitles"
           ></MediaSubtitleBinding>
           <br />
         </el-col>
@@ -54,6 +64,7 @@
 </template>
 
 <script setup lang="ts">
+import InlineSubtitlePreview from "@/components/subtitles/InlineSubtitlePreview.vue";
 import MediaSubtitleBinding from "@/views/subtitle/MediaSubtitleBinding.vue";
 import { logger } from "@/utils/logger";
 import { useRoute, useRouter } from "vue-router";
@@ -69,6 +80,10 @@ const route = useRoute();
 const router = useRouter();
 
 const videoData = ref<ResourceInfo | null>(null);
+const mediaRef = ref<HTMLMediaElement | null>(null);
+function updateSubtitles(id: number, patch: Pick<ResourceInfo, "info">) {
+  if (videoData.value?.id === id) videoData.value.info = patch.info;
+}
 const file = ref<string | null>(null);
 const expire = ref(true);
 
@@ -261,4 +276,10 @@ const named = async (id: number, name: string) => {
 
 <style lang="scss" scoped>
 @use "@/styles/view-style.scss" as *;
+
+.video-caption-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
 </style>

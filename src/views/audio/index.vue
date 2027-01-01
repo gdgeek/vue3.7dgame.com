@@ -128,6 +128,8 @@
           <MediaSubtitleBinding
             v-if="viewDialogVisible && currentAudio"
             :resource="currentAudio"
+            :player="mediaRef"
+            @saved="updateDisplayedResource"
           ></MediaSubtitleBinding>
         </template>
         <template #preview>
@@ -150,6 +152,11 @@
               controls
               class="audio-player"
             ></audio>
+            <InlineSubtitlePreview
+              v-if="currentAudio"
+              :resource="currentAudio"
+              :player="mediaRef"
+            ></InlineSubtitlePreview>
           </div>
         </template>
       </DetailPanel>
@@ -158,6 +165,7 @@
 </template>
 
 <script setup lang="ts">
+import InlineSubtitlePreview from "@/components/subtitles/InlineSubtitlePreview.vue";
 import MediaSubtitleBinding from "@/views/subtitle/MediaSubtitleBinding.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -223,6 +231,7 @@ const {
   openUploadDialog,
   saveResource,
   handleUploadSuccess,
+  updateDisplayedResource,
   viewDialogVisible,
   currentResource: currentAudio,
   detailLoading,
@@ -274,12 +283,12 @@ const detailProperties = computed(() => {
 .audio-preview {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 12px;
   align-items: center;
   justify-content: center;
   width: 100%;
   height: 100%;
-  padding: 24px;
+  padding: 12px 24px;
 }
 
 .audio-cover {
@@ -294,6 +303,7 @@ const detailProperties = computed(() => {
 }
 
 .audio-player {
+  flex-shrink: 0;
   width: 100%;
   max-width: 320px;
   height: 48px;

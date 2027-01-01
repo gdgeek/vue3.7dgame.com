@@ -132,17 +132,26 @@
           <MediaSubtitleBinding
             v-if="viewDialogVisible && currentVideo"
             :resource="currentVideo"
+            :player="mediaRef"
+            @saved="updateDisplayedResource"
           ></MediaSubtitleBinding>
         </template>
         <template #preview>
-          <video
-            ref="mediaRef"
-            v-if="currentVideo?.file?.url"
-            :src="toHttps(currentVideo.file.url)"
-            preload="metadata"
-            controls
-            class="video-preview"
-          ></video>
+          <div class="video-caption-container">
+            <video
+              ref="mediaRef"
+              v-if="currentVideo?.file?.url"
+              :src="toHttps(currentVideo.file.url)"
+              preload="metadata"
+              controls
+              class="video-preview"
+            ></video>
+            <InlineSubtitlePreview
+              v-if="currentVideo"
+              :resource="currentVideo"
+              :player="mediaRef"
+            ></InlineSubtitlePreview>
+          </div>
         </template>
       </DetailPanel>
     </div>
@@ -151,6 +160,7 @@
 
 <script setup lang="ts">
 import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
+import InlineSubtitlePreview from "@/components/subtitles/InlineSubtitlePreview.vue";
 import MediaSubtitleBinding from "@/views/subtitle/MediaSubtitleBinding.vue";
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -219,6 +229,7 @@ const {
   openUploadDialog,
   saveResource,
   handleUploadSuccess,
+  updateDisplayedResource,
   viewDialogVisible,
   currentResource: currentVideo,
   detailLoading,
@@ -274,5 +285,11 @@ const detailProperties = computed(() => {
   object-fit: contain;
   background: var(--bg-hover, #000);
   border-radius: var(--radius-lg, 16px);
+}
+
+.video-caption-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
 }
 </style>

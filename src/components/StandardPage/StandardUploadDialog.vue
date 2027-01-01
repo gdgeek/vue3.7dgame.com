@@ -9,9 +9,15 @@
     :close-on-click-modal="false"
     @closed="handleDialogClose"
   >
+    <MediaSubtitleImport
+      v-if="modelValue && canImportSubtitles"
+      :key="dir"
+      ref="subtitleImport"
+      :busy="isDisabled"
+    ></MediaSubtitleImport>
     <div
       class="upload-area"
-      :class="{ 'is-dragover': isDragOver, 'is-disabled': isDisabled }"
+      :class="{ 'is-dragover': isDragOver, 'is-disabled': uploadBlocked }"
       @dragover.prevent="onDragOver"
       @dragleave.prevent="onDragLeave"
       @drop.prevent="onDrop"
@@ -25,12 +31,15 @@
         </div>
         <div class="upload-text">
           <h3>拖拽文件到此处，或点击浏览</h3>
-          <p>支持多个文件同时上传</p>
+          <p>
+            {{ allowMultiple ? "支持多个文件同时上传" : "每次选择一个文件" }}
+          </p>
         </div>
         <el-button
           type="primary"
           class="browse-btn"
           :loading="isDisabled"
+          :disabled="uploadBlocked"
           @click.stop="triggerFileSelect"
         >
           浏览文件
@@ -78,10 +87,13 @@
 
 <script setup lang="ts">
 import { logger } from "@/utils/logger";
-import { ref, computed } from "vue";
+import { ref, computed, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { ElMessageBox } from "element-plus";
 import { Message } from "@/components/Dialog";
+import MediaSubtitleImport from "@/components/subtitles/MediaSubtitleImport.vue";
+import { audioMetadata, type SubtitleCue } from "@/utils/audioSubtitles";
+import { useUserStore } from "@/store/modules/user";
 import { useFileStore } from "@/store/modules/config";
 import { UploadFileType } from "@/api/user/model";
 import { postFile } from "@/api/v1/files";
@@ -89,6 +101,7 @@ import { uploadResourceFile } from "@/services/resource-upload";
 
 const { t } = useI18n();
 const fileStore = useFileStore();
+const user = useUserStore();
 
 const props = withDefaults(
   defineProps<{
@@ -125,9 +138,22 @@ const dialogVisible = computed({
 
 const isDragOver = ref(false);
 const isDisabled = ref(false);
-const selectedFiles = ref<File[]>([]);
+const canImportSubtitles = computed(
+  () =>
+    (props.dir === "audio" || props.dir === "video") &&
+    user.isUserPermissionGreater("admin")
+);
+const subtitleImport = ref<InstanceType<typeof MediaSubtitleImport>>();
+const allowMultiple = computed(
+  () => props.multiple && !subtitleImport.value?.cues.length
+);
+const uploadBlocked = computed(
+  () => isDisabled.value || !!subtitleImport.value?.reading
+);
+type UploadBatch = { count: number; subtitles?: SubtitleCue[] };
+const activeBatch = shallowRef<UploadBatch>();
 const uploadedCount = ref(0);
-const totalFilesCount = ref(0);
+const totalFilesCount = computed(() => activeBatch.value?.count ?? 0);
 const uploadedIds = ref<number[]>([]);
 const rejectedModelFiles = ref<{ name: string; reasons: string[] }[]>([]);
 const uploadedModelFiles = ref<string[]>([]);
@@ -386,10 +412,12 @@ const finishUploadFile = (file: File, id: number): void => {
   if (uploadedCount.value === totalFilesCount.value) {
     void showModelUploadSummary();
     if (uploadedIds.value.length > 0) {
+      subtitleImport.value?.clear();
       emit("success", uploadedIds.value);
     }
+    const batch = activeBatch.value;
     setTimeout(() => {
-      isDisabled.value = false;
+      if (batch === activeBatch.value) isDisabled.value = false;
     }, 500);
   }
 };
@@ -405,7 +433,7 @@ const onDragLeave = (_e: DragEvent) => {
 
 const onDrop = (e: DragEvent) => {
   isDragOver.value = false;
-  if (isDisabled.value) return;
+  if (uploadBlocked.value) return;
 
   const files = Array.from(e.dataTransfer?.files || []);
   if (files.length > 0) {
@@ -417,13 +445,14 @@ const onDrop = (e: DragEvent) => {
 };
 
 const triggerFileSelect = async () => {
-  if (isDisabled.value) return;
+  if (uploadBlocked.value) return;
   try {
+    const selection = subtitleImport.value;
     const files = await fileStore.store.fileOpen(
       props.fileType,
-      props.multiple
+      allowMultiple.value
     );
-    if (files.length > 0) {
+    if (selection === subtitleImport.value && files.length > 0) {
       processFiles(files);
     }
   } catch (err) {
@@ -432,6 +461,18 @@ const triggerFileSelect = async () => {
 };
 
 const processFiles = async (files: File[]) => {
+  if (!props.modelValue || uploadBlocked.value) return;
+  if (!allowMultiple.value && files.length > 1) {
+    Message.error("请一次选择一个文件");
+    return;
+  }
+  if (subtitleImport.value?.cues.length) {
+    const format = props.dir === "video" ? /\.mp4$/i : /\.(mp3|wav)$/i;
+    if (!format.test(files[0].name)) {
+      Message.error(`请选择对应的 ${supportedFormats.value} 文件`);
+      return;
+    }
+  }
   if (props.dir === "polygen") {
     rejectedModelFiles.value = [];
     uploadedModelFiles.value = [];
@@ -460,17 +501,18 @@ const processFiles = async (files: File[]) => {
     }
   }
 
-  files = await filterUnsupportedModelFiles(files);
+  if (props.dir === "polygen") files = await filterUnsupportedModelFiles(files);
 
   if (files.length === 0) {
     await showModelUploadSummary();
     return;
   }
 
-  selectedFiles.value = files;
+  // A save may finish after the dialog is closed and opened for another batch.
+  const batch = { count: files.length, subtitles: subtitleImport.value?.cues };
+  activeBatch.value = batch;
   isDisabled.value = true;
   uploadedCount.value = 0;
-  totalFilesCount.value = files.length;
   uploadedIds.value = [];
 
   // Reset progress
@@ -478,11 +520,11 @@ const processFiles = async (files: File[]) => {
   stageProgress.value = [0, 0, 0];
 
   for (const file of files) {
-    await uploadSingleFile(file);
+    await uploadSingleFile(file, batch);
   }
 };
 
-const uploadSingleFile = async (file: File) => {
+const uploadSingleFile = async (file: File, batch: UploadBatch) => {
   try {
     // Stage 1: MD5
     currentStage.value = 1;
@@ -577,31 +619,36 @@ const uploadSingleFile = async (file: File) => {
     currentStage.value = 3;
     stageProgress.value[2] = 20;
 
-    await saveFileRecord(data, file, info, image_id);
+    await saveFileRecord(data, file, batch, info, image_id);
 
     stageProgress.value[2] = 100;
   } catch (err) {
     logger.error(`Error uploading ${file.name}`, err);
-    finishUploadFile(file, -1);
+    if (batch === activeBatch.value) finishUploadFile(file, -1);
   }
 };
 
 const saveFileRecord = async (
   data: UploadFileType,
   file: File,
+  batch: UploadBatch,
   info?: string,
   image_id?: number
 ) => {
   const response = await postFile(data);
+  const { count, subtitles } = batch;
+  if (subtitles?.length && canImportSubtitles.value && count === 1) {
+    info = JSON.stringify({ ...audioMetadata(info), subtitles });
+  }
 
   // Now trigger the parent's save logic (postAudio, postVideo, etc.)
   emit(
     "saveResource",
     data.filename,
     response.data.id,
-    totalFilesCount.value,
+    count,
     (id: number) => {
-      finishUploadFile(file, id);
+      if (batch === activeBatch.value) finishUploadFile(file, id);
     },
     undefined, // effectType
     info,
@@ -664,9 +711,8 @@ const getAudioInfo = (file: File): Promise<{ length: number }> => {
 
 const handleDialogClose = () => {
   isDisabled.value = false;
-  selectedFiles.value = [];
+  activeBatch.value = undefined;
   uploadedCount.value = 0;
-  totalFilesCount.value = 0;
   uploadedIds.value = [];
   currentStage.value = 0;
   stageProgress.value = [0, 0, 0];
