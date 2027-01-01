@@ -20,6 +20,7 @@ import {
   normalizeUnityPreviewVerseLua,
 } from "@/utils/unityPreviewLua";
 import { previewSource } from "./blockly";
+import { configureSurface, mediaInfo, readCues } from "./media";
 import { registerVoice } from "./voice";
 import { attachPhototype, type PrefabEffect } from "./prefab";
 
@@ -43,6 +44,7 @@ export interface Point extends RuntimeNode {
   tooltipData?: Row;
   scalable?: boolean;
   voices?: Map<string, Action>;
+  pronunciations?: Map<string, string>;
   prefabEffect?: PrefabEffect;
   magnet?: { target: T.Object3D; action?: Action };
   dragOrigin?: T.Vector3;
@@ -521,7 +523,17 @@ export async function loadAssets(
     let asset: T.Object3D;
     if (kind === "text") {
       const text = label(data);
-      point.text = text.update;
+      let value = str(data.text);
+      let hinted = false;
+      const redraw = () => text.update(hinted ? "✋  " + value : value);
+      point.palmHint = () => {
+        hinted = true;
+        redraw();
+      };
+      point.text = (next) => {
+        value = next;
+        redraw();
+      };
       asset = text.mesh;
       if (data.follow !== false) point.follow = asset;
     } else if (kind === "native") {
@@ -565,6 +577,32 @@ export async function loadAssets(
           kind === "sound" ? "audio" : "video"
         );
         point.media = media;
+        const info = mediaInfo(res.info);
+        point.cues = readCues(info);
+        const id = info.subtitleResourceId;
+        const sub = Number.isSafeInteger(id)
+          ? world.resources.get(String(id))
+          : undefined;
+        if (sub && str(sub.type).toLowerCase() === "subtitle") {
+          try {
+            const response = await fetch(source(row(sub.file)), { signal });
+            if (!response.ok) throw Error();
+            const cues = readCues(await response.json(), true);
+            if (!cues.length) throw Error();
+            point.cues = cues;
+          } catch {
+            if (!signal.aborted) report("字幕文件不可用 " + object.name);
+          }
+          if (signal.aborted) return;
+        }
+        const style = row(data.subtitleStyle);
+        point.captions = {
+          enabled: data.showSubtitles !== false,
+          primary: data.primarySubtitle === true,
+          color: str(style.color),
+          size: num(style.fontSize),
+        };
+
         media.crossOrigin = "anonymous";
         media.loop = Boolean(
           data.loop ?? data.Loop ?? data.isLoop ?? data.repeat
@@ -608,6 +646,8 @@ export async function loadAssets(
       releaseObject(asset);
       return;
     }
+    if ((kind === "video" || kind === "picture") && asset instanceof T.Mesh)
+      point.setBlackKey = configureSurface(asset, data, kind === "video");
     asset.renderOrder = num(data.sortingOrder);
     if (data.alpha !== undefined)
       asset.traverse((o) => {

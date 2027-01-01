@@ -211,7 +211,10 @@ async function toggleVoice() {
       typeof window.AudioWorkletNode === "function"
     ) {
       const { offlineVoice } = await import("@/webxr/offlineVoice");
-      available = await offlineVoice(commands.value, signal);
+      available = await offlineVoice(
+        player?.voiceCommands ?? commands.value,
+        signal
+      );
       if (!signal.aborted) offline.value = true;
     }
     if (!signal.aborted) listen.value = available;
@@ -271,6 +274,10 @@ const restart = () => {
       viewport.value!,
       props.payload,
       {
+        commandsChanged(next) {
+          commands.value = next;
+          if (!next.length) closeVoice();
+        },
         ready() {
           ready.value = true;
         },

@@ -1,7 +1,18 @@
 import * as THREE from "three";
 import { applyUnityLocalRotationDelta } from "@/components/ScenePlayer/unityRotation";
 
+import { Visuals } from "./visuals";
+import { Decorations } from "./decorations";
+import type { Caption, Cue } from "./media";
+
 export interface RuntimeNode {
+  index?: string;
+  uuid?: string;
+  kind?: string;
+  setBlackKey?: (on: boolean) => void;
+  cues?: Cue[];
+  captions?: Omit<Caption, "text"> & { enabled: boolean };
+  palmHint?: () => void;
   object: THREE.Object3D;
   media?: HTMLMediaElement;
   clips?: THREE.AnimationClip[];
@@ -19,14 +30,13 @@ export interface EffectOperation {
 
 type Ref = { index: string; uuid: string };
 type Tick = (seconds: number) => boolean;
-type Highlight = {
-  mesh: THREE.Mesh;
-  original: THREE.Material | THREE.Material[];
-};
 type Playback = {
   media: HTMLMediaElement;
   loop: boolean;
   volume: number;
+  node: RuntimeNode;
+  subtitles?: boolean;
+  ended?: () => void;
   pausedAt?: number;
   fade?: (delta: number) => void;
   request: number;
@@ -183,6 +193,14 @@ const colors = new Map(
 /** Unity's single-player MLua effects. Compound tasks are scheduled by Lua. */
 export class Effects {
   private disposed = false;
+  private readonly visuals = new Visuals();
+  private readonly decorations: Decorations;
+  private readonly cancelTasks = new Map<number, () => void>();
+  private manual?: { text: string; remaining: number };
+  private stacked = false;
+  private score = 0;
+  private countdown?: number;
+  private showScore = false;
   private readonly timers = new Map<Tick, () => void>();
   private readonly rotations = new Map<RuntimeNode, THREE.Quaternion>();
   private readonly resets = new Map<
@@ -191,13 +209,41 @@ export class Effects {
   >();
   private readonly animations = new Map<RuntimeNode, Animation>();
   private readonly playback = new Map<RuntimeNode, Playback>();
-  private readonly highlights = new Map<RuntimeNode, Highlight[]>();
+
   private readonly tooltips = new Set<THREE.Object3D>();
 
   constructor(
     private readonly resolve: (ref: Ref) => RuntimeNode | undefined,
-    private readonly report: (message: string) => void
-  ) {}
+    private readonly report: (message: string) => void,
+    private readonly hooks: {
+      ended?: (index: string, uuid: string) => void;
+      display?: (captions: Caption[]) => void;
+      scoreboard?: (captions: Caption[]) => void;
+      palm?: (hand: string, object?: THREE.Object3D) => void;
+    } = {}
+  ) {
+    this.decorations = new Decorations(report, this.visuals);
+  }
+  snapshot(ref: unknown) {
+    const node = this.lookup(ref, "point.transform");
+    if (!node) return;
+    const { position, scale, quaternion } = node.object;
+    const angle = new THREE.Euler().setFromQuaternion(quaternion, "XYZ");
+    const vec = ({ x, y, z }: THREE.Vector3) => ({ x, y, z });
+    return {
+      position: vec(position),
+      rotate: vec(
+        new THREE.Vector3(angle.x, angle.y, angle.z).multiplyScalar(
+          180 / Math.PI
+        )
+      ),
+      scale: vec(scale),
+    };
+  }
+
+  cancel(id: number) {
+    this.cancelTasks.get(id)?.();
+  }
 
   register(node: RuntimeNode): void {
     if (this.disposed) return;
@@ -206,6 +252,7 @@ export class Effects {
       this.rotations.set(node, node.object.quaternion.clone());
     if (node.media && !this.playback.has(node)) {
       this.playback.set(node, {
+        node,
         media: node.media,
         loop: node.media.loop,
         volume: node.media.volume,
@@ -251,6 +298,39 @@ export class Effects {
 
   command({ op, args }: EffectOperation): void {
     if (this.disposed) return;
+    if (op === "game.reset") {
+      this.score = 0;
+      this.countdown = undefined;
+      this.showScore = false;
+      this.hooks.scoreboard?.([]);
+      return;
+    }
+    if (op === "game.score" || op === "game.countdown") {
+      this.showScore = true;
+      const value = Math.trunc(number(args[0]));
+      if (op === "game.score") this.score += value;
+      else this.countdown = Math.max(0, value);
+      return;
+    }
+    if (op === "point.clear_palm_model") {
+      this.hooks.palm?.(args[0] === "left" ? "left" : "right");
+      return;
+    }
+    if (op === "sound.show_subtitle") {
+      this.manual = {
+        text: String(args[0] ?? "").slice(0, 1000),
+        remaining: number(args[1]) > 0 ? number(args[1]) : Infinity,
+      };
+      return;
+    }
+    if (op === "sound.hide_subtitle") {
+      this.manual = undefined;
+      return;
+    }
+    if (op === "sound.subtitle_mode") {
+      this.stacked = Boolean(args[0]);
+      return;
+    }
     // Foundation 20f3fba1 SetTooltipsVisual(bool) included inactive nodes.
     if (op === "point.set_tooltips_visual" && typeof args[0] === "boolean") {
       for (const tip of this.tooltips) tip.visible = args[0];
@@ -261,13 +341,35 @@ export class Effects {
     const enabled = Boolean(args[1]);
     switch (op) {
       case "point.set_visual":
-        node.object.visible = enabled;
-        if (!enabled) {
-          node.release?.();
-          for (const [child, state] of this.playback) {
-            if (!active(child.object)) this.stopMedia(state);
+        this.visuals.visibility(node, enabled, args, () => {
+          node.object.visible = enabled;
+          if (!enabled) {
+            node.release?.();
+            for (const [child, state] of this.playback) {
+              if (!active(child.object)) this.stopMedia(state);
+            }
           }
-        }
+        });
+        return;
+      case "point.set_float":
+        this.visuals.float(node, args[1], args[2]);
+        return;
+      case "point.set_flow_glow":
+        this.visuals.glow(node, enabled, args[2], args[3]);
+        return;
+      case "point.play_particle": {
+        const preset = String(args[1]);
+        if (preset === "videoKeyOn" || preset === "videoKeyOff") {
+          if (node.setBlackKey) node.setBlackKey(preset === "videoKeyOn");
+          else this.report("黑底透明需要视频节点");
+        } else if (preset === "palmHint") {
+          if (node.palmHint) node.palmHint();
+          else this.report("掌中宝提示需要文字节点");
+        } else this.decorations.play(node, preset);
+        return;
+      }
+      case "point.set_palm_model":
+        this.hooks.palm?.(args[1] === "left" ? "left" : "right", node.object);
         return;
       case "point.set_tooltip_visual":
         if (node.tooltip) node.tooltip.visible = enabled;
@@ -289,7 +391,14 @@ export class Effects {
         if (!enabled) node.release?.();
         return;
       case "polygen.set_highlight":
-        this.highlight(node, enabled, String(args[2] ?? "white"));
+        this.visuals.highlight(
+          node,
+          enabled
+            ? new THREE.Color(
+                colors.get(String(args[2]).toLowerCase()) ?? 0x999999
+              )
+            : undefined
+        );
         return;
       case "text.set_text":
         if (node.text) node.text(String(args[1] ?? ""));
@@ -298,7 +407,14 @@ export class Effects {
       case "polygen.play_animation":
         void this.playAnimation(node, String(args[1]), true);
         return;
-      case "polygen.set_emote":
+      case "polygen.set_emote": {
+        // A named glTF expression clip can be previewed without a SALSA rig.
+        const name = String(args[1]);
+        const clip = node.clips?.find((c) => c.name === name);
+        if (clip) this.animate(node, clip, false);
+        else this.report("模型缺少同名表情动画 " + name);
+        return;
+      }
       case "polygen.set_viseme_clip":
         this.report(op + " 需要 Unity SALSA 角色组件");
         return;
@@ -310,16 +426,17 @@ export class Effects {
       case "video.pause":
       case "video.stop":
       case "video.auto_play":
-        this.controlMedia(node, op);
+        this.controlMedia(node, op, args[1]);
         return;
       default:
         this.report("未支持的 WebXR 操作 " + op);
     }
   }
 
-  async task({ op, args }: EffectOperation): Promise<void> {
+  async task({ op, args }: EffectOperation, id?: number): Promise<void> {
     if (this.disposed) return;
-    if (op === "sleep") return this.wait(number(args[0]));
+    if (op === "sleep")
+      return this.watch((elapsed) => elapsed >= number(args[0]), id);
     const node = this.lookup(args[0], op);
     if (!node) return;
     switch (op) {
@@ -329,6 +446,7 @@ export class Effects {
           op === "tween.to_object" ? this.lookup(args[1], op) : undefined;
         if (op === "tween.to_object" && !target) return;
         node.release?.();
+        this.visuals.removeOffset(node);
         const move = target
           ? worldTween(node.object, target.object)
           : localTween(node.object, args[1]);
@@ -340,31 +458,45 @@ export class Effects {
         return this.watch((elapsed) => {
           move(ease(args[3], Math.min(1, elapsed / duration)));
           return elapsed >= duration;
-        });
+        }, id);
       }
       case "polygen.play_animation_task":
-        return this.playAnimation(node, String(args[1]), false);
+        return this.playAnimation(node, String(args[1]), false, id);
       case "sound.play_task":
       case "video.play_task":
-        return this.mediaTask(node, op);
+        return this.mediaTask(node, op, args[1], id);
       default:
         this.report("未支持的 WebXR 任务 " + op);
     }
   }
 
   // Even a zero-duration sleep yields one frame, so repeating tasks cannot spin.
-  private wait(seconds: number) {
-    return this.watch((elapsed) => elapsed >= seconds);
-  }
-
-  private watch(complete: (elapsed: number) => boolean): Promise<void> {
+  private watch(
+    complete: (elapsed: number) => boolean,
+    id?: number
+  ): Promise<void> {
     let elapsed = 0;
     return new Promise((resolve) => {
-      this.timers.set((delta) => complete((elapsed += delta)), resolve);
+      const tick: Tick = (delta) => complete((elapsed += delta));
+      const finish = () => {
+        if (id !== undefined) this.cancelTasks.delete(id);
+        resolve();
+      };
+      this.timers.set(tick, finish);
+      if (id !== undefined)
+        this.cancelTasks.set(id, () => {
+          this.timers.delete(tick);
+          finish();
+        });
     });
   }
 
-  private playAnimation(node: RuntimeNode, name: string, loop: boolean) {
+  private playAnimation(
+    node: RuntimeNode,
+    name: string,
+    loop: boolean,
+    id?: number
+  ) {
     // PolygenAnimation starts its one-shot clock after the GLB is ready.
     // An empty clip list marks a loaded model, undefined means still loading.
     let end: number | undefined;
@@ -383,7 +515,7 @@ export class Effects {
       end = elapsed + Math.max(0, clip?.duration ?? 1);
       return false;
     };
-    if (!step(0)) return this.watch(step);
+    if (!step(0)) return this.watch(step, id);
   }
 
   private animate(node: RuntimeNode, clip: THREE.AnimationClip, loop: boolean) {
@@ -401,40 +533,13 @@ export class Effects {
     state.active = action;
   }
 
-  private highlight(node: RuntimeNode, enabled: boolean, name: string) {
-    // GLB instances can share materials. Clone only during highlighting.
-    for (const { mesh, original } of this.highlights.get(node) ?? []) {
-      const materials = Array.isArray(mesh.material)
-        ? mesh.material
-        : [mesh.material];
-      materials.forEach((m) => m.dispose());
-      mesh.material = original;
-    }
-    this.highlights.delete(node);
-    if (!enabled) return;
-    const tint = new THREE.Color(colors.get(name.toLowerCase()) ?? 0x999999);
-    const saved: Highlight[] = [];
-    const clone = (material: THREE.Material) => {
-      const copy = material.clone();
-      if ("emissive" in copy && copy.emissive instanceof THREE.Color)
-        copy.emissive.add(tint);
-      else if ("color" in copy && copy.color instanceof THREE.Color)
-        copy.color.add(tint);
-      return copy;
-    };
-    node.object.traverse((mesh) => {
-      if (!(mesh instanceof THREE.Mesh)) return;
-      const original = mesh.material;
-      if (!original) return;
-      saved.push({ mesh, original });
-      mesh.material = Array.isArray(original)
-        ? original.map(clone)
-        : clone(original);
-    });
-    this.highlights.set(node, saved);
+  private detachEnd(state: Playback) {
+    if (state.ended) state.media.removeEventListener("ended", state.ended);
+    state.ended = undefined;
   }
 
   private stopMedia(state: Playback) {
+    this.detachEnd(state);
     const { media } = state;
     state.request++;
     state.fade = undefined;
@@ -459,10 +564,37 @@ export class Effects {
     };
   }
 
-  private playMedia(state: Playback, audio: boolean, task: boolean) {
+  private playMedia(
+    state: Playback,
+    audio: boolean,
+    task: boolean,
+    mode: unknown
+  ) {
+    this.detachEnd(state);
+    state.subtitles =
+      mode === "show" ||
+      (mode !== "hide" && state.node.captions?.enabled !== false);
     const { media } = state;
     const request = ++state.request;
     media.loop = state.loop && !(audio && task);
+    const ended = () => {
+      if (
+        state.request !== request ||
+        media.loop ||
+        !media.ended ||
+        this.disposed
+      )
+        return;
+      this.detachEnd(state);
+      const { index, uuid, object } = state.node;
+      if (index !== undefined && uuid && active(object))
+        this.hooks.ended?.(
+          index,
+          (audio ? "sound-ended:" : "video-ended:") + uuid
+        );
+    };
+    state.ended = ended;
+    media.addEventListener("ended", ended);
     if (state.pausedAt !== undefined) media.currentTime = state.pausedAt;
     else if (!task && !media.paused) media.currentTime = 0;
     state.pausedAt = undefined;
@@ -483,7 +615,7 @@ export class Effects {
     return request;
   }
 
-  private controlMedia(node: RuntimeNode, op: string) {
+  private controlMedia(node: RuntimeNode, op: string, mode: unknown) {
     const state = this.playback.get(node);
     if (!state) {
       this.report(op + " 缺少媒体组件");
@@ -497,6 +629,7 @@ export class Effects {
     if (op.endsWith(".pause") || (op.endsWith(".auto_play") && playing)) {
       if (!playing) return;
       state.request++;
+      this.detachEnd(state);
       const pausedAt = media.currentTime;
       state.pausedAt = pausedAt;
       const pause = () => {
@@ -507,11 +640,11 @@ export class Effects {
       if (audio) this.fade(state, 0, pause);
       else pause();
     } else {
-      this.playMedia(state, audio, false);
+      this.playMedia(state, audio, false, mode);
     }
   }
 
-  private mediaTask(node: RuntimeNode, op: string) {
+  private mediaTask(node: RuntimeNode, op: string, mode: unknown, id?: number) {
     const state = this.playback.get(node);
     if (!state) {
       this.report(op + " 缺少媒体组件");
@@ -538,18 +671,33 @@ export class Effects {
         end =
           elapsed +
           Math.max(0, media.duration - (state.pausedAt ?? media.currentTime));
-        request = this.playMedia(state, audio, true);
+        request = this.playMedia(state, audio, true, mode);
       }
       if (elapsed < end && !media.ended) return false;
+      if (media.ended) state.ended?.();
+      // Real decoders can buffer or stall. Never stop a playing clip early.
+      if (!media.ended && !media.loop && media.currentSrc && elapsed < end + 30)
+        return false;
       if (audio || !state.loop) this.stopMedia(state);
       return true;
     };
-    if (!step(0)) return this.watch(step);
+    if (!step(0)) return this.watch(step, id);
   }
 
   update(deltaSeconds: number): void {
     if (this.disposed) return;
     const delta = Math.max(0, number(deltaSeconds));
+    if (this.showScore) {
+      let text = "得分 " + this.score;
+      if (this.countdown !== undefined) {
+        this.countdown = Math.max(0, this.countdown - delta);
+        text += this.countdown
+          ? "    剩余 " + Math.ceil(this.countdown) + " 秒"
+          : "    已结束";
+      }
+      this.hooks.scoreboard?.([{ text }]);
+    }
+    this.visuals.beforeFrame();
     for (const [node, initial] of this.rotations) {
       if (!active(node.object)) continue;
       if (node.rotate?.isRotating)
@@ -578,6 +726,27 @@ export class Effects {
       this.timers.delete(tick);
       finish();
     }
+    this.visuals.update(delta);
+    this.decorations.update(delta);
+    if (this.manual && (this.manual.remaining -= delta) <= 0)
+      this.manual = undefined;
+    if (this.hooks.display) {
+      const captions: Caption[] = [];
+      if (this.manual) captions.push({ text: this.manual.text, primary: true });
+      for (const { media, node, subtitles, ended } of this.playback.values()) {
+        if (!subtitles || !ended || !node.cues?.length || !active(node.object))
+          continue;
+        const text = node.cues
+          .filter(
+            (c) => c.start <= media.currentTime && c.end > media.currentTime
+          )
+          .map((c) => c.text)
+          .join("\n");
+        if (text) captions.push({ ...node.captions, text });
+      }
+      captions.sort((a, b) => Number(!!b.primary) - Number(!!a.primary));
+      this.hooks.display(captions.slice(0, this.stacked ? 2 : 1));
+    }
   }
 
   dispose(): void {
@@ -589,7 +758,11 @@ export class Effects {
       mixer.stopAllAction();
       mixer.uncacheRoot(node.object);
     }
-    for (const node of this.highlights.keys()) this.highlight(node, false, "");
+    this.decorations.dispose();
+    this.visuals.dispose();
+    this.hooks.display?.([]);
+    this.hooks.scoreboard?.([]);
+
     for (const state of this.playback.values()) this.stopMedia(state);
     this.playback.clear();
     this.tooltips.clear();

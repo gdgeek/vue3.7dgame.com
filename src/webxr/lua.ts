@@ -14,6 +14,7 @@ export interface Action {
   parameter?: string;
   parameterKind?: "StringParameter" | "NullParameter";
   name?: string;
+  voice?: boolean;
 }
 export type RuntimeInput =
   | {
@@ -22,13 +23,16 @@ export type RuntimeInput =
       voiceBindings?: Pick<Action, "index" | "uuid">[];
     }
   | { type: "post"; action: Action }
-  | { type: "complete"; id: number }
+  | { type: "complete"; id: number; value?: unknown }
+  | { type: "dispose" }
   | { type: "ping" };
 export type RuntimeOutput =
   | { type: "log" | "error" | "fatal"; message: string }
   | { type: "command"; command: EffectOperation }
   | { type: "task"; task: EffectOperation; id: number }
-  | { type: "ready" | "pong" };
+  | { type: "voice"; index: string; uuid: string; enabled: boolean }
+  | { type: "cancel"; id: number }
+  | { type: "ready" | "pong" | "disposed" };
 
 type State = ReturnType<typeof lauxlib.luaL_newstate>;
 
@@ -167,6 +171,14 @@ export function createLuaRuntime(send: (message: RuntimeOutput) => void) {
         id: Number(data.id),
         task: data.task as EffectOperation,
       });
+    else if (kind === "voice")
+      send({
+        type: "voice",
+        index: String(data.index),
+        uuid: String(data.uuid),
+        enabled: data.enabled === true,
+      });
+    else if (kind === "cancel") send({ type: "cancel", id: Number(data.id) });
     else if (kind === "error" || kind === "log")
       send({ type: kind, message: String(data.message).slice(0, 1000) });
     return 0;
@@ -174,8 +186,20 @@ export function createLuaRuntime(send: (message: RuntimeOutput) => void) {
   lua.lua_setglobal(l, bytes("emit"));
   check(lauxlib.luaL_loadstring(l, bytes(host)));
   check(lua.lua_pcall(l, 0, 0, 0));
+  let closed = false;
+  function dispose() {
+    if (closed) return;
+    closed = true;
+    emitted = 0;
+    try {
+      call("shutdown");
+    } finally {
+      lua.lua_close(l);
+    }
+  }
   return {
     accept(message: RuntimeInput) {
+      if (closed) return;
       emitted = 0;
       switch (message.type) {
         case "load":
@@ -190,19 +214,31 @@ export function createLuaRuntime(send: (message: RuntimeOutput) => void) {
         case "post": {
           const { index, uuid, parameter, name, parameterKind } =
             message.action;
-          call("post", index, uuid, parameter, name, parameterKind);
+          call(
+            "post",
+            index,
+            uuid,
+            parameter,
+            name,
+            parameterKind,
+            message.action.voice
+          );
+          call("refresh_voice");
           break;
         }
         case "complete":
-          call("complete", message.id);
+          call("complete", message.id, message.value);
+          call("refresh_voice");
+          break;
+        case "dispose":
+          dispose();
+          send({ type: "disposed" });
           break;
         case "ping":
           send({ type: "pong" });
           break;
       }
     },
-    dispose() {
-      lua.lua_close(l);
-    },
+    dispose,
   };
 }

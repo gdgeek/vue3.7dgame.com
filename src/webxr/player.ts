@@ -1,4 +1,6 @@
 import * as T from "three";
+import { createPalms } from "./palms";
+import { createCaptionDisplay } from "./media";
 import { createVoiceCommands } from "./voice";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { UnityPreviewPayload } from "@/utils/unityPreviewPayload";
@@ -11,6 +13,7 @@ import { createWorld, loadAssets, releaseObject } from "./scene";
 export type Mode = "immersive-vr" | "immersive-ar";
 interface Hooks {
   ready: () => void;
+  commandsChanged?: (commands: string[]) => void;
   log: (text: string, issue?: boolean) => void;
   failed: (text: string) => void;
   presenting: (mode: Mode | null) => void;
@@ -96,9 +99,17 @@ export function startPreview(
   );
   let worker: Worker | undefined, session: XRSession | undefined;
   let ready = false;
+  scene.add(camera);
+  const palms = createPalms(renderer, camera, scene);
   const effects = new Effects(
     ({ index, uuid }) => resolvePreviewHandler(world.instances, index, uuid),
-    warn
+    warn,
+    {
+      palm: palms.set,
+      display: createCaptionDisplay(camera),
+      scoreboard: createCaptionDisplay(camera, 0.41),
+      ended: (index, uuid) => send({ type: "post", action: { index, uuid } }),
+    }
   );
   const send = (data: RuntimeInput) => {
     if (!signal.aborted) worker?.postMessage(data);
@@ -217,7 +228,9 @@ export function startPreview(
       return;
     requesting = true;
     try {
-      const active = await navigator.xr.requestSession(mode);
+      const active = await navigator.xr.requestSession(mode, {
+        optionalFeatures: ["hand-tracking"],
+      });
       if (signal.aborted) {
         await active.end();
         return;
@@ -245,12 +258,24 @@ export function startPreview(
     if (signal.aborted) return;
     lifetime.abort();
     ready = false;
-    worker?.terminate();
+    if (worker) {
+      const current = worker;
+      const timer = window.setTimeout(() => current.terminate(), 500);
+      current.onmessage = ({ data }: MessageEvent<RuntimeOutput>) => {
+        if (data.type === "disposed" || data.type === "fatal") {
+          window.clearTimeout(timer);
+          current.terminate();
+        } else if (data.type === "log" || data.type === "error")
+          hooks.log(data.message, data.type === "error");
+      };
+      current.postMessage({ type: "dispose" });
+    }
     observer.disconnect();
     controls.dispose();
     renderer.xr.removeEventListener("sessionend", restore);
     renderer.setAnimationLoop(null);
     if (session) void session.end().catch(() => {});
+    palms.dispose();
     effects.dispose();
     for (const { media } of world.targets.values())
       if (media) {
@@ -295,6 +320,15 @@ export function startPreview(
           ready = true;
           hooks.ready();
           break;
+        case "voice": {
+          const commands = voice.setEnabled(
+            data.index,
+            data.uuid,
+            data.enabled
+          );
+          hooks.commandsChanged?.(commands);
+          break;
+        }
         case "fatal":
           fail(data.message);
           break;
@@ -311,9 +345,20 @@ export function startPreview(
               ?.prefabEffect?.touch?.();
           } else effects.command(data.command);
           break;
+        case "cancel":
+          effects.cancel(data.id);
+          break;
         case "task":
+          if (data.task.op === "point.transform") {
+            send({
+              type: "complete",
+              id: data.id,
+              value: effects.snapshot(data.task.args[0]),
+            });
+            break;
+          }
           void effects
-            .task(data.task)
+            .task(data.task, data.id)
             .then(() => send({ type: "complete", id: data.id }))
             .catch((e) => fail(String(e)));
           break;
@@ -337,6 +382,7 @@ export function startPreview(
       const dt = Math.min(clock.getDelta(), 1 / 3);
       if (!session && controls.enabled) controls.update();
       effects.update(dt);
+      palms.update();
       for (const p of animated) p.prefabEffect?.update(dt);
       if (labels.length) {
         (session ? renderer.xr.getCamera() : camera).getWorldPosition(viewer);
@@ -357,7 +403,7 @@ export function startPreview(
     sendVoice: (text: string, fromSpeech = false) =>
       ready && !signal.aborted && (!session || fromSpeech)
         ? (fromSpeech ? voice.sendTranscript : voice.send)(text, (action) =>
-            send({ type: "post", action })
+            send({ type: "post", action: { ...action, voice: true } })
           )
         : 0,
   };

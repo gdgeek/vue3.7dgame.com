@@ -104,6 +104,12 @@ export function compileWorkspace(raw: unknown, scope: Scope) {
     }
     const body = (key: string) => input(key, false, "");
     const variable = () => variables.get(name(row(f.VAR).id)) ?? invalid();
+    const subtitle =
+      f.SUBTITLE === "show" || f.SUBTITLE === "hide"
+        ? "," + quote(f.SUBTITLE)
+        : "";
+    const fieldNumber = (key: string, fallback: number, max: number) =>
+      numeric(Math.max(0, Math.min(max, Number(f[key] ?? fallback))));
     function value() {
       if (b.next != null) invalid();
       const binaryOps = binary.get(type);
@@ -127,15 +133,21 @@ export function compileWorkspace(raw: unknown, scope: Scope) {
               : invalid();
         case "variables_get":
           return variable();
+        case "module_to_transform_data":
+          return "CS.MLua.Point.ToTransformData(" + input("entity") + ")";
+        case "play_sound_task":
+        case "play_video_task": {
+          const kind = type === "play_sound_task" ? "sound" : "video";
+          return "_G." + kind + ".play_task(" + input(kind) + subtitle + ")";
+        }
         case "entity":
+        case "video_entity":
+        case "text_entity":
+        case "picture_entity":
         case "sound_entity":
         case "polygen_entity": {
-          const id =
-            type === "entity"
-              ? f.Entity
-              : type === "sound_entity"
-                ? f.Sound
-                : f.Polygen;
+          const field = type.split("_")[0]!;
+          const id = f[field.charAt(0).toUpperCase() + field.slice(1)];
           if (typeof id !== "string") return invalid();
           references.add(id);
           return "_G.helper.handler(index," + quote(id) + ")";
@@ -214,6 +226,24 @@ export function compileWorkspace(raw: unknown, scope: Scope) {
     }
     function statement(): string {
       switch (type) {
+        case "game_reset":
+          return "_G.managers.game_reset(parameter)";
+        case "game_add_score":
+          return (
+            "_G.managers.game_add_score(" + numeric(f.Score) + ",parameter)"
+          );
+        case "game_countdown":
+          return (
+            "_G.managers.game_countdown(" + numeric(f.Seconds) + ",parameter)"
+          );
+        case "set_emote":
+          return (
+            "_G.polygen.set_emote(" +
+            input("polygen") +
+            "," +
+            quote(f.emote) +
+            ")"
+          );
         case "variables_set":
           return variable() + " = " + input("VALUE");
         case "text_append":
@@ -255,7 +285,115 @@ export function compileWorkspace(raw: unknown, scope: Scope) {
         case "run_task":
           return "_G.task.execute(" + input("content") + ")";
         case "play_sound":
-          return "_G.sound.play(" + input("sound") + ")";
+        case "play_video":
+        case "stop_video":
+        case "stop_sound":
+        case "pause_video":
+        case "pause_sound":
+        case "autoplay_video":
+        case "autoplay_sound": {
+          const kind = type.endsWith("sound") ? "sound" : "video";
+          const op = type.startsWith("autoplay")
+            ? "auto_play"
+            : type.split("_")[0];
+          const args = input(kind) + (op === "play" ? subtitle : "");
+          if (op === "play" && f.sync === "TRUE")
+            return "_G.task.execute(_G." + kind + ".play_task(" + args + "))";
+          return "_G." + kind + "." + op + "(" + args + ")";
+        }
+        case "show_subtitle":
+          return (
+            "_G.sound.show_subtitle(" +
+            input("TEXT") +
+            "," +
+            input("SECONDS", true, "0") +
+            ")"
+          );
+        case "hide_subtitle":
+          return "_G.sound.hide_subtitle()";
+        case "subtitle_display_mode":
+          return "_G.sound.subtitle_mode(" + (f.MODE === "stack") + ")";
+        case "set_palm_model":
+          return (
+            "_G.point.set_palm_model(" +
+            input("polygen") +
+            "," +
+            quote(f.HAND === "left" ? "left" : "right") +
+            ")"
+          );
+        case "clear_palm_model":
+          return (
+            "_G.point.clear_palm_model(" +
+            quote(f.HAND === "left" ? "left" : "right") +
+            ")"
+          );
+        case "node_motion":
+          return (
+            "_G.point.set_float(" +
+            input("entity") +
+            "," +
+            (f.MOTION === "stopFloat"
+              ? "0,0"
+              : fieldNumber("AMPLITUDE", 1, 1e6) +
+                "," +
+                fieldNumber("PERIOD", 3, 1e6)) +
+            ")"
+          );
+        case "video_black_key":
+        case "play_particle":
+        case "exhibit_hologram": {
+          const target = input("entity");
+          let key =
+            type === "video_black_key"
+              ? f.KEY === "on"
+                ? "videoKeyOn"
+                : "videoKeyOff"
+              : type === "exhibit_hologram"
+                ? name(f.ACTION)
+                : name(f.PRESET);
+          if (key === "flowOn" || key === "flowOff")
+            return (
+              "_G.point.set_flow_glow(" +
+              target +
+              "," +
+              (key === "flowOn") +
+              "," +
+              quote(f.FLOW_COLOR ?? "#ffb65f") +
+              "," +
+              fieldNumber("FLOW_BRIGHTNESS", 100, 100) +
+              ")"
+            );
+          const presets = new Map([
+            ["hologramOn", "on"],
+            ["hologramOff", "off"],
+            ["tubeRimsOn", "rims"],
+            ["tubeRimsOff", "clear"],
+            ["exhibitFade", "fade"],
+            ["exhibitReset", "reset"],
+          ]);
+          const exhibit = type === "exhibit_hologram" ? key : presets.get(key);
+          if (exhibit)
+            key =
+              "exhibit:" +
+              exhibit +
+              ":" +
+              fieldNumber("AT", 0, 3600) +
+              ":" +
+              fieldNumber("DURATION", 0, 60);
+          return "_G.point.play_particle(" + target + "," + quote(key) + ")";
+        }
+        case "start_parallel_loop":
+          return (
+            "start_parallel_loop(" +
+            quote(name(f.NAME).trim()) +
+            "," +
+            input("DELAY", true, "0") +
+            ",function()\n" +
+            body("BODY") +
+            "end)"
+          );
+        case "stop_parallel_loop":
+          return "stop_parallel_loop(" + quote(name(f.NAME).trim()) + ")";
         case "play_animation":
           return (
             "_G.polygen.play_animation(" +
@@ -264,10 +402,33 @@ export function compileWorkspace(raw: unknown, scope: Scope) {
             quote(f.animation) +
             ")"
           );
-        case "visual_execute":
+        case "visual_execute": {
+          const effect = f.EFFECT;
+          let extraArgs = "";
+          if (effect === "scale" || effect === "fade")
+            extraArgs =
+              "," + fieldNumber("DURATION", 0.5, 12.7) + "," + quote(effect);
+          if (effect === "dissolve") {
+            const direction = Number(f.DISSOLVE_DIRECTION ?? 0);
+            const reverse = [4, 3, 5, 1, 0, 2][direction];
+            if (reverse === undefined) return invalid();
+            extraArgs =
+              "," +
+              fieldNumber("DISSOLVE_DURATION", 1.5, 12.7) +
+              ',"dissolve",' +
+              numeric(direction) +
+              "," +
+              reverse;
+          }
           return (
-            "_G.point.set_visual(" + input("entity") + "," + input("bool") + ")"
+            "_G.point.set_visual(" +
+            input("entity") +
+            "," +
+            input("bool") +
+            extraArgs +
+            ")"
           );
+        }
         case "output_event":
           return (
             "_G.event.trigger(index," + quote(name(f.Output)) + ",parameter)"
@@ -280,6 +441,38 @@ export function compileWorkspace(raw: unknown, scope: Scope) {
             "," +
             quote(name(dest.uuid)) +
             ")"
+          );
+        }
+        case "destroy_trigger":
+        case "voice_trigger":
+        case "conditional_voice_trigger":
+        case "video_ended":
+        case "sound_ended": {
+          if (depth || scope !== "meta" || b.next) return invalid();
+          const id =
+            type === "destroy_trigger"
+              ? "destroy"
+              : type === "video_ended"
+                ? "video-ended:" + name(f.Video)
+                : type === "sound_ended"
+                  ? "sound-ended:" + name(f.Sound)
+                  : name(f.Voice);
+          const guard = "meta[" + quote("allow:" + id) + "]";
+          const conditional = type === "conditional_voice_trigger";
+          return (
+            (conditional
+              ? guard +
+                "=function() return " +
+                input("WHEN", true, "true") +
+                " end\n"
+              : "") +
+            "meta[" +
+            quote("@" + id) +
+            "]=function(parameter)\n" +
+            (conditional ? "if not " + guard + "() then return end\n" : "") +
+            "is_playing=true\n" +
+            body("content") +
+            "is_playing=false\nend"
           );
         }
         case "init_trigger":

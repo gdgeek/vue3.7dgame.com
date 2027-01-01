@@ -5,6 +5,12 @@ import type { Point, World } from "./scene";
 // Foundation/Common/Voice/VoiceCommandDatabase.cs. RokidVoiceManager registers
 // the Mandarin phrase and its pronunciation. Internal keys are for scene data.
 const mappings: [string, string, string][] = [
+  ["openNext", "打开下一个", "da kai xia yi ge"],
+  ["openFilm1", "打开第一个", "da kai di yi ge"],
+  ["openFilm2", "打开第二个", "da kai di er ge"],
+  ["openFilm3", "打开第三个", "da kai di san ge"],
+  ["openFilm4", "打开第四个", "da kai di si ge"],
+  ["openFilm5", "打开第五个", "da kai di wu ge"],
   ["scaleUp", "放大", "fang da"],
   ["scaleDown", "缩小", "suo xiao"],
   ["decompose", "分解", "fen jie"],
@@ -84,13 +90,22 @@ export function registerVoice(
   data: Record<string, unknown>,
   report: (message: string) => void
 ) {
-  const command = phrase(String(data.action ?? data.voice ?? ""));
+  const text = typeof data.phrase === "string" ? data.phrase.trim() : "";
+  const command =
+    text || phrase(String(data.action ?? data.voice ?? "").trim());
   const uuid = String(data.uuid ?? "");
   if (!command.trim() || !uuid.trim()) {
     report("组件 voice 缺少口令或事件编号");
     return;
   }
   point.voices ??= new Map();
+  if (typeof data.pinyin === "string" && data.pinyin.trim()) {
+    point.pronunciations ??= new Map();
+    point.pronunciations.set(
+      data.pinyin.trim().toLowerCase().replace(/\s+/gu, " "),
+      command
+    );
+  }
   // VoiceEffect replaces duplicate bindings on the same object.
   point.voices.set(command, {
     index: point.index,
@@ -111,7 +126,9 @@ type Post = (action: Action) => void;
 
 export function createVoiceCommands(world: World) {
   const listeners = new Map<string, { object: Object3D; action: Action }[]>();
-  for (const { object, voices } of world.targets.values()) {
+  const aliases = new Map(pinyin);
+  for (const { object, voices, pronunciations } of world.targets.values()) {
+    pronunciations?.forEach((name, sound) => aliases.set(sound, name));
     if (!voices) continue;
     for (const [command, action] of voices) {
       const group = listeners.get(command);
@@ -120,12 +137,15 @@ export function createVoiceCommands(world: World) {
     }
   }
 
+  const disabled = new Map<string, Set<string>>();
+  const enabled = ({ action }: { action: Action }) =>
+    !disabled.get(action.index)?.has(action.uuid);
   function dispatch(command: string, post: Post) {
     // VoiceEffect subscribes on enable and unsubscribes on disable. A C#
     // multicast event snapshots the active listeners before its first callback.
     const receivers = listeners
       .get(command)
-      ?.filter(({ object }) => active(object));
+      ?.filter((item) => enabled(item) && active(item.object));
     if (!receivers) return 0;
     for (const { action } of receivers) post(action);
     return receivers.length;
@@ -133,6 +153,15 @@ export function createVoiceCommands(world: World) {
 
   return {
     commands: [...listeners.keys()],
+    setEnabled(index: string, uuid: string, on: boolean) {
+      if (!disabled.has(index)) disabled.set(index, new Set());
+      const blocked = disabled.get(index)!;
+      if (on) blocked.delete(uuid);
+      else blocked.add(uuid);
+      return [...listeners.keys()].filter((text) =>
+        listeners.get(text)!.some(enabled)
+      );
+    },
     send(text: string, post: Post) {
       return dispatch(listeners.has(text) ? text : phrase(text.trim()), post);
     },
@@ -148,7 +177,7 @@ export function createVoiceCommands(world: World) {
         "$1"
       );
       const sound = joined.toLowerCase().replace(/\s+/gu, " ");
-      return dispatch(pinyin.get(sound) ?? joined, post);
+      return dispatch(aliases.get(sound) ?? joined, post);
     },
   };
 }

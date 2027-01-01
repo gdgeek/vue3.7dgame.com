@@ -1,8 +1,19 @@
--- WebGL preview semantics from 7DGame's Script.cs, verse/model.lua and EventManager.cs.
+-- WebXR preview semantics from 7DGame's Script.cs, verse/model.lua and EventManager.cs.
 -- Only the trusted adapter sees the VM, the coroutine library and the JS bridge.
 local instances, order, pending = {}, {}, {}
 local serial = 0
 local signal
+local disposed = false
+local workers = setmetatable({}, {__mode = "k"})
+local cancelled = {}
+local function cancel(token)
+    token.stopped = true
+    for id in pairs(token.tasks) do
+        pending[id] = nil
+        emit("cancel", {id = id})
+    end
+    token.tasks = {}
+end
 -- String methods also resolve through the VM's string metatable.
 string.dump = nil
 
@@ -12,13 +23,16 @@ end
 
 -- A script resumes only on completion of its own leaf task or of all SET children.
 -- Start branches eagerly so commands preceding the first wait are synchronous.
-local function spawn(body, done)
+local function spawn(body, done, token)
+    token = token or workers[coroutine.running()]
     local thread = coroutine.create(body)
-    local function resume()
+    workers[thread] = token
+    local function resume(value)
+        if token and token.stopped then return end
         debug.sethook(thread, function() error("Lua instruction limit", 0) end, "", 200000)
-        local ok, wait = coroutine.resume(thread)
+        local ok, wait = coroutine.resume(thread, value)
         if not ok then
-            report(wait)
+            if wait ~= cancelled then report(wait) end
         elseif coroutine.status(thread) ~= "dead" then
             wait(resume)
             return
@@ -60,11 +74,11 @@ local function settle()
     until not changed
 end
 
-function complete(id)
+function complete(id, value)
     local resume = pending[id]
     if resume then
         pending[id] = nil
-        resume()
+        resume(value)
         settle()
     end
 end
@@ -98,10 +112,20 @@ local function execute(task)
     elseif task.op == "event" then
         signal(task.input.index, task.input.uuid, task.argument)
     else
-        coroutine.yield(function(resume)
+        if disposed then return end
+        local token = workers[coroutine.running()]
+        return coroutine.yield(function(resume)
             serial = serial + 1
-            pending[serial] = resume
-            emit("task", {id = serial, task = task})
+            local id = serial
+            if token then
+                token.yields = token.yields + 1
+                token.tasks[id] = true
+            end
+            pending[id] = function(value)
+                if token then token.tasks[id] = nil end
+                resume(value)
+            end
+            emit("task", {id = id, task = task})
         end)
     end
 end
@@ -156,7 +180,7 @@ local function resolve(script, key, name)
     if not script then return end
     local env = script.env
     local function has(k)
-        return k ~= "@init" and k ~= "#init" and (env.meta[k] or (script.scene and env.verse[k]))
+        return k ~= "@init" and k ~= "#init" and k ~= "@destroy" and not tostring(k):match("^allow:") and (env.meta[k] or (script.scene and env.verse[k]))
     end
     if has(key) then return key end
     if not name or name == "" then return end
@@ -199,7 +223,7 @@ signal = function(index, uuid, parameter, name, picked)
         end
         local action, input = "@" .. uuid, "#" .. uuid
         local resolved = resolve(model, action, name)
-        add(model, action)
+        if action ~= "@destroy" and action ~= "@init" then add(model, action) end
         -- EventsHandler forwards mapped prefab inputs to the prefab receiver, which
         -- completes immediately. The @ handler and scene routes still run.
         if model.inputs[uuid] and not model.receiver then add(model, input) end
@@ -264,13 +288,28 @@ local function environment()
                 Vector3 = function(x, y, z) return {x = x or 0, y = y or 0, z = z or 0} end,
             },
             MLua = {
+                Point = {ToTransformData = function(entity)
+                    return execute(leaf("point.transform")(entity))
+                end},
                 Transform = function(position, rotate, scale)
                     return {position = position, rotate = rotate, scale = scale}
                 end,
             },
         },
         event = {trigger = trigger, signal = signal, signal_array = signals},
-        argument = {number = identity, boolean = identity, string = identity, point = identity,
+        -- Single-player preview retains player selection data for local scripts.
+        -- Score updates never cross the worker boundary with a native parameter.
+        managers = {
+            game_add_score = function(score) command("game.score")(score) end,
+            game_countdown = function(seconds) command("game.countdown")(seconds) end,
+            game_reset = function() command("game.reset")() end,
+        },
+        argument = {
+            index_player = function(index) return {index=index, uid=0} end,
+            id_player = function(id) return {uid=id} end,
+            random_player = function() return {uid=0} end,
+            server_player = function() return {uid=0} end,
+            number = identity, boolean = identity, string = identity, point = identity,
             anchor = identity, range = function(anchor, radius) return {anchor = anchor, radius = radius} end},
         task = task,
         log = {post = log, resetUuid = function() log("log.resetUuid") end},
@@ -291,10 +330,34 @@ local function environment()
         point = {}, polygen = {}, sound = {}, video = {}, text = {}, tween = {},
     }
     env._G = env
+    local loops = {}
+    env.stop_parallel_loop = function(name)
+        local token = loops[name]
+        if not token then return end
+        loops[name] = nil
+        cancel(token)
+        if workers[coroutine.running()] == token then error(cancelled, 0) end
+    end
+    env.start_parallel_loop = function(name, delay, body)
+        if disposed or not name or name == "" or loops[name] then return end
+        local token = {tasks = {}, yields = 0}
+        loops[name] = token
+        spawn(function()
+            if delay and delay > 0 then execute(task.sleep(delay)) end
+            while not disposed and not token.stopped do
+                local before = token.yields
+                body()
+                -- Even synchronous bodies yield to the next rendered frame.
+                if token.yields == before then execute(task.sleep(0)) end
+            end
+        end, function()
+            if loops[name] == token then loops[name] = nil end
+        end, token)
+    end
     for group, names in pairs({
-        point = {"set_visual", "set_tooltip_visual", "set_rotatable"},
+        point = {"set_visual", "set_tooltip_visual", "set_rotatable", "play_particle", "set_float", "set_flow_glow", "set_palm_model", "clear_palm_model"},
         polygen = {"play_animation", "set_moveable", "set_movable", "set_highlight", "set_emote", "set_viseme_clip"},
-        text = {"set_text"}, sound = {"play", "pause", "stop", "auto_play"},
+        text = {"set_text"}, sound = {"play", "pause", "stop", "auto_play", "show_subtitle", "hide_subtitle", "subtitle_mode"},
         video = {"play", "pause", "stop", "auto_play"},
     }) do
         for _, name in ipairs(names) do env[group][name] = command(group .. "." .. name) end
@@ -429,11 +492,39 @@ end
 
 -- Match the same exact keys as signal() after initialization. Reading the
 -- actual environments also covers computed keys without firing user events.
+-- Conditions may change synchronously on an event, or later when a task
+-- resumes. Send only changes, and recheck the guard on delivery of queued ASR.
+local guarded = {}
+local function allowed(index, uuid)
+    local model = instances[index]
+    local guard = model and model.env.meta["allow:" .. uuid]
+    if type(guard) ~= "function" then return true end
+    local thread = coroutine.create(guard)
+    debug.sethook(thread, function() error("Lua instruction limit", 0) end, "", 200000)
+    local ok, value = coroutine.resume(thread)
+    if not ok then report(value) end
+    return ok and coroutine.status(thread) == "dead" and not not value
+end
+function refresh_voice()
+    for _, binding in ipairs(guarded) do
+        local enabled = allowed(binding.index, binding.uuid)
+        if enabled ~= binding.enabled then
+            binding.enabled = enabled
+            emit("voice", binding)
+        end
+    end
+end
+
 function check_voice(bindings)
     local scene, missing = instances[""], 0
     for _, binding in ipairs(bindings) do
         local index, uuid = binding.index, binding.uuid
         local model = instances[index]
+        if model and type(model.env.meta) == "table"
+            and type(rawget(model.env.meta, "allow:" .. uuid)) == "function" then
+            binding.enabled = true
+            guarded[#guarded + 1] = binding
+        end
         local function bound(script, key)
             if not script then return false end
             local env = script.env
@@ -446,6 +537,7 @@ function check_voice(bindings)
             missing = missing + 1
         end
     end
+    refresh_voice()
     if missing > 0 then report("语音口令初始化时未绑定脚本回调 " .. missing .. "/" .. #bindings) end
 end
 
@@ -466,7 +558,18 @@ local function motionParameter(kind, value)
     })
 end
 
-function post(index, uuid, parameter, name, kind)
+function shutdown()
+    if disposed then return end
+    disposed, pending = true, {}
+    for _, script in ipairs(order) do
+        local destroy = script.env.meta["@destroy"]
+        if script.initialized and destroy then spawn(destroy) end
+    end
+end
+
+function post(index, uuid, parameter, name, kind, voice)
+    if disposed then return end
+    if voice and not allowed(index, uuid) then return end
     if kind then parameter = motionParameter(kind, parameter) end
     -- The picker has already started the local effect before issuing this post.
     spawn(function() signal(index, uuid, parameter, name, true) end)
