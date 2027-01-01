@@ -1,11 +1,12 @@
 import { logger } from "@/utils/logger";
-//import { resetRouter } from "@/router";
+import { onScopeDispose, ref } from "vue";
 import { store } from "@/store";
 import { LoginData } from "@/api/auth/model";
 import { UserInfoType } from "@/api/user/model";
 import { login as wechatLogin } from "@/api/v1/wechat";
 import type { WechatLoginRequest } from "@/api/v1/types/wechat";
 import { putUserData } from "@/api/v1/user";
+import { homeProfile } from "@/services/auth/homeProfile";
 import authClient from "@/services/auth/authClient";
 import { normalizeLoginError } from "@/services/auth/loginError";
 import { signalSensitiveRuntimeActivity } from "@/services/security/sensitiveRuntimeActivity";
@@ -14,12 +15,40 @@ import { revokeWebMcpDevIdentity } from "@/services/webmcp/dev-feature";
 export const useUserStore = defineStore(
   "user",
   () => {
-    const defaultUserInfo: UserInfoType | null = null;
-    const userInfo = ref<UserInfoType | null>(defaultUserInfo);
+    const userInfo = ref<UserInfoType | null>(null);
+    let readVersion = 0;
+    let writeVersion = 0;
+    type ProfileRead = { token: string | null; controller: AbortController };
+    let pendingRead:
+      | {
+          owner: ProfileRead;
+          promise: Promise<UserInfoType | undefined>;
+        }
+      | undefined;
+
+    const invalidateReads = () => {
+      readVersion++;
+      pendingRead?.owner.controller.abort();
+      pendingRead = undefined;
+    };
+    const unsubscribe = authClient.onTokenChanged((_token, { reason }) => {
+      if (reason === "refresh") return;
+      invalidateReads();
+      writeVersion++;
+      // The route guard must not authorize a new account from the old cache.
+      userInfo.value = null;
+    });
+    onScopeDispose(() => {
+      unsubscribe();
+      invalidateReads();
+      writeVersion++;
+    });
 
     async function loginByWechat(data: WechatLoginRequest) {
       signalSensitiveRuntimeActivity();
+      const assertCurrent = authClient.beginSignIn();
       const response = await wechatLogin(data);
+      assertCurrent();
       if (!response.data.success) {
         throw new Error("Login failed, please try again later.");
       }
@@ -116,92 +145,94 @@ export const useUserStore = defineStore(
     }
 
     // Token 刷新由 src/utils/request.ts 拦截器按需触发，无需在此维护定时器
+    function applyProfile(user: UserInfoType) {
+      if (!Array.isArray(user?.roles)) {
+        logger.error("getUserInfo: roles must be a non-null array!");
+        return;
+      }
+      signalSensitiveRuntimeActivity();
+      userInfo.value = { ...user, perms: user.perms ?? [] };
+      return userInfo.value;
+    }
+
     /** 更新用户信息并同步到服务端。 */
     const setUserInfo = async (data: unknown) => {
+      const version = ++writeVersion;
       try {
         signalSensitiveRuntimeActivity();
         const response = await putUserData(data);
-        //  logger.error("getUserInfo response:", response);
-        // 确保数据存在
+        if (version !== writeVersion) return;
         if (!response.data || !response.data.success) {
           logger.error("Verification failed, please Login again.");
           return;
         }
-        const user = response.data.data;
-        if (!user.roles) {
-          logger.error("getUserInfo: roles must be a non-null array!");
-          return;
-        }
-
-        signalSensitiveRuntimeActivity();
-        userInfo.value = user;
-        // 更新 userInfo
-        userInfo.value.id = user.id;
-        userInfo.value.roles = user.roles;
-        userInfo.value.userInfo = user.userInfo;
-        userInfo.value.userData = user.userData;
-        // 使用服务端返回的权限数据，若未返回则使用空数组
-        userInfo.value.perms = user.perms ?? [];
-
-        return userInfo.value;
+        invalidateReads();
+        return applyProfile(response.data.data);
       } catch (error) {
-        logger.error("Error fetching user info:", error);
+        if (version !== writeVersion) return;
+        logger.error("Failed to update user information");
         throw error instanceof Error
           ? error
           : new Error("Error fetching user info");
       }
     };
 
-    /** 从服务端拉取并更新当前用户信息。 */
-    const getUserInfo = async () => {
+    const loadUserInfo = async (
+      version: number,
+      owner: ProfileRead,
+      source?: "startup"
+    ) => {
       try {
         signalSensitiveRuntimeActivity();
-        const response = await authClient.getCurrentUser();
-        // 确保数据存在
+        const read =
+          source === "startup" ? homeProfile.read : authClient.getCurrentUser;
+        const response = await read(owner.controller.signal, (token) => {
+          owner.token = token;
+        });
+        if (version !== readVersion) return;
         if (!response || !response.success) {
           logger.error("Verification failed, please Login again.");
           return;
         }
-        const user = response.data;
-        if (!user.roles) {
-          logger.error("getUserInfo: roles must be a non-null array!");
-          return;
-        }
-
-        // 更新 userInfo，使用服务端返回的权限数据
-        signalSensitiveRuntimeActivity();
-        userInfo.value = user;
-        userInfo.value.perms = user.perms ?? [];
-
-        return userInfo.value;
+        return applyProfile(response.data);
       } catch (error) {
-        logger.error("Error fetching user info:", error);
+        // A late 401 must not expire the new account or its rotated token.
+        if (
+          version !== readVersion ||
+          owner.token !== authClient.getAccessToken()
+        )
+          return;
+        logger.error("Error fetching user info");
         throw error instanceof Error
           ? error
           : new Error("Error fetching user info");
       }
     };
 
-    const form = ref<LoginData>({
-      username: "",
-      password: "",
-    });
+    /** 启动和路由守卫只共享同一凭据下尚未完成的读取。 */
+    const getUserInfo = (source?: "startup") => {
+      const token = authClient.getAccessToken();
+      if (pendingRead && pendingRead.owner.token === token)
+        return pendingRead.promise;
+      const version = ++readVersion;
+      pendingRead?.owner.controller.abort();
+      const owner = { token, controller: new AbortController() };
+      const promise = loadUserInfo(version, owner, source).finally(() => {
+        if (version === readVersion) pendingRead = undefined;
+      });
+      pendingRead = { owner, promise };
+      return promise;
+    };
 
     /** 注销登录，清除 Token 和用户数据。 */
     const logout = async () => {
       revokeWebMcpDevIdentity();
       signalSensitiveRuntimeActivity();
-      // 调用后端注销 API（忽略失败，确保本地清理总是执行）
-      let logoutError: Error | null = null;
-      try {
-        await authClient.logout();
-      } catch (error) {
-        logger.error("Backend logout failed:", error);
-        logoutError =
-          error instanceof Error ? error : new Error("Backend logout failed");
-      }
-
-      // 用户数据清空
+      // authClient clears the local token synchronously. Reset the UI before
+      // waiting for the server so this logout cannot overwrite a later login.
+      const revoke = authClient.logout();
+      invalidateReads();
+      writeVersion++;
       signalSensitiveRuntimeActivity();
       userInfo.value = {
         id: 0,
@@ -235,8 +266,13 @@ export const useUserStore = defineStore(
         organizations: [],
       };
 
-      if (logoutError) {
-        throw logoutError;
+      try {
+        await revoke;
+      } catch (error) {
+        logger.error("Backend logout failed");
+        throw error instanceof Error
+          ? error
+          : new Error("Backend logout failed");
       }
     };
 
@@ -248,19 +284,13 @@ export const useUserStore = defineStore(
       setUserInfo,
       logout,
 
-      form,
       getRole,
       isUserPermissionGreater,
       RoleEnum,
     };
   },
   {
-    /*
-    persist: {
-      key: "userLoginForm",
-      storage: st,
-      pick: ["form"],
-    },*/
+    persist: false,
   }
 );
 

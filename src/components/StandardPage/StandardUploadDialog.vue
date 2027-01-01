@@ -86,7 +86,6 @@ import { useFileStore } from "@/store/modules/config";
 import { UploadFileType } from "@/api/user/model";
 import { postFile } from "@/api/v1/files";
 import { uploadResourceFile } from "@/services/resource-upload";
-import { processModel } from "@/utils/modelProcessor";
 
 const { t } = useI18n();
 const fileStore = useFileStore();
@@ -527,6 +526,7 @@ const uploadSingleFile = async (file: File) => {
       file.name.toLowerCase().endsWith(".glb")
     ) {
       try {
+        const { processModel } = await import("@/utils/modelProcessor");
         const processed = await processModel(file);
         info = processed.info;
 
@@ -557,6 +557,8 @@ const uploadSingleFile = async (file: File) => {
           filename: imageFile.name,
           md5: imageMd5,
           key: imageMd5 + imageExtension,
+          size: imageFile.size,
+          type: imageFile.type,
           url: fileStore.store.fileUrl(
             imageMd5,
             imageExtension,

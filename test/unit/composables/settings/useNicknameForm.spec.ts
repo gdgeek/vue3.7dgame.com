@@ -165,6 +165,10 @@ describe("useNicknameForm", () => {
       await submitNickname();
 
       expect(mockSetUserInfo).toHaveBeenCalledWith({ nickname: "TestUser" });
+      expect(mockElMessage.success).not.toHaveBeenCalled();
+      expect(mockElMessage.error).toHaveBeenCalledWith(
+        "request.profileWriteUnknown"
+      );
     });
 
     it("shows error message when form is invalid", async () => {

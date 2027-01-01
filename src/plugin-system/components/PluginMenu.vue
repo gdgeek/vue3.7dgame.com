@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NamedIcon from "@/components/NamedIcon.vue";
 import { computed } from "vue";
 import { usePluginSystemStore } from "@/store/modules/plugin-system";
 import { useAppStoreHook } from "@/store/modules/app";
@@ -30,7 +31,7 @@ function handleSelect(pluginId: string) {
     <el-sub-menu v-for="group in menuGroups" :key="group.id" :index="group.id">
       <template #title>
         <el-icon>
-          <component :is="group.icon"></component>
+          <NamedIcon :name="group.icon"></NamedIcon>
         </el-icon>
         <span>{{
           resolveI18nName(group.name, group.nameI18n, appStore.language)
@@ -44,7 +45,7 @@ function handleSelect(pluginId: string) {
         @click="handleSelect(plugin.pluginId)"
       >
         <el-icon>
-          <component :is="plugin.icon"></component>
+          <NamedIcon :name="plugin.icon"></NamedIcon>
         </el-icon>
         <span>{{
           resolveI18nName(plugin.name, plugin.nameI18n, appStore.language)

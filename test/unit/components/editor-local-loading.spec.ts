@@ -14,6 +14,45 @@ afterEach(() => {
 });
 
 describe("local editor loading", () => {
+  it("keeps early stages quiet and announces layout editing only when allowed", async () => {
+    const container = document.createElement("div");
+    const state = reactive({
+      blocked: true,
+      failed: false,
+      editable: false,
+      mode: "scene" as const,
+      progress: {
+        phase: "connecting" as "connecting" | "data" | "assets",
+        currentKind: null,
+        currentItem: null,
+        total: 5,
+        completed: 0,
+        previewReady: false,
+      },
+    });
+    const app = createApp({ render: () => h(EditorLoadingOverlay, state) });
+    app.mount(container);
+    cleanups.push(() => app.unmount());
+    const title = () =>
+      container.querySelector(".editor-loading-title")?.textContent;
+    expect(title()).toBe("common.editorLoading.preparing.scene");
+    state.progress.phase = "data";
+    await nextTick();
+    expect(title()).toBe("common.editorLoading.preparing.scene");
+    state.progress.phase = "assets";
+    state.progress.previewReady = true;
+    await nextTick();
+    expect(title()).toBe("common.editorLoading.preparing.scene");
+    state.editable = true;
+    state.progress.completed = 2;
+    await nextTick();
+    expect(title()).toBe("common.editorLoading.layoutReady");
+    expect(container.querySelector("progress")?.value).toBe(40);
+    expect(
+      container.querySelector(".editor-loading-copy")?.textContent
+    ).not.toContain("%");
+  });
+
   it("keeps the overlay inside its editor without disabling or focusing the surrounding page", async () => {
     const page = document.createElement("div");
     page.id = "app";
@@ -102,19 +141,36 @@ describe("local editor loading", () => {
 
   it("loads dependent toolbar buttons independently while server history stays usable", async () => {
     const state = reactive({ loading: true, blocked: true });
+    const studio = reactive({ embedded: false, editable: false });
     const onRun = vi.fn();
+    const webxr = reactive({ preparing: false });
     const onVersions = vi.fn();
     const onScript = vi.fn();
     const onPublications = vi.fn();
+    let finishSave!: (saved: boolean) => void;
+    const onSave = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishSave = resolve;
+        })
+    );
+    const onPublish = vi.fn(async () => {});
     const toolbar = useEditorVersionToolbar();
     toolbar.registerToolbar("local-loading-test", {
       getLoadingState: () => state,
       onRunPreview: onRun,
+      isPreparingWebXR: () => webxr.preparing,
       onOpen: onVersions,
       onOpenScript: onScript,
       onOpenPublications: onPublications,
+      onSave,
+      onPublish,
+      canStudioWrite: () => studio.editable,
     });
-    const app = createApp(EditorVersionToolbar);
+    const app = createApp({
+      render: () =>
+        h(EditorVersionToolbar, { studioEmbedded: studio.embedded }),
+    });
     app.component(
       "ElTooltip",
       defineComponent({
@@ -147,11 +203,22 @@ describe("local editor loading", () => {
     });
     const button = (label: string) =>
       root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    expect(button("Unity WebGL")).toBeNull();
+    expect(button("common.unityPreview.entry")).toBeNull();
     const dependentLabels = [
-      "common.unityPreview.entry",
+      "verse.toolbar.webxr",
       "common.scriptDraft.entry",
       "route.project.scriptEditor",
     ];
+    const saveLabel = "common.button.save";
+    const publishLabel = "verse.view.sceneEditor.publishScene";
+    expect(button(saveLabel)).toBeNull();
+    expect(button(publishLabel)).toBeNull();
+    studio.embedded = true;
+    studio.editable = true;
+    await nextTick();
+    expect(button(saveLabel).disabled).toBe(true);
+    expect(button(publishLabel).disabled).toBe(true);
     for (const label of dependentLabels) {
       expect(button(label).disabled).toBe(true);
       expect(button(label).getAttribute("aria-busy")).toBe("true");
@@ -178,6 +245,38 @@ describe("local editor loading", () => {
     expect(onVersions).toHaveBeenCalledOnce();
     expect(onScript).toHaveBeenCalledOnce();
 
+    webxr.preparing = true;
+    await nextTick();
+    expect(button("verse.toolbar.webxr").disabled).toBe(true);
+    expect(button("verse.toolbar.webxr").getAttribute("aria-busy")).toBe(
+      "true"
+    );
+    toolbar.runPreview();
+    expect(onRun).toHaveBeenCalledOnce();
+
+    studio.editable = false;
+    await nextTick();
+    expect(button(saveLabel).disabled).toBe(true);
+    expect(button(publishLabel).disabled).toBe(true);
+    await toolbar.runStudioWrite("save");
+    await toolbar.runStudioWrite("publish");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onPublish).not.toHaveBeenCalled();
+    studio.editable = true;
+    await nextTick();
+    button(saveLabel).click();
+    await nextTick();
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(button(saveLabel).getAttribute("aria-busy")).toBe("true");
+    expect(button(publishLabel).disabled).toBe(true);
+    await toolbar.runStudioWrite("publish");
+    expect(onPublish).not.toHaveBeenCalled();
+    finishSave(true);
+    await Promise.resolve();
+    await nextTick();
+    button(publishLabel).click();
+    expect(onPublish).toHaveBeenCalledOnce();
+
     toolbar.registerToolbar("local-loading-test", {
       getLoadingState: () => state,
       onRunPreview: onRun,
@@ -187,10 +286,14 @@ describe("local editor loading", () => {
     });
     await nextTick();
     expect(button("common.unityPreview.entry")).not.toBeNull();
+    expect(button("verse.toolbar.webxr")).toBeNull();
+    expect(toolbar.editorVersionToolbarState.isPreparingWebXR).toBeNull();
     for (const label of [
       "common.scriptDraft.entry",
       "route.project.scriptEditor",
       "common.publicationHistory.title",
+      saveLabel,
+      publishLabel,
     ])
       expect(button(label)).toBeNull();
   });

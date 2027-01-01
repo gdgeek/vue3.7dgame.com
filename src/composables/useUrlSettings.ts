@@ -7,11 +7,12 @@
  *
  * URL 参数和用户已保存的选择优先于域名提供的默认值。
  */
-import { watch } from "vue";
+import { watch, type WatchStopHandle } from "vue";
 import { useAppStoreHook } from "@/store/modules/app";
 import { loadLanguageAsync } from "@/lang";
 import { useTheme } from "@/composables/useTheme";
 import { getTheme } from "@/styles/themes";
+import { isDshStudio } from "@/utils/dshStudio";
 import { LanguageEnum } from "@/enums/LanguageEnum";
 
 const URL_PARAM_LANG = "lang";
@@ -28,6 +29,8 @@ const SUPPORTED_LANGUAGES = new Set<string>([
 const initialParams = new URLSearchParams(window.location.search);
 const savedLang = initialParams.get(URL_PARAM_LANG);
 const savedTheme = initialParams.get(URL_PARAM_THEME);
+let stopUrlWatcher: WatchStopHandle | undefined;
+let removeRouterGuard: (() => void) | void;
 
 /**
  * 更新 URL query 参数（不刷新页面）
@@ -35,13 +38,17 @@ const savedTheme = initialParams.get(URL_PARAM_THEME);
 function setUrlParams(updates: Record<string, string | null>) {
   const url = new URL(window.location.href);
   for (const [key, value] of Object.entries(updates)) {
+    // 无变化时避免 URLSearchParams 重新编码其他参数（如 %20 转为 +）。
+    if (url.searchParams.get(key) === value) continue;
     if (value) {
       url.searchParams.set(key, value);
     } else {
       url.searchParams.delete(key);
     }
   }
-  window.history.replaceState(window.history.state, "", url.toString());
+  if (url.href !== window.location.href) {
+    window.history.replaceState(window.history.state, "", url.href);
+  }
 }
 
 /**
@@ -54,18 +61,22 @@ function setUrlParams(updates: Record<string, string | null>) {
 export async function initUrlSettings(): Promise<void> {
   const { setTheme, initTheme } = useTheme();
 
+  if (isDshStudio) {
+    initTheme();
+    return;
+  }
+
   // 应用 URL 中的语言（如果有效）
   if (savedLang && SUPPORTED_LANGUAGES.has(savedLang)) {
     await loadLanguageAsync(savedLang);
   }
 
-  // 应用 URL 中的主题（如果有效）
+  // setTheme 会同步应用有效主题；没有覆盖值时初始化已保存的主题或默认值。
   if (savedTheme && getTheme(savedTheme)) {
     setTheme(savedTheme);
+  } else {
+    initTheme();
   }
-
-  // 始终调用 initTheme 确保主题 CSS 变量被应用
-  initTheme();
 }
 
 /**
@@ -75,16 +86,10 @@ export function watchUrlSettings(): void {
   const appStore = useAppStoreHook();
   const { currentThemeName } = useTheme();
 
-  syncToUrl(appStore, currentThemeName.value);
-
-  // 监听语言变化
-  watch(
-    () => appStore.language,
-    () => syncToUrl(appStore, currentThemeName.value)
-  );
-
-  // 监听主题变化
-  watch(currentThemeName, (theme) => syncToUrl(appStore, theme));
+  stopUrlWatcher?.();
+  const sync = () => syncToUrl(appStore, currentThemeName.value);
+  sync();
+  stopUrlWatcher = watch([() => appStore.language, currentThemeName], sync);
 }
 
 /**
@@ -95,8 +100,8 @@ function syncToUrl(
   theme: string
 ) {
   setUrlParams({
-    [URL_PARAM_LANG]: appStore.language,
-    [URL_PARAM_THEME]: theme,
+    [URL_PARAM_LANG]: isDshStudio ? null : appStore.language,
+    [URL_PARAM_THEME]: isDshStudio ? null : theme,
   });
 }
 
@@ -104,12 +109,20 @@ function syncToUrl(
  * 安装路由守卫，确保路由切换后 URL 参数不丢失
  */
 export function installRouterGuard(router: {
-  afterEach: (guard: () => void) => void;
+  afterEach: (guard: () => void) => (() => void) | void;
 }): void {
   const appStore = useAppStoreHook();
   const { currentThemeName } = useTheme();
 
-  router.afterEach(() => {
+  removeRouterGuard?.();
+  removeRouterGuard = router.afterEach(() => {
     syncToUrl(appStore, currentThemeName.value);
+  });
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    stopUrlWatcher?.();
+    removeRouterGuard?.();
   });
 }

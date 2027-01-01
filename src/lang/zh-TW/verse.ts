@@ -3,6 +3,9 @@ export default {
   verse: {
     toolbar: {
       run: "運行",
+      webxr: "執行 WebXR",
+      webxrLoadFailed: "WebXR 場景載入失敗，請重試",
+      webxrAssetDenied: "場景含有未經允許的資源網址，無法執行 WebXR 測試",
       versions: "版本",
       history: "歷史",
       script: "腳本",

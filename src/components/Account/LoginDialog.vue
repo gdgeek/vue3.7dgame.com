@@ -21,14 +21,8 @@
 
       <!-- 内容区域 -->
       <div class="login-content">
-        <div>
-          <NamePassword
-            @login-success="handleLoginSuccess"
-            @switch-to-register="toggleRegisterMode"
-          ></NamePassword>
-          <br />
-          <Wechat></Wechat>
-        </div>
+        <NamePassword @login-success="handleLoginSuccess"></NamePassword>
+        <Wechat></Wechat>
       </div>
 
       <!-- 底部协议 -->
@@ -65,14 +59,6 @@ const siteTitle = useSiteTitle();
 const { t } = useI18n();
 const isDark = computed(() => settingsStore.theme === ThemeEnum.DARK);
 const dialogVisible = ref(false);
-const activeTab = ref("account-register");
-const isRegisterMode = ref(false);
-
-// 切换账号登录和注册模式
-const toggleRegisterMode = () => {
-  isRegisterMode.value = !isRegisterMode.value;
-};
-
 const openDialog = () => {
   dialogVisible.value = true;
 };
@@ -88,9 +74,6 @@ const handleLoginSuccess = () => {
 
 const handleDialogClosed = () => {
   emit("dialog-closed");
-  // 重置状态
-  activeTab.value = "account-register";
-  isRegisterMode.value = false;
 };
 
 const openAgreement = (type: "terms" | "privacy") => {
@@ -211,6 +194,9 @@ defineExpose({
 }
 
 .login-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-height: 240px;
   margin: 8px 0;
 

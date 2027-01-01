@@ -75,4 +75,11 @@ describe("translateRouteTitle()", () => {
     i18n.global.te.mockReturnValue(false);
     expect(translateRouteTitle("path/to/page")).toBe("path/to/page");
   });
+  it("resolves the same subtitle label in the sidebar and document title", () => {
+    i18n.global.te.mockImplementation(
+      (key: string) => key === "sidebar.subtitle"
+    );
+    i18n.global.t.mockReturnValue("字幕资源");
+    expect(translateRouteTitle("sidebar.subtitle")).toBe("字幕资源");
+  });
 });

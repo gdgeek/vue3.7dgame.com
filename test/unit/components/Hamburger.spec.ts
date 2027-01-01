@@ -6,6 +6,11 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createApp, reactive, nextTick, defineComponent, type App } from "vue";
 import Hamburger from "@/components/Hamburger/index.vue";
+import { useTheme } from "@/composables/useTheme";
+
+vi.mock("vue-i18n", () => ({
+  useI18n: () => ({ t: (key: string) => key }),
+}));
 
 // ── font-awesome-icon stub ────────────────────────────────────────────────────
 
@@ -72,9 +77,32 @@ function mount(props: { isActive: boolean }): MountResult {
 describe("Hamburger", () => {
   // ── DOM 结构 ──────────────────────────────────────────────────────────────
 
-  it("渲染外层 div 容器", () => {
+  it("使用带无障碍名称和展开状态的原生按钮", () => {
     const { el } = mount({ isActive: false });
-    expect(el.querySelector("div")).not.toBeNull();
+    const button = el.querySelector("button")!;
+    expect(button.type).toBe("button");
+    expect(button.getAttribute("aria-label")).toBe("ui.toggleSidebar");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("标准主题使用侧栏图标，切回日间模式后恢复原图标", async () => {
+    const { setTheme } = useTheme();
+    const { el } = mount({ isActive: true });
+    try {
+      setTheme("standard");
+      await nextTick();
+      expect(el.querySelector("button svg.hamburger")).not.toBeNull();
+      expect(el.querySelector(".fa-stub")).toBeNull();
+      expect(el.querySelector("button")?.getAttribute("aria-expanded")).toBe(
+        "true"
+      );
+    } finally {
+      setTheme("modern-blue");
+    }
+    await nextTick();
+    expect(el.querySelector(".fa-stub")?.getAttribute("data-icon")).toBe(
+      "outdent"
+    );
   });
 
   it("渲染 fa-stub（font-awesome-icon 替身）", () => {
@@ -132,30 +160,30 @@ describe("Hamburger", () => {
 
   it("点击容器时 onToggleClick 被调用", async () => {
     const { el, onToggleClick } = mount({ isActive: false });
-    el.querySelector("div")!.click();
+    el.querySelector("button")!.click();
     await nextTick();
     expect(onToggleClick).toHaveBeenCalled();
   });
 
   it("单次点击后 onToggleClick 仅调用一次", async () => {
     const { el, onToggleClick } = mount({ isActive: false });
-    el.querySelector("div")!.click();
+    el.querySelector("button")!.click();
     await nextTick();
     expect(onToggleClick).toHaveBeenCalledTimes(1);
   });
 
   it("多次点击时 onToggleClick 调用对应次数", async () => {
     const { el, onToggleClick } = mount({ isActive: false });
-    el.querySelector("div")!.click();
-    el.querySelector("div")!.click();
-    el.querySelector("div")!.click();
+    el.querySelector("button")!.click();
+    el.querySelector("button")!.click();
+    el.querySelector("button")!.click();
     await nextTick();
     expect(onToggleClick).toHaveBeenCalledTimes(3);
   });
 
   it("isActive=true 时点击同样触发 onToggleClick", async () => {
     const { el, onToggleClick } = mount({ isActive: true });
-    el.querySelector("div")!.click();
+    el.querySelector("button")!.click();
     await nextTick();
     expect(onToggleClick).toHaveBeenCalled();
   });
@@ -164,16 +192,16 @@ describe("Hamburger", () => {
     const { el, onToggleClick, unmount } = mountReactive(false);
     cleanups.push(unmount);
 
-    el.querySelector("div")!.click();
+    el.querySelector("button")!.click();
     await nextTick();
     expect(onToggleClick).toHaveBeenCalled();
   });
 
   // ── 外层容器 class 验证 ───────────────────────────────────────────────────
 
-  it("外层 div 包含 flex 布局相关 class", () => {
+  it("外层按钮包含 flex 布局相关 class", () => {
     const { el } = mount({ isActive: false });
-    const cls = el.querySelector("div")!.className;
+    const cls = el.querySelector("button")!.className;
     expect(cls).toMatch(/flex|px|items|justify/);
   });
 });

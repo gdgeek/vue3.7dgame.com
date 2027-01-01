@@ -234,6 +234,7 @@ describe("authClient", () => {
 
     expect(http.get).toHaveBeenCalledWith("/v1/user/info", {
       headers: { Authorization: "Bearer current-user-token" },
+      timeout: 8_000,
     });
   });
 
@@ -288,6 +289,7 @@ describe("authClient", () => {
     );
     expect(mainHttp.get).toHaveBeenCalledWith("/v1/user/info", {
       headers: { Authorization: "Bearer identity-refresh-token" },
+      timeout: 8_000,
     });
     expect(mainHttp.post).not.toHaveBeenCalled();
   });
@@ -403,5 +405,184 @@ describe("authClient", () => {
       expect.any(Error)
     );
     warn.mockRestore();
+  });
+});
+
+describe("authClient session isolation", () => {
+  function pending() {
+    let resolve!: (response: unknown) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<unknown>((done, fail) => {
+      resolve = done;
+      reject = fail;
+    });
+    return { promise, resolve, reject };
+  }
+  const first = createToken({
+    accessToken: "first",
+    refreshToken: "first-refresh",
+  });
+  const second = createToken({
+    accessToken: "second",
+    refreshToken: "second-refresh",
+  });
+  function setup() {
+    const http = { get: vi.fn(), post: vi.fn() };
+    const tokenStore = createTokenStore(first);
+    const client = createAuthClient({ http, tokenStore, provider: "legacy" });
+    const changed = vi.fn();
+    client.onTokenChanged(changed);
+    return { client, tokenStore, http, changed };
+  }
+
+  it.each(["success", "failure"])(
+    "cancels a stale refresh %s without releasing a newer single flight",
+    async (outcome) => {
+      const { client, http, changed } = setup();
+      const old = pending(),
+        next = pending();
+      http.post
+        .mockReturnValueOnce(old.promise)
+        .mockReturnValueOnce(next.promise);
+      const refreshA = client.refresh();
+      client.acceptToken(second, "login");
+      const refreshB = client.refresh();
+      if (outcome === "success") old.resolve({ data: { token: first } });
+      else old.reject({ response: { status: 401 } });
+      await expect(refreshA).rejects.toMatchObject({ code: "ERR_CANCELED" });
+      expect(client.getAccessToken()).toBe("second");
+      expect(changed).toHaveBeenCalledTimes(1);
+      const refreshB2 = client.refresh();
+      expect(http.post).toHaveBeenCalledTimes(2);
+      next.resolve({ data: { token: second } });
+      await Promise.all([refreshB, refreshB2]);
+      expect(changed).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it("does not restore a logged-out session after a delayed refresh", async () => {
+    const { client, http, tokenStore } = setup();
+    const next = pending();
+    http.post.mockReturnValueOnce(next.promise).mockResolvedValueOnce({});
+    const refresh = client.refresh();
+    await client.logout();
+    next.resolve({ data: { token: first } });
+    await expect(refresh).rejects.toMatchObject({ code: "ERR_CANCELED" });
+    expect(tokenStore.setToken).not.toHaveBeenCalled();
+    expect(client.getTokenInfo()).toBeNull();
+  });
+
+  it("does not overwrite a credential replaced directly in shared storage", async () => {
+    const { client, http, tokenStore } = setup();
+    const next = pending();
+    http.post.mockReturnValueOnce(next.promise);
+    const refresh = client.refresh();
+    tokenStore.setToken(second);
+    next.resolve({ data: { token: first } });
+    await expect(refresh).rejects.toMatchObject({ code: "ERR_CANCELED" });
+    expect(client.getAccessToken()).toBe("second");
+  });
+
+  it("allows a fresh attempt after the active refresh fails", async () => {
+    const { client, http } = setup();
+    const failure = new Error("offline");
+    http.post
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ data: { token: second } });
+    await expect(client.refresh()).rejects.toBe(failure);
+    await client.refresh();
+    expect(client.getAccessToken()).toBe("second");
+    expect(client.getSessionVersion()).toBe(0);
+  });
+
+  it("keeps implicit rotation and explicit SSO separate and shares repeated SSO callbacks", async () => {
+    const { client, http, changed } = setup();
+    const rotation = pending(),
+      login = pending();
+    http.post
+      .mockReturnValueOnce(rotation.promise)
+      .mockReturnValueOnce(login.promise);
+    const automatic = client.refresh();
+    const sso = client.refresh("from-sso");
+    const duplicate = client.refresh("from-sso");
+    expect(http.post.mock.calls.map(([, body]) => body)).toEqual([
+      { refreshToken: "first-refresh" },
+      { refreshToken: "from-sso" },
+    ]);
+    await expect(client.refresh()).rejects.toMatchObject({
+      code: "ERR_CANCELED",
+    });
+    rotation.resolve({ data: { token: first } });
+    await expect(automatic).rejects.toMatchObject({ code: "ERR_CANCELED" });
+    login.resolve({ data: { token: second } });
+    await Promise.all([sso, duplicate]);
+    expect(client.getAccessToken()).toBe("second");
+    expect(client.getSessionVersion()).toBe(1);
+    expect(changed).toHaveBeenCalledOnce();
+    expect(changed).toHaveBeenCalledWith(second, {
+      reason: "sso",
+      provider: "legacy",
+    });
+  });
+
+  it("ignores an earlier SSO callback after a different callback is accepted", async () => {
+    const { client, http } = setup();
+    const old = pending();
+    http.post
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ data: { token: second } });
+    const a = client.refresh("sso-a");
+    await client.refresh("sso-b");
+    old.resolve({ data: { token: first } });
+    await expect(a).rejects.toMatchObject({ code: "ERR_CANCELED" });
+    expect(client.getAccessToken()).toBe("second");
+    expect(client.getSessionVersion()).toBe(1);
+  });
+
+  it("prevents an older password login from winning out of order", async () => {
+    const { client, http } = setup();
+    const old = pending();
+    http.post
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({ data: { success: true, token: second } });
+    const earlier = client.login({ username: "old", password: "test" });
+    await client.login({ username: "new", password: "test" });
+    old.resolve({ data: { success: true, token: first } });
+    await expect(earlier).rejects.toMatchObject({ code: "ERR_CANCELED" });
+    expect(client.getAccessToken()).toBe("second");
+  });
+
+  it("does not commit an OIDC bridge response after a new login", async () => {
+    const authorization = pending();
+    const started = pending();
+    const authHttp = {
+      get: vi.fn().mockResolvedValue({ data: { code: "example" } }),
+      post: vi
+        .fn()
+        .mockResolvedValueOnce({ data: { success: true, token: first } })
+        .mockImplementationOnce(() => {
+          started.resolve(true);
+          return authorization.promise;
+        }),
+    };
+    const client = createAuthClient({
+      authHttp,
+      mainHttp: authHttp,
+      provider: "identity",
+      tokenStore: createTokenStore(),
+      oidcBridge: {
+        enabled: true,
+        clientId: "test",
+        redirectUri: "https://example.com/callback",
+      },
+    });
+    const request = client.login({ username: "old", password: "test" });
+    await started.promise;
+    client.acceptToken(second, "wechat");
+    authorization.resolve({
+      data: { access_token: "delayed", token_type: "Bearer", expires_in: 300 },
+    });
+    await expect(request).rejects.toMatchObject({ code: "ERR_CANCELED" });
+    expect(client.getAccessToken()).toBe("second");
   });
 });

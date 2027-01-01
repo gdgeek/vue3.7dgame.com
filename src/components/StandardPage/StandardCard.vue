@@ -2,29 +2,28 @@
   <div
     class="standard-card"
     :class="{ 'is-selected': isSelected, 'selection-mode': selectionMode }"
-    role="button"
-    tabindex="0"
-    :aria-label="title"
-    @click="$emit('view')"
-    @keydown.enter.self.prevent="$emit('view')"
-    @keydown.space.self.prevent="$emit('view')"
+    @click="openCard"
     @mouseenter="isHovered = true"
     @mouseleave="isHovered = false"
   >
     <!-- Selection Checkbox -->
-    <div
+    <button
       v-if="showCheckbox"
+      type="button"
+      role="checkbox"
+      :aria-label="t('ui.selectItem', { name: title })"
+      :aria-checked="isSelected"
       class="card-checkbox"
       :class="{ visible: selectionMode || isHovered || isSelected }"
       @click.stop="toggleSelect"
     >
-      <div class="checkbox-inner" :class="{ checked: isSelected }">
+      <span class="checkbox-inner" :class="{ checked: isSelected }">
         <font-awesome-icon
           v-if="isSelected"
           :icon="['fas', 'check']"
         ></font-awesome-icon>
-      </div>
-    </div>
+      </span>
+    </button>
 
     <!-- Type Icon -->
     <div
@@ -45,16 +44,16 @@
             ></font-awesome-icon>
           </div>
         </div>
-        <img
-          v-else-if="image"
+        <ThumbnailImage
+          v-else
           :src="image"
-          :alt="title"
           :style="thumbnailImageStyle"
           @load="handleImageLoad"
-        />
-        <div v-else class="thumbnail-placeholder">
-          <font-awesome-icon :icon="placeholderIcon"></font-awesome-icon>
-        </div>
+        >
+          <div class="thumbnail-placeholder">
+            <font-awesome-icon :icon="placeholderIcon"></font-awesome-icon>
+          </div>
+        </ThumbnailImage>
       </div>
 
       <!-- Tags on thumbnail -->
@@ -71,7 +70,14 @@
     <!-- Content Area -->
     <div class="card-content">
       <h3 class="card-title" :title="title">
-        <slot name="title">{{ title }}</slot>
+        <button
+          type="button"
+          ref="openButton"
+          class="card-open"
+          :aria-label="title"
+        >
+          <slot name="title">{{ title }}</slot>
+        </button>
       </h3>
       <p v-if="description" class="card-description">{{ description }}</p>
       <div v-if="meta" class="card-meta">
@@ -99,13 +105,13 @@
       @click.stop
     >
       <slot name="actions">
-        <div class="card-action" @click.stop="$emit('action')">
+        <button type="button" class="card-action" @click.stop="$emit('action')">
           <font-awesome-icon
             :icon="actionIcon"
             class="action-icon"
           ></font-awesome-icon>
           <span class="action-text">{{ actionText }}</span>
-        </div>
+        </button>
       </slot>
     </div>
   </div>
@@ -113,7 +119,11 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from "vue";
+import ThumbnailImage from "./ThumbnailImage.vue";
 
+import { useI18n } from "vue-i18n";
+
+const { t } = useI18n();
 interface CardMeta {
   author?: string;
   date?: string;
@@ -159,6 +169,11 @@ const emit = defineEmits<{
   (e: "select", selected: boolean): void;
 }>();
 
+const openButton = ref<HTMLButtonElement>();
+const openCard = () => {
+  openButton.value?.focus({ preventScroll: true });
+  emit("view");
+};
 const isHovered = ref(false);
 const isSelected = computed(() => props.selected);
 const fallbackAspectRatio = "1 / 1";
@@ -236,7 +251,7 @@ const toggleSelect = () => {
     user-select: none;
   }
 
-  &:focus-visible {
+  &:has(.card-open:focus-visible) {
     outline: 2px solid var(--primary-color, #00baff);
     outline-offset: 2px;
   }
@@ -252,15 +267,36 @@ const toggleSelect = () => {
   }
 }
 
+.card-open,
+.card-checkbox,
+.card-action {
+  display: block;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  overflow-wrap: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+
+.card-open:focus-visible {
+  outline: none;
+}
+
 // ===== Checkbox =====
 .card-checkbox {
   position: absolute;
   top: 12px;
   left: 12px;
   z-index: 10;
+  width: auto;
   opacity: 0;
   transition: opacity var(--transition-fast, 0.15s ease);
 
+  &:focus-visible,
   &.visible {
     opacity: 1;
   }
@@ -337,7 +373,7 @@ const toggleSelect = () => {
   height: 100%;
   background: var(--resource-card-thumbnail-bg, #f4f7fa);
 
-  img {
+  :deep(img) {
     box-sizing: border-box;
     width: 100%;
     height: 100%;
@@ -347,7 +383,7 @@ const toggleSelect = () => {
   }
 }
 
-.standard-card:hover .thumbnail-inner img {
+.standard-card:hover .thumbnail-inner :deep(img) {
   transform: scale(1.05);
 }
 

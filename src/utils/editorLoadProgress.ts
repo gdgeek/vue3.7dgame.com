@@ -8,6 +8,9 @@ export type EditorLoadPhase =
   | "error";
 export interface EditorLoadProgress {
   phase: EditorLoadPhase;
+  /** Older plugins can expose a view-only layout. */
+  previewReady?: boolean;
+  previewEditable?: boolean;
   completed: number | null;
   total: number | null;
   currentKind: string | null;
@@ -40,6 +43,9 @@ export function parseEditorLoadProgress(
     data.completed <= data.total;
   return {
     phase: data.phase as EditorLoadPhase,
+    previewReady: data.previewReady === true,
+    previewEditable:
+      data.previewReady === true && data.previewEditable === true,
     completed: validCounts ? (data.completed as number) : null,
     total: validCounts ? (data.total as number) : null,
     currentKind: ["model", "module", "anchor", "space"].includes(

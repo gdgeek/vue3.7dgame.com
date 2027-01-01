@@ -33,7 +33,8 @@ export const getPrefabs = (
   sort = "-created_at",
   search = "",
   page = 0,
-  expand = "image,author"
+  expand = "image,author",
+  signal?: AbortSignal
 ) => {
   const query: Record<string, unknown> = {};
   if (sort === "name") {
@@ -54,6 +55,7 @@ export const getPrefabs = (
   return request<PrefabData[]>({
     url: `/v1/prefabs${qs.stringify(query, true)}`,
     method: "get",
+    ...(signal && { signal }),
   });
 };
 

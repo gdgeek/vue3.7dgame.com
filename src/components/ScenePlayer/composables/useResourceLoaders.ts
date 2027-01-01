@@ -22,6 +22,34 @@ import type {
   SourceVideoData,
 } from "../types";
 
+const PUBLIC_COS_OBJECT_ORIGIN =
+  /^(?:https?:)?\/\/7dgame-public-1251022382\.cos\.ap-nanjing\.myqcloud\.com(?=\/)/i;
+const SCENE_ASSET_CDN_ORIGIN = "https://data.7dgame.com";
+const COS_ORIGIN_QUERY_KEYS = new Set([
+  "q-signature",
+  "q-sign-algorithm",
+  "q-ak",
+  "x-cos-security-token",
+  "sign",
+  "token",
+  "authorization",
+  "ci-process",
+]);
+
+function resolveSceneAssetUrl(url: string): string {
+  if (PUBLIC_COS_OBJECT_ORIGIN.test(url)) {
+    const { searchParams } = new URL(url, SCENE_ASSET_CDN_ORIGIN);
+    const requiresCos = Array.from(searchParams.keys()).some((key) =>
+      COS_ORIGIN_QUERY_KEYS.has(key.toLowerCase())
+    );
+    if (!requiresCos) {
+      return url.replace(PUBLIC_COS_OBJECT_ORIGIN, SCENE_ASSET_CDN_ORIGIN);
+    }
+  }
+
+  return convertToHttps(url);
+}
+
 // ─── Pure utility ─────────────────────────────────────────────────────────────
 
 /**
@@ -112,10 +140,12 @@ export function useResourceLoaders(ctx: LoaderContext) {
   };
 
   /**
-   * Returns the file URL from a ResourceLike, or an empty string if unavailable.
+   * Resolves the download URL without changing the resource descriptor.
    */
   const getFileUrl = (resource: ResourceLike): string =>
-    "file" in resource && resource.file?.url ? resource.file.url : "";
+    "file" in resource && resource.file?.url
+      ? resolveSceneAssetUrl(resource.file.url)
+      : "";
 
   /**
    * Returns the text content from a ResourceLike, or undefined.
@@ -233,9 +263,8 @@ export function useResourceLoaders(ctx: LoaderContext) {
       return new Promise((resolve, reject) => {
         try {
           const video = document.createElement("video");
-          const videoUrl = getFileUrl(resource);
-          video.src = convertToHttps(videoUrl);
           video.crossOrigin = "anonymous";
+          video.src = getFileUrl(resource);
           video.loop = entity.parameters.loop ?? false;
           video.muted = entity.parameters.muted ?? false;
           video.playsInline = true;
@@ -375,9 +404,7 @@ export function useResourceLoaders(ctx: LoaderContext) {
     if (resource.type === "picture" || entity.type === "Picture") {
       return new Promise((resolve, reject) => {
         const textureLoader = new THREE.TextureLoader();
-        const url = getFileUrl(resource)
-          ? convertToHttps(getFileUrl(resource))
-          : "";
+        const url = getFileUrl(resource);
 
         textureLoader.load(
           url,
@@ -452,9 +479,7 @@ export function useResourceLoaders(ctx: LoaderContext) {
     if (resource.type === "audio" || entity.type === "Sound") {
       return new Promise((resolve) => {
         const uuid = entity.parameters.uuid.toString();
-        const audioUrl = getFileUrl(resource)
-          ? convertToHttps(getFileUrl(resource))
-          : "";
+        const audioUrl = getFileUrl(resource);
 
         sources.set(uuid, { type: "audio", data: { url: audioUrl } });
         logger.log("[ScenePlayer] Audio resource loaded:", {
@@ -543,9 +568,7 @@ export function useResourceLoaders(ctx: LoaderContext) {
 
     if (resource.type === "voxel" || entity.type === "Voxel") {
       const loader = new VOXLoader();
-      const url = getFileUrl(resource)
-        ? convertToHttps(getFileUrl(resource))
-        : "";
+      const url = getFileUrl(resource);
 
       return new Promise((resolve, reject) => {
         loader.load(
@@ -637,9 +660,7 @@ export function useResourceLoaders(ctx: LoaderContext) {
 
     {
       const loader = getConfiguredGLTFLoader();
-      const url = getFileUrl(resource)
-        ? convertToHttps(getFileUrl(resource))
-        : "";
+      const url = getFileUrl(resource);
 
       if (!url) {
         return Promise.reject(new Error("Resource is missing a file URL"));

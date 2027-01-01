@@ -22,12 +22,14 @@ vi.mock("@/views/verse/script.vue", async () => {
       props: {
         verseId: Number,
         embedded: Boolean,
+        drawerOpen: Boolean,
         sceneData: Object,
         beforePublish: Function,
       },
       emits: ["close", "saved"],
       setup(props, { expose, emit }) {
         const state = reactive({
+          canRetain: true,
           saveable: true,
           editorContentLoading: false,
           isSaving: false,
@@ -72,27 +74,27 @@ const Drawer = defineComponent({
         else void nextTick().then(finish);
       }
     );
+    // Like an Element Plus drawer without destroy-on-close: hide the slot,
+    // preserving iframe DOM instead of moving it to a detached container.
     return () =>
-      props.modelValue
-        ? h("section", [
-            slots.header?.({
-              titleId: "script-title",
-              titleClass: "el-drawer__title",
-            }),
-            h(
-              "button",
-              {
-                class: "close",
-                onClick: () =>
-                  props.beforeClose(() => {
-                    emit("update:modelValue", false);
-                  }),
-              },
-              "Close"
-            ),
-            slots.default?.(),
-          ])
-        : null;
+      h("section", { hidden: !props.modelValue }, [
+        slots.header?.({
+          titleId: "script-title",
+          titleClass: "el-drawer__title",
+        }),
+        h(
+          "button",
+          {
+            class: "close",
+            onClick: () =>
+              props.beforeClose(() => {
+                emit("update:modelValue", false);
+              }),
+          },
+          "Close"
+        ),
+        slots.default?.(),
+      ]);
   },
 });
 const cleanups: Array<() => void> = [];
@@ -196,7 +198,7 @@ describe("scene script drawer", () => {
   afterEach(() => {
     cleanups.splice(0).forEach((cleanup) => cleanup());
   });
-  it("loads the full script surface lazily with the same scene and disposes it on close", async () => {
+  it("loads lazily, suspends a clean editor and shows the same instance on reopen", async () => {
     const wrapper = createDrawer();
     expect(mounts).not.toHaveBeenCalled();
     wrapper.vm.open();
@@ -208,12 +210,55 @@ describe("scene script drawer", () => {
     });
     await wrapper.get(".close").trigger("click");
     await flushPromises();
-    expect(unmounts).toHaveBeenCalledOnce();
+    expect(unmounts).not.toHaveBeenCalled();
+    expect(mounts.mock.calls[0][0].drawerOpen).toBe(false);
+    expect(wrapper.vm.getState()).toMatchObject({ open: false, ready: false });
     expect(wrapper.closed).toHaveBeenCalledOnce();
     wrapper.vm.open();
     await flushPromises();
-    expect(mounts).toHaveBeenCalledTimes(2);
+    expect(mounts.mock.calls[0][0].drawerOpen).toBe(true);
+    expect(mounts).toHaveBeenCalledOnce();
+    await wrapper.vm.close();
+    await wrapper.vm.closeAfterNavigation();
+    await nextTick();
+    expect(unmounts).toHaveBeenCalledOnce();
     wrapper.unmount();
+  });
+  it.each([
+    { hasUnsavedChanges: true },
+    { needsPersistence: true },
+    { editorContentLoading: true },
+    { isSaving: true },
+    { canRetain: false },
+  ])("drops a workspace that cannot be safely reused %o", async (change) => {
+    const wrapper = createDrawer();
+    wrapper.vm.open();
+    await flushPromises();
+    Object.assign(mounts.mock.calls[0][1], change);
+    await wrapper.vm.close();
+    expect(unmounts).toHaveBeenCalledOnce();
+    wrapper.vm.open();
+    await flushPromises();
+    expect(mounts).toHaveBeenCalledTimes(2);
+  });
+  it("evicts a hidden editor when its user changes or the retention window expires", async () => {
+    const wrapper = createDrawer();
+    wrapper.vm.open();
+    await flushPromises();
+    await wrapper.vm.close();
+    mounts.mock.calls[0][1].canRetain = false;
+    await nextTick();
+    expect(unmounts).toHaveBeenCalledOnce();
+    wrapper.vm.open();
+    await flushPromises();
+    vi.useFakeTimers();
+    try {
+      await wrapper.vm.close();
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(unmounts).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("keeps the editor mounted when the unsaved decision cancels leaving", async () => {
     resolveClose.mockResolvedValue(false);

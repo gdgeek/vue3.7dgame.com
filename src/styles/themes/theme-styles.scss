@@ -1,54 +1,26 @@
-/**
- * 主题特殊样式 - 入口文件
- * 根据不同主题应用不同的视觉效果
- *
- * 此文件由以下分块文件组成（位于 parts/ 目录）：
- *   _global.scss            — 全局主题样式 + 全局组件主题适配
- *   _theme-cyber-tech.scss  — 赛博科技主题特殊样式
- *   _theme-edu-friendly.scss— 教育友好主题特殊样式
- *   _theme-minimal-pure.scss— 极简纯净主题特殊样式
- *   _theme-neo-brutalism.scss—新粗犷主义主题特殊样式
- *   _theme-modern-blue.scss — 现代蓝主题（默认/日间模式）特殊样式
- *   _theme-deep-space.scss  — 深空专业暗黑主题（夜间模式）特殊样式
- *   _pages.scss             — 页面主题适配（通用响应/实体库/场景库/帮助中心/导航/底部）
- *   _pages-extra.scss       — 各主题新页面特殊样式/视频教程/公开场景库/设置页面
- *   _element-plus.scss      — Element Plus 全局下拉菜单主题适配
- *   _navigation.scss        — 顶部导航栏/登录页面/面包屑/用户下拉菜单主题适配
- *   _preview.scss           — 资源预览区域主题适配（各主题）
- *   _fixes.scss             — 赛博科技+新粗犷主义主题修复补丁
- *   _homepage.scss          — 我的主页 - 主题适配样式
- */
-
-// ============================================
-// 全局主题样式 + 全局组件主题适配
-// ============================================
+// 基础组件与旧页面使用 useTheme 注入的同一套变量。
 @use "parts/global";
-
-// ============================================
-// 各主题专属特殊样式
-// ============================================
-@use "parts/theme-cyber-tech";
-@use "parts/theme-edu-friendly";
-@use "parts/theme-minimal-pure";
-@use "parts/theme-neo-brutalism";
-@use "parts/theme-modern-blue";
-@use "parts/theme-deep-space";
-
-// ============================================
-// 页面主题适配
-// ============================================
 @use "parts/pages";
 @use "parts/pages-extra";
-
-// ============================================
-// 组件主题适配
-// ============================================
 @use "parts/element-plus";
 @use "parts/navigation";
 @use "parts/preview";
-
-// ============================================
-// 主题修复补丁 + 我的主页
-// ============================================
 @use "parts/fixes";
+
+// 六套有主视觉的主题。先定义共用布局，再按风格定制局部细节。
+@use "parts/controls";
+@use "parts/landing";
+@use "parts/workspace";
+@use "parts/library";
 @use "parts/homepage";
+@use "parts/theme-modern-blue";
+@use "parts/theme-deep-space";
+@use "parts/theme-cyber-tech";
+@use "parts/theme-edu-friendly";
+@use "parts/theme-neo-brutalism";
+@use "parts/theme-minimal-pure";
+@use "parts/theme-standard";
+@use "parts/standard-navigation";
+@use "parts/standard-library";
+@use "parts/standard-home";
+@use "parts/standard-studio";

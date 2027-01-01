@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, defineComponent, h, ref } from "vue";
+import {
+  waitForNewEditor,
+  retryNewEditorConnection,
+} from "@/services/webmcp/scene-plan-connection";
 import { useEditorLoading } from "@/composables/useEditorLoading";
 
 describe("editor content loading", () => {
@@ -9,7 +13,7 @@ describe("editor content loading", () => {
     dispose?.();
     vi.useRealTimers();
   });
-  const setup = () => {
+  const setup = (onConnectionDelay?: () => boolean, fastStart = false) => {
     const initialized = ref(false);
     const target = ref(1);
     const probe = vi.fn<() => Promise<Record<string, unknown>>>();
@@ -18,10 +22,12 @@ describe("editor content loading", () => {
       defineComponent({
         setup() {
           loading = useEditorLoading({
+            fastStart,
             initialized: () => initialized.value,
             target: () => target.value,
             probe,
-            timeoutMs: 2000,
+            timeoutMs: onConnectionDelay ? undefined : 2000,
+            onConnectionDelay,
           });
           return () => h("div");
         },
@@ -31,6 +37,90 @@ describe("editor content loading", () => {
     dispose = () => app.unmount();
     return { loading, initialized, target, probe };
   };
+  it("checks a fast scene at 80ms, then backs off while assets load", async () => {
+    const { loading, initialized, probe } = setup(undefined, true);
+    probe.mockResolvedValue({ ok: true, loading: true });
+    initialized.value = true;
+    await vi.advanceTimersByTimeAsync(79);
+    expect(probe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(probe).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(480);
+    expect(probe).toHaveBeenCalledTimes(4);
+    expect(loading.ready.value).toBe(false);
+    probe.mockResolvedValue({ ok: true, loading: false });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(probe).toHaveBeenCalledTimes(5);
+    expect(loading.ready.value).toBe(true);
+  });
+  it("accepts a late handshake without remounting the newly opened frame", async () => {
+    const retry = vi.fn();
+    const { loading, initialized, probe } = setup(() =>
+      retryNewEditorConnection("user", "scene", 7, retry)
+    );
+    await waitForNewEditor(
+      "user",
+      "scene",
+      7,
+      () => {},
+      async () => {
+        await vi.advanceTimersByTimeAsync(24000);
+        expect(loading.status.value).toBe("loading");
+        probe.mockResolvedValue({ ok: true, loading: false });
+        initialized.value = true;
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(loading.ready.value).toBe(true);
+        expect(retry).not.toHaveBeenCalled();
+      }
+    );
+    expect(retryNewEditorConnection("user", "scene", 7, retry)).toBe(false);
+  });
+  it("bounds a missing handshake to one reload of this new editor", async () => {
+    const retry = vi.fn(() => target.value++);
+    const { loading, target } = setup(() =>
+      retryNewEditorConnection("user", "entity", 5, retry)
+    );
+    await waitForNewEditor(
+      "user",
+      "entity",
+      5,
+      () => {},
+      async () => {
+        await vi.advanceTimersByTimeAsync(31000);
+        expect(loading.status.value).toBe("loading");
+        expect(retry).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(31000);
+        expect(loading.status.value).toBe("error");
+        expect(retry).toHaveBeenCalledTimes(1);
+      }
+    );
+  });
+  it("never remounts after a route, account or editor change", async () => {
+    const reload = vi.fn();
+    await waitForNewEditor(
+      "user",
+      "entity",
+      7,
+      () => {
+        throw Error("expired");
+      },
+      async () => {
+        expect(retryNewEditorConnection("user", "scene", 7, reload)).toBe(
+          false
+        );
+        expect(retryNewEditorConnection("other", "entity", 7, reload)).toBe(
+          false
+        );
+        expect(retryNewEditorConnection("user", "entity", 8, reload)).toBe(
+          false
+        );
+        expect(retryNewEditorConnection("user", "entity", 7, reload)).toBe(
+          false
+        );
+        expect(reload).not.toHaveBeenCalled();
+      }
+    );
+  });
   it("keeps every action blocked through INIT and asset loading until the live editor is ready", async () => {
     const { loading, initialized, probe } = setup();
     expect(loading.getState()).toMatchObject({

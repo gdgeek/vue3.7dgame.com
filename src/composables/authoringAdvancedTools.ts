@@ -1,3 +1,5 @@
+import { needsResourceInfoRepair } from "@/utils/resourceInfoRepair";
+import { createScenePlanTools } from "@/services/webmcp/scene-plan-tools";
 import {
   resourceReadError,
   validateResourcePin,
@@ -37,6 +39,12 @@ type Options = {
   context: () => string;
   getTarget: () => { kind: ObjectKind; id: number } | null;
   canCreate: (kind: ObjectKind) => boolean;
+  confirmPlan: (
+    name: string,
+    description: string,
+    publish: boolean,
+    sceneId?: number
+  ) => Promise<boolean>;
   confirm: (message: string) => Promise<boolean>;
 };
 export function createAdvancedAuthoringTools(d: Options): WebMcpTool[] {
@@ -87,7 +95,7 @@ export function createAdvancedAuthoringTools(d: Options): WebMcpTool[] {
       entityIds: data.metas?.map((m) => m.id),
     };
   };
-  const asset = async (type: string, id: number) => {
+  const asset = async (type: string, id: number, checkMetadata = false) => {
     const data = await getResource(type, id, "file")
       .then((response) => response.data)
       .catch((cause) => {
@@ -108,6 +116,10 @@ export function createAdvancedAuthoringTools(d: Options): WebMcpTool[] {
       name: (data.name ?? "").slice(0, 200),
       fileId: data.file!.id,
       md5: data.file!.md5!,
+      ...(checkMetadata && {
+        metadataReady: !needsResourceInfoRepair(data.type, data.info),
+        dimensions: data.info,
+      }),
     };
   };
   const availableTools = () => getRegisteredWebMcpTools().map((t) => t.name);
@@ -124,6 +136,12 @@ export function createAdvancedAuthoringTools(d: Options): WebMcpTool[] {
       )
     ).data;
   return [
+    ...createScenePlanTools({
+      ...d,
+      asset: (type, id) => asset(type, id, true),
+      read,
+      invokeTool: invokeRegisteredWebMcpTool,
+    }),
     ...createAuthoringDependencyTools({ ...d, read, asset }),
     ...createAuthoringTaskTools({
       ...d,

@@ -4,6 +4,7 @@ import {
   defineComponent,
   h,
   nextTick,
+  reactive,
   shallowRef,
   withDirectives,
   type App,
@@ -13,7 +14,8 @@ import { vLongPress } from "@/directive/longPress";
 
 vi.mock("vue-i18n", () => ({
   useI18n: () => ({
-    t: (key: string) => key,
+    t: (key: string, params?: { name: string }) =>
+      params ? `${key} ${params.name}` : key,
   }),
 }));
 
@@ -83,6 +85,83 @@ function pointer(target: Element, type: string, init: MouseEventInit = {}) {
 }
 
 describe("StandardCard", () => {
+  it("keeps the new thumbnail waiting through late load and error events from the previous URL", async () => {
+    const props = reactive({ image: "/first.png" });
+    const { el } = await mountStandardCard(props);
+    const old = el.querySelector("img")!;
+    Object.defineProperties(old, {
+      naturalWidth: { value: 300 },
+      naturalHeight: { value: 200 },
+    });
+    props.image = "/second.png";
+    await nextTick();
+    const current = el.querySelector("img")!;
+    expect(current).not.toBe(old);
+    old.dispatchEvent(new Event("load"));
+    old.dispatchEvent(new Event("error"));
+    await nextTick();
+    expect(el.querySelector("img")).toBe(current);
+    expect(el.querySelector(".thumbnail-wait")).not.toBeNull();
+    expect(
+      el.querySelector<HTMLElement>(".card-thumbnail")!.style.aspectRatio
+    ).toBe("1 / 1");
+
+    current.dispatchEvent(new Event("load"));
+    await nextTick();
+    expect(el.querySelector(".thumbnail-wait")).toBeNull();
+    expect(el.querySelector("img.content-reveal")).toBe(current);
+  });
+
+  it("replaces a failed thumbnail with a placeholder and retries when the URL changes", async () => {
+    const props = reactive({ image: "/unavailable.png" });
+    const { el } = await mountStandardCard(props);
+    const image = el.querySelector("img")!;
+    expect(image.getAttribute("loading")).toBe("lazy");
+    expect(image.getAttribute("decoding")).toBe("async");
+    expect(image.alt).toBe("");
+    image.dispatchEvent(new Event("error"));
+    await nextTick();
+    expect(el.querySelector("img")).toBeNull();
+    expect(el.querySelector(".thumbnail-placeholder")).not.toBeNull();
+
+    props.image = "/replacement.png";
+    await nextTick();
+    expect(el.querySelector("img")?.getAttribute("src")).toBe(props.image);
+    expect(el.querySelector(".thumbnail-placeholder")).toBeNull();
+  });
+
+  it("offers separate focusable controls to select and open the card", async () => {
+    const props = reactive({
+      selected: false,
+      onView: vi.fn(),
+      onSelect: vi.fn(),
+    });
+    const { el } = await mountStandardCard(props);
+    const checkbox = el.querySelector<HTMLButtonElement>(
+      'button[role="checkbox"]'
+    )!;
+    const open = el.querySelector<HTMLButtonElement>("button.card-open")!;
+    expect(checkbox.type).toBe("button");
+    expect(checkbox.getAttribute("aria-label")).toContain("Resource Card");
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    checkbox.focus();
+    expect(document.activeElement).toBe(checkbox);
+    checkbox.click();
+    expect(props.onSelect).toHaveBeenCalledWith(true);
+    expect(props.onView).not.toHaveBeenCalled();
+    props.selected = true;
+    await nextTick();
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    checkbox.click();
+    expect(props.onSelect).toHaveBeenLastCalledWith(false);
+    expect(open.type).toBe("button");
+    expect(open.getAttribute("aria-label")).toBe("Resource Card");
+    open.click();
+    expect(document.activeElement).toBe(open);
+    expect(props.onView).toHaveBeenCalledOnce();
+    expect(props.onSelect).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps media thumbnails filled with cover by default", async () => {
     const { el } = await mountStandardCard();
     const image = el.querySelector(".thumbnail-inner img") as HTMLElement;

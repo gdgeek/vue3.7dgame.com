@@ -15,42 +15,8 @@ describe("api/v1/person", () => {
     api = await import("@/api/v1/person");
   });
 
-  it("postPerson posts data", async () => {
-    const data = { username: "u" };
-    await api.postPerson(data);
-    expect(request).toHaveBeenCalledWith({
-      url: "/v1/people",
-      method: "post",
-      data,
-    });
-  });
-
-  it("deletePerson deletes by id", async () => {
-    await api.deletePerson(2);
-    expect(request).toHaveBeenCalledWith({
-      url: "/v1/people/2",
-      method: "delete",
-    });
-  });
-
-  it("putPerson updates auth", async () => {
-    const data = { id: 1, auth: "admin" };
-    await api.putPerson(data);
-    expect(request).toHaveBeenCalledWith({
-      url: "/v1/people/auth",
-      method: "put",
-      data,
-    });
-  });
-
-  it("putPersonNickname updates nickname without changing endpoint shape", async () => {
-    const data = { nickname: "Alice" };
-    await api.putPersonNickname(3, data);
-    expect(request).toHaveBeenCalledWith({
-      url: "/v1/people/3",
-      method: "put",
-      data,
-    });
+  it("exposes only the shared read operation", () => {
+    expect(Object.keys(api)).toEqual(["getPerson"]);
   });
 
   it("getPerson includes default sort/expand", async () => {

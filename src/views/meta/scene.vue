@@ -1,5 +1,5 @@
 <template>
-  <div class="verse-scene">
+  <div class="verse-scene" :aria-busy="editorLoading.getState().loading">
     <phototype-dialog
       @selected="selectedPhototype"
       ref="phototypeDialogRef"
@@ -26,19 +26,22 @@
     <el-container class="editor-wrapper">
       <el-main
         class="editor-container"
-        v-bind="{ 'aria-busy': !editorLoading.ready.value }"
+        v-bind="{ 'aria-busy': editorLoading.getState().loading }"
       >
         <EditorLoadingOverlay
+          mode="entity"
           :blocked="!editorLoading.ready.value"
           :failed="editorLoading.status.value === 'error'"
           :progress="editorLoading.progress.value"
-          @retry="editorFrameKey += 1"
+          :editable="canInteract"
+          @retry="retryEditor"
         ></EditorLoadingOverlay>
         <iframe
           :key="editorFrameKey"
+          :title="t('route.meta.sceneEditor')"
           ref="editor"
-          :inert="!editorLoading.ready.value"
-          :tabindex="editorLoading.ready.value ? 0 : -1"
+          :inert="!canInteract || undefined"
+          :tabindex="canInteract ? 0 : -1"
           id="editor"
           :src="src"
           class="content"
@@ -86,7 +89,10 @@ import {
 import { writeOptionsForPreview } from "@/services/webmcp/operation-context";
 import { WebMcpCompletionError } from "@/services/webmcp/completion-result";
 import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
+import { retryNewEditorConnection } from "@/services/webmcp/scene-plan-connection";
 import { useEditorLoading } from "@/composables/useEditorLoading";
+import { useEditorDataPrefetch } from "@/composables/useEditorDataPrefetch";
+import { useEditorPreviewRecovery } from "@/composables/useEditorPreviewRecovery";
 import { createIframeRpc } from "@/utils/iframeRpc";
 import {
   useIframeInitialization,
@@ -293,6 +299,10 @@ import type {
 } from "@/composables/useScriptEditorBase";
 import { useIframeMessaging } from "@/composables/useIframeMessaging";
 import { useSceneSaveGuard } from "@/composables/useSceneSaveGuard";
+import {
+  isStudioEditorEmbedRoute,
+  useStudioEditorBridge,
+} from "@/composables/useStudioEditorBridge";
 import { confirmEditorSave } from "@/utils/confirmEditorSave";
 import {
   sceneWriteFailure,
@@ -343,6 +353,7 @@ import type {
 } from "@/services/webmcp/entity-signal-tools";
 
 import pako from "pako";
+import { onBeforeMount } from "vue";
 import qs from "querystringify";
 
 // 组件状态
@@ -503,8 +514,12 @@ const activateToolbar = () => {
       if (editorLoading.ready.value) openVersionDialog();
     },
     onSave: () => {
-      if (editorLoading.ready.value) void requestManualSceneSave();
+      if (editorLoading.ready.value) return requestManualSceneSave();
     },
+    canStudioWrite: () =>
+      isStudioEditorEmbedRoute(route) &&
+      saveable(metaDetail.value) &&
+      !isSavingVersion.value,
     onOpenScript: () => {
       if (editorLoading.ready.value) void openScriptDrawer();
     },
@@ -1037,7 +1052,8 @@ const sceneDisplayName = (scene: VerseData): string => {
 };
 
 const getEntityScenes = async (
-  verseMetas: unknown
+  verseMetas: unknown,
+  signal: AbortSignal
 ): Promise<EntitySceneItem[]> => {
   const sceneIds = extractEntitySceneIds(verseMetas);
   if (sceneIds.length === 0) return [];
@@ -1049,13 +1065,18 @@ const getEntityScenes = async (
 
   try {
     do {
-      const response = await getVerses({
-        sort: "-updated_at",
-        page,
-        perPage: 100,
-      });
+      const response = await getVerses(
+        {
+          sort: "-updated_at",
+          page,
+          perPage: 100,
+        },
+        signal
+      );
 
+      if (signal.aborted) return [];
       const rows = Array.isArray(response.data) ? response.data : [];
+      if (!rows.length) break;
       rows.forEach((scene) => {
         if (sceneIdSet.has(scene.id) && !sceneNameMap.has(scene.id)) {
           sceneNameMap.set(scene.id, sceneDisplayName(scene));
@@ -1066,7 +1087,7 @@ const getEntityScenes = async (
       page += 1;
     } while (page <= pageCount && sceneNameMap.size < sceneIds.length);
   } catch (error) {
-    logger.error("Failed to load entity scenes", error);
+    if (!signal.aborted) logger.warn("Failed to load entity scenes");
   }
 
   return sceneIds.map((sceneId) => ({
@@ -1158,11 +1179,10 @@ const src = computed(() => {
   };
 
   const url =
-    `${env.editor}/three.js/editor/meta-editor.html` +
+    `${env.editor.replace(/\/+$/, "")}/three.js/editor/meta-editor.html` +
     qs.stringify(query, true);
 
   return url;
-  //return `${env.editor}/three.js/editor/meta-editor.html?language=${appStore.language}&timestamp=${Date.now()}`;
 });
 
 const selectedPhototype = async (
@@ -1230,11 +1250,25 @@ const { postStandardMessage, sendRequest, pendingRequests, getHostSessionId } =
     onError: () => ElMessage.error(t("meta.scene.error")),
   });
 
-const editorInitialization = useIframeInitialization({
+const editorTarget = {
   frame: () => editor.value,
   owner: () => id.value,
   src: () => src.value,
   frameKey: () => editorFrameKey.value,
+};
+const editorData = useEditorDataPrefetch({
+  ...editorTarget,
+  skip: () => isRestoringDraft.value,
+  load: async (owner, signal) => {
+    const { data } = await getMeta(owner, { expand: "verseMetas" }, signal);
+    signal.throwIfAborted();
+    if (data?.id !== owner) throw new Error("Unexpected entity");
+    const scenes = await getEntityScenes(data.verseMetas, signal);
+    return { data, scenes };
+  },
+});
+const editorInitialization = useIframeInitialization({
+  ...editorTarget,
   sendInit: (payload) => postStandardMessage("INIT", payload),
 });
 
@@ -1246,10 +1280,35 @@ const webMcpRpc = createIframeRpc({
 });
 const requestEditor = webMcpRpc.request;
 const editorLoading = useEditorLoading({
+  onConnectionDelay: () =>
+    entityViewActive &&
+    !hasUnsavedChangesBeforeUnload.value &&
+    !isRestoringDraft.value &&
+    !pendingRestorePayload.value &&
+    !isSavingVersion.value &&
+    !scriptDrawerActive.value &&
+    retryNewEditorConnection(
+      String(userStore.userInfo?.id ?? ""),
+      "entity",
+      id.value,
+      () => {
+        editorFrameKey.value += 1;
+      }
+    ),
   initialized: editorInitialization.isReady,
+  onTimeout: () => {
+    editorData.cancel();
+    editorInitialization.cancelPending();
+    webMcpRpc.cancel();
+  },
   target: () => `${id.value}:${src.value}:${editorFrameKey.value}`,
-  probe: () => requestEditor("webmcp-get-entity-state"),
+  probe: () => requestEditor("webmcp-get-entity-state", { progressOnly: true }),
 });
+const canInteract = computed(
+  () =>
+    editorLoading.ready.value ||
+    (editorLoading.previewEditable.value && saveable(metaDetail.value))
+);
 
 const requireSuccessfulEditorResponse = (response: Record<string, unknown>) => {
   if (response.ok !== true) {
@@ -1689,8 +1748,38 @@ const {
   confirmDialog: confirmSaveCurrentEntity,
   confirmManualSaveDialog: () => confirmSaveCurrentEntity(true),
   isEditorReady: () => editorLoading.ready.value,
+  canCheckPreviewEdits: () => canInteract.value,
   onBeforeSave: (trigger) => {
     currentSaveTrigger = trigger;
+  },
+});
+
+const { canRestore, previewEdited, retryEditor } = useEditorPreviewRecovery({
+  kind: "meta",
+  owner: () => id.value,
+  initialized: editorInitialization.isReady,
+  session: getHostSessionId,
+  editable: () => saveable(metaDetail.value) && entityViewActive,
+  loading: editorLoading,
+  dirty: hasUnsavedChangesBeforeUnload,
+  pending: () => !!pendingRestorePayload.value,
+  original: () => (metaDetail.value as metaInfo | null)?.data,
+  read: () => requestEditor("webmcp-get-entity-state", {}, 3000),
+  restore: (data) => {
+    const entity = metaDetail.value as metaInfo;
+    metaDetail.value = { ...entity, data };
+    pendingRestorePayload.value = {
+      meta: data as MetaPayload,
+      events: entity.events,
+    };
+  },
+  remount: (restore) => {
+    isRestoringDraft.value = restore;
+    editorFrameKey.value += 1;
+  },
+  onFailure: (error) => {
+    logger.error(error);
+    ElMessage.error(t("common.editorLoading.previewRecoveryFailed"));
   },
 });
 
@@ -1786,7 +1875,8 @@ const saveMeta = async (
             events: events as import("@/api/v1/types/meta").Events | null,
           },
           options
-        )
+        ),
+      options
     );
     onServerSaved?.();
     if (
@@ -2040,11 +2130,20 @@ const handleMessage = async (e: MessageEvent) => {
 
   switch (msg.type) {
     case "PLUGIN_READY":
-      if (!editorInitialization.acceptReady(payload)) break;
+      if (
+        !editorInitialization.acceptReady(
+          msg.payload === undefined ? {} : msg.payload
+        )
+      )
+        break;
       isSavingVersion.value = false;
       webMcpRpc.cancel("编辑器文档已重新加载");
       webMcpLifecycle?.abort();
       registerPageWebMcpTools();
+      if (isRestoringDraft.value && !canRestore()) {
+        editorLoading.fail("account-changed");
+        break;
+      }
       hasUnsavedChangesBeforeUnload.value = false;
       if (isRestoringDraft.value && metaDetail.value) {
         isRestoringDraft.value = false;
@@ -2057,6 +2156,11 @@ const handleMessage = async (e: MessageEvent) => {
       break;
 
     case "RESPONSE": {
+      if (
+        payload.hostSessionId !== undefined &&
+        payload.hostSessionId !== getHostSessionId()
+      )
+        break;
       const responseOwner = id.value;
       const responseSession = getHostSessionId();
       const isCurrentResponse = () =>
@@ -2075,6 +2179,13 @@ const handleMessage = async (e: MessageEvent) => {
         break;
       }
 
+      if (
+        !editorLoading.ready.value &&
+        (action === "save" || action === "save-before-leave")
+      ) {
+        resolveLeaveSave(false);
+        break;
+      }
       if (action === "save") {
         // The iframe updates its baseline when emitting save. Keep its snapshot
         // until persistence succeeds, including when confirmation is cancelled.
@@ -2094,6 +2205,8 @@ const handleMessage = async (e: MessageEvent) => {
           meta: MetaPayload;
           events: unknown;
         };
+        // A failed save must not leave an older cancelled snapshot available.
+        pendingRestorePayload.value = saveData;
         const result = await saveMeta(saveData, currentSaveTrigger);
         if (!isCurrentResponse()) break;
         if (result) {
@@ -2109,7 +2222,7 @@ const handleMessage = async (e: MessageEvent) => {
         isSavingVersion.value = false;
         resolveLeaveSave(result);
       } else if (action === "save-before-leave" && payload.noChange) {
-        if (hasUnconfirmedPersistence.value && !pendingRestorePayload.value) {
+        if (hasUnconfirmedPersistence.value) {
           isSavingVersion.value = false;
           resolveLeaveSave(false);
           ElMessage.error(t("common.editorSave.pending"));
@@ -2151,19 +2264,28 @@ const handleMessage = async (e: MessageEvent) => {
           isSavingVersion.value = false;
           resolveLeaveSave(true);
         }
-      } else if (action === "check-unsaved-changes") {
-        if (!requestResolver) {
-          // Fallback: direct update of hasUnsavedChangesBeforeUnload
-          hasUnsavedChangesBeforeUnload.value = pendingRestorePayload.value
-            ? true
-            : Boolean(payload.changed);
-        }
+      } else if (
+        action === "check-unsaved-changes" &&
+        !requestId &&
+        editorLoading.ready.value &&
+        typeof payload.changed === "boolean"
+      ) {
+        hasUnsavedChangesBeforeUnload.value = payload.changed;
       }
       break;
     }
 
     case "EVENT": {
       const event = payload.event as string | undefined;
+      if (event === "preview-edited") {
+        previewEdited(payload);
+        break;
+      }
+      if (
+        !editorLoading.ready.value &&
+        event !== "get-available-resource-types"
+      )
+        break;
 
       if (event === "load-resource") {
         loadResource(payload);
@@ -2196,7 +2318,11 @@ const handleMessage = async (e: MessageEvent) => {
 
           router.push({
             path: "/verse/scene",
-            query: { id: sceneId, title: sceneTitle },
+            query: {
+              id: sceneId,
+              title: sceneTitle,
+              ...(isStudioEditorEmbedRoute(route) ? { studioEmbed: "1" } : {}),
+            },
           });
         }
       } else if (event === "upload-cover") {
@@ -2246,14 +2372,12 @@ const refresh = async () => {
   editorLoading.setPhase("data");
   webMcpRpc.cancel("编辑器正在重新初始化");
   try {
-    const metaResponse = await getMeta(ticket.owner, { expand: "verseMetas" });
-    if (!editorInitialization.isCurrent(ticket)) return;
-    const nextMetaDetail = metaResponse.data as metaInfo;
-    const nextEntityScenes = await getEntityScenes(nextMetaDetail.verseMetas);
-    if (!editorInitialization.isCurrent(ticket)) return;
-    metaDetail.value = nextMetaDetail;
-    entityScenes.value = nextEntityScenes;
-    pushMetaToEditor(nextMetaDetail, ticket);
+    await editorData.consume(ticket, ({ data, scenes }) => {
+      if (!editorInitialization.isCurrent(ticket)) return;
+      metaDetail.value = data;
+      entityScenes.value = scenes;
+      pushMetaToEditor(data, ticket);
+    });
   } catch (error) {
     editorInitialization.fail(ticket);
     if (editorInitialization.isCurrent(ticket)) {
@@ -2297,11 +2421,11 @@ watch(id, (newId, oldId) => {
 });
 
 // 生命周期钩子
+onBeforeMount(() => window.addEventListener("message", handleMessage));
 onMounted(() => {
   loadSceneDraftState();
   activateToolbar();
   restartAutoSaveTimer();
-  window.addEventListener("message", handleMessage);
   window.addEventListener("beforeunload", handleBeforeUnload);
   void syncUnsavedChangesForBeforeUnload();
   unsavedCheckPollingTimer = window.setInterval(() => {
@@ -3569,22 +3693,41 @@ onDeactivated(() => {
   webMcpRpc.cancel();
 });
 
-onBeforeRouteLeave(async (_to, _from, next) => {
-  if (!((await scriptDrawer.value?.resolveBeforeLeave()) ?? true)) {
-    next(false);
-    return;
-  }
-  const canLeave = await resolveUnsavedBeforeLeave();
-  if (canLeave) await scriptDrawer.value?.closeAfterNavigation();
-  next(canLeave);
-});
-
-onBeforeRouteUpdate(async (to, from) => {
-  if (to.query.id === from.query.id) return true;
+const prepareEditorClose = async () => {
   if (!((await scriptDrawer.value?.resolveBeforeLeave()) ?? true)) return false;
   if (!(await resolveUnsavedBeforeLeave())) return false;
   await scriptDrawer.value?.closeAfterNavigation();
   return true;
+};
+
+useStudioEditorBridge({
+  kind: "entity",
+  id: () => id.value,
+  enabled: () => isStudioEditorEmbedRoute(route),
+  title: () => {
+    const entity = metaDetail.value as metaInfo | null;
+    return entity?.id === id.value ? entity.title : undefined;
+  },
+  dirty: () => {
+    const scriptState = scriptDrawer.value?.getState();
+    return (
+      hasUnsavedChangesBeforeUnload.value ||
+      isSavingVersion.value ||
+      !!scriptState?.dirty ||
+      !!scriptState?.saving
+    );
+  },
+  prepareClose: prepareEditorClose,
+});
+onBeforeRouteLeave(prepareEditorClose);
+
+onBeforeRouteUpdate(async (to, from) => {
+  if (
+    to.query.id === from.query.id &&
+    to.query.studioEmbed === from.query.studioEmbed
+  )
+    return true;
+  return prepareEditorClose();
 });
 
 watch(toolbarStatus, (status) => {
@@ -3631,7 +3774,8 @@ onBeforeUnmount(() => {
 .verse-scene {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 60px);
+  height: calc(100vh - var(--app-navbar-height, 60px));
+  height: calc(100dvh - var(--app-navbar-height, 60px));
   overflow: hidden;
   border-radius: 0 !important;
 }

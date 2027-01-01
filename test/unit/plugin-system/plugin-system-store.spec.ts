@@ -11,6 +11,7 @@ const authState = vi.hoisted(() => ({
 }));
 const mockAuthClient = vi.hoisted(() => ({
   getAccessToken: vi.fn(() => authState.accessToken),
+  onTokenChanged: vi.fn(() => () => {}),
 }));
 
 vi.mock("@/plugin-system", () => ({
@@ -19,6 +20,9 @@ vi.mock("@/plugin-system", () => ({
     getConfig: (...args: unknown[]) => mockGetConfig(...args),
     getAllPlugins: (...args: unknown[]) => mockGetAllPlugins(...args),
     destroy: vi.fn(),
+    invalidateCatalog: vi.fn(),
+    incompleteConfig: false,
+    waitForReady: vi.fn(async () => "ready"),
     loadPlugin: (...args: unknown[]) => mockLoadPlugin(...args),
     unloadPlugin: vi.fn(),
     getPluginState: vi.fn(() => "unloaded"),
@@ -167,7 +171,14 @@ describe("plugin-system store access-scope visibility", () => {
       status: "forbidden",
       accessScope: "root-only",
     });
-    expect(store.enabledPlugins).toEqual([]);
+    // One verified session resolves every scope. An admin gets the admin
+    // tool but must never see the root-only one.
+    expect(store.enabledPlugins.map((p) => p.pluginId)).toEqual([
+      "user-management",
+    ]);
+    expect(store.currentTokenPluginAccessStates["system-admin"]).toBe(
+      "forbidden"
+    );
   });
 
   it("reloads host visibility after the token fingerprint changes", async () => {
@@ -261,6 +272,9 @@ describe("plugin-system store access-scope visibility", () => {
 
   it("does not set activePluginId when plugin activation fails", async () => {
     mockLoadPlugin.mockRejectedValueOnce(new Error("Load failed"));
+    mockVerifyPluginHostSession.mockResolvedValue({
+      data: { roles: ["admin"] },
+    });
 
     const { usePluginSystemStore } = await import(
       "@/store/modules/plugin-system"
@@ -268,6 +282,7 @@ describe("plugin-system store access-scope visibility", () => {
     const store = usePluginSystemStore();
 
     await store.init();
+    await store.ensurePluginAccess("user-management");
     await store.activatePlugin(
       "user-management",
       document.createElement("div")
@@ -277,6 +292,62 @@ describe("plugin-system store access-scope visibility", () => {
     expect(store.error).toBe("Load failed");
     expect(store.plugins.get("user-management")?.state).toBe("error");
     expect(store.plugins.get("user-management")?.lastError).toBe("Load failed");
+  });
+
+  it("cannot start a new frame from unknown or forbidden access", async () => {
+    const { usePluginSystemStore } = await import(
+      "@/store/modules/plugin-system"
+    );
+    const store = usePluginSystemStore();
+    await store.init();
+    const container = document.createElement("div");
+    expect(await store.activatePlugin("system-admin", container)).toBe(
+      "failed"
+    );
+    mockVerifyPluginHostSession.mockResolvedValue({
+      data: { roles: ["admin"] },
+    });
+    await store.ensureAllEnabledPluginAccess();
+    expect(await store.activatePlugin("system-admin", container)).toBe(
+      "failed"
+    );
+    expect(mockLoadPlugin).not.toHaveBeenCalled();
+    expect(store.activePluginId).toBeNull();
+  });
+
+  it("a forced denial of one restricted tool keeps other verified tools visible", async () => {
+    const { useUserStore } = await import("@/store/modules/user");
+    const user = useUserStore();
+    user.userInfo = { id: 17, roles: ["admin"] } as NonNullable<
+      typeof user.userInfo
+    >;
+    const { usePluginSystemStore } = await import(
+      "@/store/modules/plugin-system"
+    );
+    const store = usePluginSystemStore();
+    mockVerifyPluginHostSession.mockResolvedValue({
+      data: { roles: ["admin"] },
+    });
+    await store.ensureAllEnabledPluginAccess();
+    await store.ensurePluginAccess("system-admin", { force: true });
+    expect(store.currentTokenPluginAccessStates).toEqual({
+      "system-admin": "forbidden",
+      "user-management": "visible",
+    });
+    expect(mockVerifyPluginHostSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps accessible plugins in the menu even when their group is missing", async () => {
+    const { usePluginSystemStore } = await import(
+      "@/store/modules/plugin-system"
+    );
+    const store = usePluginSystemStore();
+    mockGetConfig.mockReturnValue({ ...mockGetConfig(), menuGroups: [] });
+    mockVerifyPluginHostSession.mockResolvedValue({
+      data: { roles: ["admin"] },
+    });
+    await store.ensureAllEnabledPluginAccess();
+    expect(store.menuGroups.map((group) => group.id)).toEqual(["admin"]);
   });
 
   it("deduplicates in-flight host session visibility checks for the same token", async () => {
@@ -378,6 +449,14 @@ describe("plugin-system store access-scope visibility", () => {
     await expect(store.ensureAllEnabledPluginAccess()).resolves.toBeUndefined();
 
     expect(mockVerifyPluginHostSession).toHaveBeenCalledTimes(1);
+    expect(store.accessDegraded).toBe(true);
+    expect(store.enabledPlugins).toHaveLength(0);
+    mockVerifyPluginHostSession.mockResolvedValueOnce({
+      data: { data: { roles: ["admin"] } },
+    });
+    await store.ensureAllEnabledPluginAccess();
+    expect(store.accessDegraded).toBe(false);
+    expect(store.pluginAccessStates["user-management"]).toBe("visible");
   });
 
   it("denies scoped plugins from known host roles without probing verify-token", async () => {
@@ -419,5 +498,106 @@ describe("plugin-system store access-scope visibility", () => {
     expect(store.pluginAccessStates["user-management"]).toBe("forbidden");
     expect(store.pluginAccessStates["system-admin"]).toBe("forbidden");
     expect(store.pluginsByGroup.get("admin")).toBeUndefined();
+  });
+  it("commits concurrent initialization once for the sidebar and direct route", async () => {
+    const { usePluginSystemStore } = await import(
+      "@/store/modules/plugin-system"
+    );
+    const store = usePluginSystemStore();
+    await Promise.all([store.init(), store.init()]);
+    expect(mockInitialize).toHaveBeenCalledOnce();
+    expect(mockGetAllPlugins).toHaveBeenCalledOnce();
+  });
+
+  it("shares one failed verification across every enabled plugin and recovers on retry", async () => {
+    mockVerifyPluginHostSession.mockRejectedValue({
+      response: { status: 503 },
+    });
+    const { usePluginSystemStore } = await import(
+      "@/store/modules/plugin-system"
+    );
+    const store = usePluginSystemStore();
+    await store.init();
+    await store.ensureAllEnabledPluginAccess();
+    expect(mockVerifyPluginHostSession).toHaveBeenCalledOnce();
+    expect(Object.values(store.currentTokenPluginAccessStates)).toEqual([
+      "degraded",
+      "degraded",
+    ]);
+    mockVerifyPluginHostSession.mockResolvedValue({
+      data: { roles: ["root"] },
+    });
+    await store.ensureAllEnabledPluginAccess();
+    expect(mockVerifyPluginHostSession).toHaveBeenCalledTimes(2);
+    expect(store.enabledPlugins).toHaveLength(2);
+  });
+
+  it("keeps navigation usable during a management recheck, then denies the revoked role", async () => {
+    const { usePluginSystemStore } = await import(
+      "@/store/modules/plugin-system"
+    );
+    const store = usePluginSystemStore();
+    mockVerifyPluginHostSession.mockResolvedValueOnce({
+      data: { roles: ["root"] },
+    });
+    await store.ensureAllEnabledPluginAccess();
+    let finish!: (value: unknown) => void;
+    mockVerifyPluginHostSession.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    const check = store.ensurePluginAccess("system-admin", { force: true });
+    expect(store.enabledPlugins).toHaveLength(2);
+    const other = store.ensurePluginAccess("user-management");
+    expect(mockVerifyPluginHostSession).toHaveBeenCalledTimes(2);
+    finish({ data: { roles: ["admin"] } });
+    await expect(check).resolves.toMatchObject({ status: "forbidden" });
+    await expect(other).resolves.toMatchObject({ status: "visible" });
+    expect(mockVerifyPluginHostSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not let an older same-token verification win against a forced recheck", async () => {
+    const { usePluginSystemStore } = await import(
+      "@/store/modules/plugin-system"
+    );
+    const store = usePluginSystemStore();
+    await store.init();
+    let done!: (value: unknown) => void;
+    mockVerifyPluginHostSession
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          done = resolve;
+        })
+      )
+      .mockResolvedValueOnce({ data: { roles: ["user"] } });
+    const first = store.ensurePluginAccess("system-admin");
+    const latest = store.ensurePluginAccess("system-admin", { force: true });
+    await latest;
+    done({ data: { roles: ["root"] } });
+    await first;
+    expect(store.hostSessionRoles).toEqual(["user"]);
+    expect(store.enabledPlugins).toEqual([]);
+  });
+
+  it("re-evaluates a same-token role change rather than pinning a transient denial", async () => {
+    const { useUserStore } = await import("@/store/modules/user");
+    const user = useUserStore();
+    user.userInfo = { id: 17, roles: [] } as NonNullable<typeof user.userInfo>;
+    const { usePluginSystemStore } = await import(
+      "@/store/modules/plugin-system"
+    );
+    const store = usePluginSystemStore();
+    await store.init();
+    await store.ensureAllEnabledPluginAccess();
+    expect(store.enabledPlugins).toEqual([]);
+    mockVerifyPluginHostSession.mockResolvedValue({
+      data: { roles: ["root"] },
+    });
+    user.userInfo.roles = ["root"];
+    await store.ensureAllEnabledPluginAccess();
+    expect(store.enabledPlugins).toHaveLength(2);
+    user.userInfo.roles = ["user"];
+    expect(store.enabledPlugins).toEqual([]);
   });
 });

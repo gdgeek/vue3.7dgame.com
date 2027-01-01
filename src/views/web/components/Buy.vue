@@ -31,7 +31,11 @@
 
       <div class="cases-grid" data-aos="fade-up">
         <div
+          role="button"
+          tabindex="0"
           @click="buy(item)"
+          @keydown.enter="buy(item)"
+          @keydown.space.prevent="buy(item)"
           class="case-card"
           v-for="(item, index) in cases"
           :key="index"
@@ -39,7 +43,7 @@
           :data-aos-delay="index * 100"
         >
           <div class="case-image">
-            <img :src="item.image" :alt="item.title" />
+            <img :src="item.image" :alt="item.title" loading="lazy" />
             <div class="case-overlay">
               <div class="case-tags">
                 <span

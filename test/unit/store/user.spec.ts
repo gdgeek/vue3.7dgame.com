@@ -18,6 +18,9 @@ vi.mock("@/api/v1/user", () => ({
 }));
 const mockAuthClient = vi.hoisted(() => ({
   acceptToken: vi.fn(),
+  beginSignIn: vi.fn(() => () => {}),
+  onTokenChanged: vi.fn(() => () => {}),
+  getAccessToken: vi.fn(() => "active-token"),
   getCurrentUser: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),
@@ -57,10 +60,10 @@ describe("useUserStore", () => {
     expect(store.userInfo).toBeNull();
   });
 
-  it("form starts with empty username and password", () => {
+  it("keeps credentials outside shared application state", () => {
     const store = useUserStore();
-    expect(store.form.username).toBe("");
-    expect(store.form.password).toBe("");
+    expect(store.$state).not.toHaveProperty("form");
+    expect(store.$state).not.toHaveProperty("password");
   });
 
   // -----------------------------------------------------------------------

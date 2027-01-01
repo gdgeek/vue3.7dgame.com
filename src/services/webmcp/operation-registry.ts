@@ -1,4 +1,5 @@
 import type { WebMcpTool } from "./model-context";
+import { bindScenePlanOperation } from "./scene-plan-approval";
 import { bindOperationSignal, type OperationPhase } from "./operation-context";
 import {
   validOperationId,
@@ -174,8 +175,15 @@ export function withOperationReceipts(
           if (!expired) throw new Error("待处理操作过多，请先查询现有操作");
           entries.delete(expired[0]);
         }
-        staged.delete(draftId);
         const controller = new AbortController();
+        const checkPlan = bindScenePlanOperation(
+          input,
+          tool.name,
+          draftId,
+          target.targetType,
+          controller.signal
+        );
+        staged.delete(draftId);
         const entry: Entry = {
           operationId: draftId,
           toolName: tool.name,
@@ -192,8 +200,10 @@ export function withOperationReceipts(
         };
         bindOperationSignal(controller.signal, {
           operationId: draftId,
+          skipResourceRepair: !!checkPlan,
           target,
           phase: (phase) => {
+            checkPlan?.();
             if (!sameScope(target, options.getScope()))
               throw new Error("对象或账号已经切换，未提交写入");
             if (

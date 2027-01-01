@@ -1,6 +1,10 @@
 <template>
-  <div class="hero-section" :class="{ 'dark-theme': isDark }">
-    <div class="hero-background">
+  <div
+    :class="
+      isStandardTheme ? ['hero-section', { 'dark-theme': isDark }] : 'art-hero'
+    "
+  >
+    <div v-if="isStandardTheme" class="hero-background">
       <div class="particle-container">
         <div
           v-for="n in 20"
@@ -12,12 +16,12 @@
       <div class="overlay"></div>
     </div>
 
-    <!-- <div class="video-container">
-    嵌入 B 站视频的 iframe
-      <iframe :src="videoUrl" frameborder="0" allowfullscreen width="640" height="360"></iframe>
-    </div> -->
-    <div class="hero-content">
-      <div class="hero-text" data-aos="fade-up" data-aos-delay="200">
+    <div :class="isStandardTheme ? 'hero-content' : 'art-shell'">
+      <div
+        :class="isStandardTheme ? 'hero-text' : 'art-intro'"
+        :data-aos="isStandardTheme ? 'fade-up' : undefined"
+        data-aos-delay="200"
+      >
         <h1 class="hero-title">
           <span class="gradient-text">{{ siteTitle }}</span>
         </h1>
@@ -25,7 +29,7 @@
         <div class="hero-cta">
           <el-button
             type="primary"
-            style="width: 150px"
+            :style="isStandardTheme ? { width: '150px' } : undefined"
             size="large"
             @click="openLoginDialog"
           >
@@ -35,6 +39,7 @@
             </el-icon>
           </el-button>
           <el-button
+            v-if="isStandardTheme"
             style="width: 100px"
             size="large"
             @click="scrollToAuthorization"
@@ -44,14 +49,55 @@
               <ArrowDown></ArrowDown>
             </el-icon>
           </el-button>
+          <button
+            v-else
+            type="button"
+            class="art-demo"
+            @click="openVideoDialog"
+          >
+            <span class="art-demo-preview">
+              <img src="/media/themes/demo.webp" alt="" />
+              <el-icon><VideoPlay></VideoPlay></el-icon>
+            </span>
+            {{ $t("web.hero.watchDemo") }}
+          </button>
         </div>
       </div>
 
-      <div class="hero-image" data-aos="fade-left" data-aos-delay="400">
+      <div v-if="!isStandardTheme" class="art-controls">
+        <div
+          class="art-options"
+          role="group"
+          :aria-label="$t('ui.switchTheme')"
+        >
+          <button
+            v-for="theme in illustratedThemes"
+            :key="theme.name"
+            type="button"
+            :aria-pressed="currentThemeName === theme.name"
+            :aria-label="theme.displayName"
+            :title="theme.displayName"
+            @click="setTheme(theme.name)"
+          >
+            <img :src="`/media/themes/${theme.name}-small.webp`" alt="" />
+          </button>
+        </div>
+        <button type="button" class="art-scroll" @click="scrollToFeatures">
+          {{ $t("web.hero.scrollDown") }}
+          <el-icon><ArrowDown></ArrowDown></el-icon>
+        </button>
+      </div>
+
+      <div
+        :class="isStandardTheme ? 'hero-image' : 'art-credits'"
+        :data-aos="isStandardTheme ? 'fade-left' : undefined"
+        data-aos-delay="400"
+      >
         <!-- 3D展示区域 -->
         <div class="showcase-container">
           <!-- 主图片区域 -->
           <img
+            v-if="isStandardTheme"
             src="/media/bg/bujiaban.png"
             @click="openVideoDialog"
             :alt="siteTitle"
@@ -61,37 +107,51 @@
           <!-- 悬浮元素容器 -->
           <div class="floating-elements">
             <!-- 产品合作伙伴 - Rokid -->
-            <el-link class="floating-element partner-card" href="/web/buy">
-              <img
-                src="/media/bg/rokid.webp"
-                alt="Rokid合作伙伴"
-                class="partner-logo"
-              />
-              <div class="partner-info">
-                <span class="partner-name">Rokid</span>
-                <div class="partner-badge">
-                  {{ $t("web.hero.officialPartner") }}
+            <RouterLink to="/web/buy" custom v-slot="{ href, navigate }">
+              <el-link
+                class="floating-element partner-card"
+                :href="href"
+                @click="navigate"
+              >
+                <picture class="art-media"
+                  ><img
+                    src="/media/bg/rokid.webp"
+                    alt="Rokid合作伙伴"
+                    class="partner-logo"
+                /></picture>
+                <div class="partner-info">
+                  <span class="partner-name">Rokid</span>
+                  <div class="partner-badge">
+                    {{ $t("web.hero.officialPartner") }}
+                  </div>
                 </div>
-              </div>
-            </el-link>
+              </el-link>
+            </RouterLink>
 
-            <el-link class="floating-element device-card" href="/web/buy">
-              <img
-                src="/media/bg/rokid-lite.webp"
-                alt="Rokid AR眼镜"
-                class="device-image"
-              />
-              <div class="device-info">
-                <span class="device-name">Rokid AR</span>
-                <div class="device-badge">
-                  {{ $t("web.hero.recommendedDevice") }}
+            <RouterLink to="/web/buy" custom v-slot="{ href, navigate }">
+              <el-link
+                class="floating-element device-card"
+                :href="href"
+                @click="navigate"
+              >
+                <picture class="art-media"
+                  ><img
+                    src="/media/bg/rokid-lite.webp"
+                    alt="Rokid AR眼镜"
+                    class="device-image"
+                /></picture>
+                <div class="device-info">
+                  <span class="device-name">Rokid AR</span>
+                  <div class="device-badge">
+                    {{ $t("web.hero.recommendedDevice") }}
+                  </div>
                 </div>
-              </div>
-            </el-link>
+              </el-link>
+            </RouterLink>
 
             <!-- 功能亮点卡片 -->
-            <div class="floating-element feature-card" @click="test">
-              <div class="feature-icon">
+            <div class="floating-element feature-card">
+              <div class="feature-icon art-media">
                 <img
                   src="/media/icon/blockly_logo_only.png"
                   alt="可视化编程"
@@ -107,10 +167,23 @@
                 }}</span>
               </div>
             </div>
+            <button
+              v-if="!isStandardTheme"
+              type="button"
+              class="art-authorize"
+              @click="scrollToAuthorization"
+            >
+              {{ $t("web.nav.authorization") }}
+              <el-icon><ArrowDown></ArrowDown></el-icon>
+            </button>
           </div>
 
           <!-- 视频播放按钮 -->
-          <div class="play-button-container" @click="openVideoDialog">
+          <div
+            v-if="isStandardTheme"
+            class="play-button-container"
+            @click="openVideoDialog"
+          >
             <div class="play-button">
               <el-icon class="play-icon">
                 <VideoPlay></VideoPlay>
@@ -120,7 +193,7 @@
           </div>
 
           <!-- 3D效果装饰 -->
-          <div class="decoration-elements">
+          <div v-if="isStandardTheme" class="decoration-elements">
             <div class="deco-circle circle-1"></div>
             <div class="deco-circle circle-2"></div>
             <div class="deco-line line-1"></div>
@@ -130,7 +203,11 @@
       </div>
     </div>
 
-    <div class="scroll-indicator" @click="scrollToFeatures">
+    <div
+      v-if="isStandardTheme"
+      class="scroll-indicator"
+      @click="scrollToFeatures"
+    >
       <div class="scroll-text">{{ $t("web.hero.scrollDown") }}</div>
       <div class="scroll-icon">
         <el-icon class="scroll-arrow">
@@ -143,8 +220,9 @@
   <!-- 视频弹窗 -->
   <el-dialog
     v-model="videoDialogVisible"
+    :class="{ 'art-video-dialog': !isStandardTheme }"
     :title="siteTitle + ' ' + $t('web.hero.introVideo')"
-    width="70%"
+    :width="isStandardTheme ? '70%' : 'min(960px, 94vw)'"
     :before-close="handleCloseVideo"
     destroy-on-close
   >
@@ -153,9 +231,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from "vue";
+import { ref, computed } from "vue";
+import { RouterLink } from "vue-router";
 import { useSettingsStore } from "@/store/modules/settings";
 import { useDomainStore } from "@/store/modules/domain";
+import { useTheme } from "@/composables/useTheme";
+import { isStandardTheme } from "@/composables/themeState";
 import { useAOS } from "@/composables/useAOS";
 import { useSiteTitle } from "@/composables/useSiteTitle";
 import { VideoPlay, ArrowDown, ArrowRight } from "@element-plus/icons-vue";
@@ -169,21 +250,16 @@ const siteTitle = useSiteTitle();
 const isDark = computed(() => settingsStore.theme === "dark");
 
 const emit = defineEmits(["openLogin"]);
-const test = () => {
-  //alert("test");
-};
+const { availableThemes, currentThemeName, setTheme } = useTheme();
+const illustratedThemes = computed(() =>
+  availableThemes.value.filter((theme) => theme.name !== "standard")
+);
 // 视频弹窗控制
 const videoDialogVisible = ref(false);
 
 // B站视频ID
 const bilibiliVideoId = ref("BV1j2dPYWEh1");
 
-// 视差效果状态
-const mouseX = ref(0);
-const mouseY = ref(0);
-
-// 这里需要替换为你要播放的 B 站视频的嵌入链接
-// const videoUrl = ref('https://player.bilibili.com/player.html?bvid=BV1j2dPYWEh1&page=1');
 // 打开视频对话框
 const openVideoDialog = () => {
   videoDialogVisible.value = true;
@@ -212,16 +288,6 @@ const getParticleStyle = (_n: number) => {
   };
 };
 
-// 监听鼠标移动实现视差效果
-const handleMouseMove = (e: MouseEvent) => {
-  const windowWidth = window.innerWidth;
-  const windowHeight = window.innerHeight;
-
-  // 计算鼠标位置的百分比
-  mouseX.value = (e.clientX / windowWidth - 0.5) * 2;
-  mouseY.value = (e.clientY / windowHeight - 0.5) * 2;
-};
-
 const openLoginDialog = () => {
   emit("openLogin");
 };
@@ -229,7 +295,11 @@ const openLoginDialog = () => {
 const scrollToFeatures = () => {
   const newsSection = document.querySelector(".news-section");
   if (newsSection) {
-    newsSection.scrollIntoView({ behavior: "smooth" });
+    newsSection.scrollIntoView({
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+        ? "instant"
+        : "smooth",
+    });
   }
 };
 
@@ -237,17 +307,13 @@ const scrollToFeatures = () => {
 const scrollToAuthorization = () => {
   const statsSection = document.querySelector(".stats-section");
   if (statsSection) {
-    statsSection.scrollIntoView({ behavior: "smooth" });
+    statsSection.scrollIntoView({
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+        ? "instant"
+        : "smooth",
+    });
   }
 };
-
-onMounted(() => {
-  window.addEventListener("mousemove", handleMouseMove);
-});
-
-onUnmounted(() => {
-  window.removeEventListener("mousemove", handleMouseMove);
-});
 </script>
 
 <style lang="scss" scoped>

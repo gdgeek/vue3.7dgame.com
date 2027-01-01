@@ -1,3 +1,4 @@
+import { isDshStudio } from "@/utils/dshStudio";
 import { logger } from "@/utils/logger";
 import { defineStore } from "pinia";
 import {
@@ -105,8 +106,10 @@ export const useDomainStore = defineStore("domain", {
     /** 域名自定义图标 */
     icon: (state) => state.defaultInfo?.icon || "",
     /** 体素功能必须由当前白牌显式开启。 */
-    subtitleEnabled: (state) => state.defaultInfo?.features?.subtitle === true,
     voxelEnabled: (state) => state.defaultInfo?.features?.voxel === true,
+    subtitleEnabled: (state) => state.defaultInfo?.features?.subtitle === true,
+    legacyCompatibilityEnabled: (state) =>
+      state.defaultInfo?.features?.legacyCompatibility === true,
     isLoaded: (state) =>
       state.defaultInfo !== null && state.langInfo !== null && !state.loading,
   },
@@ -174,6 +177,7 @@ export const useDomainStore = defineStore("domain", {
 
       // 域名语言仅作为首次访问默认值；已保存的用户选择优先。
       if (
+        !isDshStudio &&
         this.defaultInfo?.lang &&
         SUPPORTED_LANGUAGES.has(this.defaultInfo.lang) &&
         !SUPPORTED_LANGUAGES.has(getStoredUserPreference("language") || "")
@@ -184,7 +188,11 @@ export const useDomainStore = defineStore("domain", {
 
       // 域名样式仅作为首次访问默认值；已保存的用户选择优先。
       // style 从 1 开始，themes 数组从 0 开始。
-      if (this.defaultInfo?.style && this.defaultInfo.style > 0) {
+      if (
+        !isDshStudio &&
+        this.defaultInfo?.style &&
+        this.defaultInfo.style > 0
+      ) {
         const { useTheme } = await import("@/composables/useTheme");
         const { availableThemes, setTheme } = useTheme();
         const storedTheme = getStoredUserPreference("appTheme");

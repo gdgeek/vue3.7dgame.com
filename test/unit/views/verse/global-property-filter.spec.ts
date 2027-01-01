@@ -6,6 +6,7 @@ import en from "@/lang/en-US/verse";
 
 const mocks = vi.hoisted(() => ({
   getVerses: vi.fn(),
+  postVerse: vi.fn(),
   getVerse: vi.fn(),
   getAllVerses: vi.fn(),
   getAllVerse: vi.fn(),
@@ -74,7 +75,6 @@ vi.mock("@casl/vue", () => ({
 }));
 vi.mock("@/api/v1/verse", () => ({
   ...mocks,
-  postVerse: vi.fn(),
   takePhoto: vi.fn(),
 }));
 vi.mock("@/api/v1/scene-properties", () => ({
@@ -155,7 +155,12 @@ vi.mock("@/components/TagsSelect.vue", () => ({
   }),
 }));
 vi.mock("@/components/MrPP/MrPPVerse/MrPPVerseWindowCreate.vue", () => ({
-  default: defineComponent({ template: "<div/>" }),
+  default: defineComponent({
+    props: { submitting: Boolean },
+    emits: ["submit"],
+    methods: { hide() {} },
+    template: `<button class="confirm-draft" @click="$emit('submit', { name:'Draft', description:'' }, null)">Confirm</button>`,
+  }),
 }));
 vi.mock("@/components/ScenePackage/ImportDialog.vue", () => ({
   default: defineComponent({ template: "<div/>" }),
@@ -327,6 +332,8 @@ async function addFeaturedTag(el: HTMLElement) {
 async function selectCoverResource(el: HTMLElement) {
   await click(el, ".detail-panel .verse-preview");
   await click(el, ".selection-card");
+  await vi.dynamicImportSettled();
+  await nextTick();
   await click(el, ".choose-cover-resource");
 }
 async function uploadCover(el: HTMLElement) {
@@ -406,6 +413,23 @@ describe("root all-scenes view and property filtering", () => {
       expect(el.querySelector(".detail-panel .enter-edit-btn")).not.toBeNull();
     }
   );
+  it("creates only one scene if confirmation fires twice before the server responds", async () => {
+    const el = await mount("mine");
+    const request = deferred<{ data: { id: number } }>();
+    mocks.postVerse.mockReturnValue(request.promise);
+    const confirm = el.querySelector<HTMLButtonElement>(".confirm-draft")!;
+    confirm.click();
+    confirm.click();
+    expect(mocks.postVerse).toHaveBeenCalledTimes(1);
+    expect(mocks.routerPush).not.toHaveBeenCalled();
+    request.resolve({ data: { id: 921 } });
+    await flush();
+    expect(mocks.routerPush).toHaveBeenCalledTimes(1);
+    expect(mocks.routerPush).toHaveBeenCalledWith(
+      expect.objectContaining({ query: expect.objectContaining({ id: 921 }) })
+    );
+  });
+
   it("keeps personal search, tags and pagination on the personal API for root", async () => {
     const el = await mount("mine");
     const input = el.querySelector<HTMLInputElement>(".scene-search")!;
@@ -415,7 +439,8 @@ describe("root all-scenes view and property filtering", () => {
     await click(el, ".filter-tag");
     await click(el, ".next-page");
     expect(mocks.getVerses).toHaveBeenLastCalledWith(
-      expect.objectContaining({ search: "my dragon", tags: [5], page: 2 })
+      expect.objectContaining({ search: "my dragon", tags: [5], page: 2 }),
+      expect.any(AbortSignal)
     );
     expect(mocks.getAllVerses).not.toHaveBeenCalled();
     expect(mocks.getGlobalScenePropertyOptions).not.toHaveBeenCalled();
@@ -467,14 +492,16 @@ describe("root all-scenes view and property filtering", () => {
         page: 1,
         perPage: 24,
         expand: "image,author,public",
-      })
+      }),
+      expect.any(AbortSignal)
     );
     expect(el.querySelector(".scene-property-scope")).toBeNull();
     expect(el.textContent).toContain(foreign.name);
     await clear(el);
     expect(mocks.getVerses).not.toHaveBeenCalled();
     expect(mocks.getAllVerses).toHaveBeenLastCalledWith(
-      expect.objectContaining({ propertyId: undefined, page: 1 })
+      expect.objectContaining({ propertyId: undefined, page: 1 }),
+      expect.any(AbortSignal)
     );
     expect(el.querySelector(".scene-property-scope")).toBeNull();
     expect(el.textContent).toContain(foreign.name);
@@ -514,11 +541,13 @@ describe("root all-scenes view and property filtering", () => {
         search: "dragon",
         tags: [5],
         page: 1,
-      })
+      }),
+      expect.any(AbortSignal)
     );
     await click(el, ".sort-scenes");
     expect(mocks.getAllVerses).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sort: "name" })
+      expect.objectContaining({ sort: "name" }),
+      expect.any(AbortSignal)
     );
   });
   it("debounces author input for 300 ms while preserving independent scene, tag and property searches", async () => {
@@ -548,7 +577,8 @@ describe("root all-scenes view and property filtering", () => {
         propertyId: 31,
         tags: [5],
         page: 1,
-      })
+      }),
+      expect.any(AbortSignal)
     );
     expect(el.querySelector(".current-page")?.textContent).toBe("1");
     expect(mocks.getVerses).not.toHaveBeenCalled();
@@ -565,7 +595,8 @@ describe("root all-scenes view and property filtering", () => {
         authorSearch: "nickname",
         propertyId: 31,
         page: 1,
-      })
+      }),
+      expect.any(AbortSignal)
     );
     vi.advanceTimersByTime(400);
     await flush();
@@ -578,7 +609,8 @@ describe("root all-scenes view and property filtering", () => {
         authorSearch: undefined,
         propertyId: 31,
         page: 1,
-      })
+      }),
+      expect.any(AbortSignal)
     );
     expect(el.querySelector(".current-page")?.textContent).toBe("1");
   });
@@ -587,9 +619,14 @@ describe("root all-scenes view and property filtering", () => {
     const previous = deferred<ReturnType<typeof response>>();
     mocks.getAllVerses.mockReturnValueOnce(previous.promise);
     await searchAuthor(el, "first author", true);
+    const firstSignal = mocks.getAllVerses.mock.lastCall?.[1];
+    expect(firstSignal?.aborted).toBe(false);
     await searchAuthor(el, "second author", true);
+    expect(firstSignal.aborted).toBe(true);
+    expect(mocks.getAllVerses.mock.lastCall?.[1].aborted).toBe(false);
     expect(mocks.getAllVerses).toHaveBeenLastCalledWith(
-      expect.objectContaining({ authorSearch: "second author" })
+      expect.objectContaining({ authorSearch: "second author" }),
+      expect.any(AbortSignal)
     );
     previous.resolve(response([{ ...foreign, name: "Outdated author match" }]));
     await flush();
@@ -914,7 +951,8 @@ describe("root all-scenes view and property filtering", () => {
     expect(el.querySelector(".scene-property-scope")).toBeNull();
     expect(mocks.getVerses).not.toHaveBeenCalled();
     expect(mocks.getAllVerses).toHaveBeenLastCalledWith(
-      expect.objectContaining({ propertyId: undefined, page: 1 })
+      expect.objectContaining({ propertyId: undefined, page: 1 }),
+      expect.any(AbortSignal)
     );
   });
   it("retries a failed global property catalog without repeating the all-scenes query", async () => {

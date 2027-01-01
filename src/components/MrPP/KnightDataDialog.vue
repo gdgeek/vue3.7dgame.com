@@ -7,7 +7,7 @@
       @close="cancel"
     >
       <template #header>
-        112 {{ $t("verse.view.prefabDialog.knight.title") }}
+        {{ $t("verse.view.prefabDialog.knight.title") }}
       </template>
       <template #footer>
         <vue-form
@@ -30,7 +30,8 @@ const formData = ref({});
 const schema = ref<Schema>();
 const dialogVisible = ref(false);
 const { t } = useI18n();
-let callback: ((data: Record<string, unknown>) => void) | null = null;
+let callback: ((data: Record<string, unknown>) => void | Promise<void>) | null =
+  null;
 
 interface SchemaProperty {
   type: string;
@@ -67,11 +68,18 @@ const formFooter = computed(() => ({
   cancelBtn: t("verse.view.prefabDialog.knight.cancel"),
 }));
 
+const submitting = ref(false);
 const handlerSubmit = async () => {
-  if (callback) {
-    callback(formData.value);
+  if (submitting.value) return;
+  submitting.value = true;
+  try {
+    await callback?.(JSON.parse(JSON.stringify(formData.value)));
+    dialogVisible.value = false;
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "参数更新失败");
+  } finally {
+    submitting.value = false;
   }
-  dialogVisible.value = false;
 };
 
 const handlerCancel = () => {
@@ -95,7 +103,7 @@ const open = ({
   data,
 }: {
   schema: Schema;
-  callback: (data: Record<string, unknown>) => void;
+  callback: (data: Record<string, unknown>) => void | Promise<void>;
   data: FormData;
 }) => {
   schema.value = newSchema;

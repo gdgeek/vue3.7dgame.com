@@ -851,6 +851,11 @@ describe("PluginSystem", () => {
 
       await system.loadPlugin("plugin-a", container);
 
+      expect(system.getPluginState("plugin-a")).toBe("loading");
+      getRegisteredMessageHandler(messageBus, "PLUGIN_READY")(
+        "plugin-a",
+        createPluginMessage("PLUGIN_READY")
+      );
       expect(system.getPluginState("plugin-a")).toBe("active");
     });
 
@@ -1434,6 +1439,11 @@ describe("PluginSystem", () => {
 
       // Retry — should succeed
       await system.loadPlugin("plugin-a", container);
+      expect(system.getPluginState("plugin-a")).toBe("loading");
+      getRegisteredMessageHandler(messageBus, "PLUGIN_READY")(
+        "plugin-a",
+        createPluginMessage("PLUGIN_READY")
+      );
       expect(system.getPluginState("plugin-a")).toBe("active");
     });
 
@@ -1487,11 +1497,18 @@ describe("PluginSystem", () => {
     it("should not affect plugin B when plugin A fails", async () => {
       // Make plugin-a fail
       (loader.load as ReturnType<typeof vi.fn>).mockImplementation(
-        async (pluginId: string, manifest: PluginManifest) => {
+        async (
+          pluginId: string,
+          manifest: PluginManifest,
+          _container: HTMLElement,
+          _options?: unknown,
+          onCreated?: (iframe: HTMLIFrameElement) => void
+        ) => {
           if (pluginId === "plugin-a") {
             throw new Error("Plugin A crashed");
           }
           const iframe = createMockIframe();
+          onCreated?.(iframe);
           return {
             pluginId,
             iframe,
@@ -1513,6 +1530,11 @@ describe("PluginSystem", () => {
       await system.loadPlugin("plugin-b", containerB);
 
       expect(system.getPluginState("plugin-a")).toBe("error");
+      expect(system.getPluginState("plugin-b")).toBe("loading");
+      getRegisteredMessageHandler(messageBus, "PLUGIN_READY")(
+        "plugin-b",
+        createPluginMessage("PLUGIN_READY")
+      );
       expect(system.getPluginState("plugin-b")).toBe("active");
     });
 
@@ -1527,6 +1549,11 @@ describe("PluginSystem", () => {
       await system.unloadPlugin("plugin-a");
 
       expect(system.getPluginState("plugin-a")).toBe("unloaded");
+      expect(system.getPluginState("plugin-b")).toBe("loading");
+      getRegisteredMessageHandler(messageBus, "PLUGIN_READY")(
+        "plugin-b",
+        createPluginMessage("PLUGIN_READY")
+      );
       expect(system.getPluginState("plugin-b")).toBe("active");
     });
   });
@@ -1703,6 +1730,11 @@ describe("PluginSystem", () => {
 
       // After load: active (went through unloaded→loading→active)
       await system.loadPlugin("plugin-a", container);
+      expect(system.getPluginState("plugin-a")).toBe("loading");
+      getRegisteredMessageHandler(messageBus, "PLUGIN_READY")(
+        "plugin-a",
+        createPluginMessage("PLUGIN_READY")
+      );
       expect(system.getPluginState("plugin-a")).toBe("active");
 
       // After unload: unloaded (went through active→unloaded)

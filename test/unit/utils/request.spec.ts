@@ -1,44 +1,46 @@
+// @vitest-environment-options {"url":"https://d.dev.xrugc.com/"}
 /**
  * Unit tests for src/utils/request.ts
- * Tests the pure utility functions: isTokenExpiringSoon
- * and the axios instance interceptor logic via captured mocks.
+ * Exercises registered callbacks. The real dispatch path is covered in request-policy.spec.ts.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { AxiosHeaders } from "axios";
 
-// Capture the axios service instance created at module level.
-// Made callable (via vi.fn base) so the failover path `return service(config)` works.
-const mockService = vi.hoisted(() => {
-  const fn = Object.assign(vi.fn().mockResolvedValue({ data: {} }), {
-    interceptors: {
-      request: { use: vi.fn() },
-      response: { use: vi.fn() },
-    },
-    defaults: { headers: { common: {} } },
-  });
-  return fn;
-});
+const mockService = vi.hoisted(() => ({
+  interceptors: {
+    request: { use: vi.fn() },
+    response: { use: vi.fn() },
+  },
+}));
 
 const mockRouterPush = vi.hoisted(() => vi.fn());
+type MockToken = {
+  expires?: string;
+  accessToken: string;
+  refreshToken?: string;
+};
 const mockAuthClient = vi.hoisted(() => ({
   clearToken: vi.fn(),
-  getAccessToken: vi.fn(() => null),
-  getTokenInfo: vi.fn(() => null),
+  getSessionVersion: vi.fn(() => 0),
+  getAccessToken: vi.fn<() => string | null>(),
+  getTokenInfo: vi.fn<() => MockToken | null>(),
   refresh: vi.fn(),
 }));
 
 function resetAuthClientMock() {
   mockAuthClient.clearToken.mockReset();
-  mockAuthClient.getAccessToken.mockReset().mockReturnValue(null);
+  mockAuthClient.getAccessToken.mockReset().mockReturnValue("active-token");
   mockAuthClient.getTokenInfo.mockReset().mockReturnValue(null);
   mockAuthClient.refresh.mockReset();
 }
 
-vi.mock("axios", () => ({
-  default: {
-    create: vi.fn(() => mockService),
-    get: vi.fn(),
-  },
-}));
+vi.mock("axios", async (load) => {
+  const actual = await load<typeof import("axios")>();
+  return {
+    ...actual,
+    default: { ...actual.default, create: vi.fn(() => mockService) },
+  };
+});
 
 vi.mock("@/router", () => ({
   useRouter: vi.fn(() => ({
@@ -68,19 +70,10 @@ vi.mock("@/services/auth/authClient", () => ({
 
 vi.mock("@/environment", () => ({
   default: {
-    api: "https://primary.api.com",
+    api: "/api",
     useCloud: vi.fn(() => false),
   },
 }));
-
-vi.mock("vue", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("vue")>();
-  return {
-    ...actual,
-    ref: vi.fn((v) => ({ value: v })),
-    watch: vi.fn(),
-  };
-});
 
 vi.mock("@/utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), log: vi.fn() },
@@ -125,10 +118,26 @@ describe("request interceptor logic", () => {
     const reqInterceptor =
       mockService.interceptors.request.use.mock.calls[0]?.[0];
     expect(reqInterceptor).toBeDefined();
-    const config = { url: "/v1/test", headers: {} };
+    const config = { url: "/v1/test", headers: new AxiosHeaders() };
     const result = await reqInterceptor(config);
     expect(result).toBe(config);
   });
+
+  it.each(["/v1/people/auth", "/v1/password/change", "/v1/email/unbind"])(
+    "retains the original key on repeated interceptor passes for %s",
+    async (url) => {
+      mockAuthClient.getTokenInfo.mockReturnValue(null);
+      await import("@/utils/request");
+      const intercept = mockService.interceptors.request.use.mock.calls[0][0];
+      const headers = new Map<string, string>();
+      const config = { url, method: "post", headers };
+      await intercept(config);
+      const key = headers.get("Idempotency-Key");
+      expect(key).toBeTruthy();
+      await intercept(config);
+      expect(headers.get("Idempotency-Key")).toBe(key);
+    }
+  );
 
   it("sets Authorization header when token exists", async () => {
     mockAuthClient.getTokenInfo.mockReturnValue({
@@ -141,9 +150,11 @@ describe("request interceptor logic", () => {
 
     const reqInterceptor =
       mockService.interceptors.request.use.mock.calls[0]?.[0];
-    const config = { url: "/v1/other", headers: {}, baseURL: "" };
+    const config = { url: "/v1/other", headers: new AxiosHeaders() };
     await reqInterceptor(config);
     expect(config.headers.Authorization).toBe("Bearer my-access-token");
+    expect(mockAuthClient.getTokenInfo).toHaveBeenCalledOnce();
+    expect(mockAuthClient.getAccessToken).not.toHaveBeenCalled();
   });
 
   it("keeps the absolute Develop probe URL and attaches Authorization", async () => {
@@ -159,7 +170,9 @@ describe("request interceptor logic", () => {
       mockService.interceptors.request.use.mock.calls[0]?.[0];
     const config = {
       url: "https://api.d.xrteeth.com/v1/organization/list",
-      headers: {},
+      method: "get",
+      params: { iamAuthzProbe: "wp3-subject-binding-v1" },
+      headers: new AxiosHeaders(),
       baseURL: "",
     };
     const result = await reqInterceptor(config);
@@ -168,19 +181,6 @@ describe("request interceptor logic", () => {
     expect(config.url).toBe("https://api.d.xrteeth.com/v1/organization/list");
     expect(config.baseURL).toBe("");
     expect(config.headers.Authorization).toBe("Bearer probe-access-token");
-  });
-
-  // TODO: Move to failover.spec.ts — baseURL is set by createFailoverAxios interceptor (now in failover.ts)
-  it.skip("sets baseURL from currentApi when config.baseURL does not start with http", async () => {
-    mockAuthClient.getTokenInfo.mockReturnValue(null);
-    await import("@/utils/request");
-
-    const reqInterceptor =
-      mockService.interceptors.request.use.mock.calls[0]?.[0];
-    const config = { url: "/v1/test", headers: {}, baseURL: "" };
-    await reqInterceptor(config);
-    // PRIMARY_API = "https://primary.api.com" from environment mock
-    expect(config.baseURL).toBe("https://primary.api.com");
   });
 
   it("refreshes token when token is expiring soon (within 5 minutes)", async () => {
@@ -196,15 +196,16 @@ describe("request interceptor logic", () => {
       expires: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
     };
     mockAuthClient.getTokenInfo.mockReturnValue(expiringToken);
-    mockAuthClient.getAccessToken
-      .mockReturnValueOnce("old-token")
-      .mockReturnValue("new-token");
-    mockAuthClient.refresh.mockResolvedValue({ token: newToken });
+    mockAuthClient.getAccessToken.mockReturnValue("old-token");
+    mockAuthClient.refresh.mockImplementationOnce(async () => {
+      mockAuthClient.getAccessToken.mockReturnValue("new-token");
+      return { token: newToken };
+    });
 
     await import("@/utils/request");
     const reqInterceptor =
       mockService.interceptors.request.use.mock.calls[0]?.[0];
-    const config = { url: "/v1/data", headers: {}, baseURL: "" };
+    const config = { url: "/v1/data", headers: new AxiosHeaders() };
     await reqInterceptor(config);
 
     expect(mockAuthClient.refresh).toHaveBeenCalledOnce();
@@ -225,7 +226,7 @@ describe("request interceptor logic", () => {
     await import("@/utils/request");
     const reqInterceptor =
       mockService.interceptors.request.use.mock.calls[0]?.[0];
-    const config = { url: "/v1/data", headers: {}, baseURL: "" };
+    const config = { url: "/v1/data", headers: new AxiosHeaders() };
     // Should reject (handleUnauthorized returns Promise.reject(""))
     await expect(reqInterceptor(config)).rejects.toBeDefined();
     expect(mockAuthClient.clearToken).toHaveBeenCalledWith("unauthorized");
@@ -247,8 +248,7 @@ describe("request interceptor logic", () => {
       mockService.interceptors.request.use.mock.calls[0]?.[0];
     const config = {
       url: "/v1/data",
-      headers: {},
-      baseURL: "",
+      headers: new AxiosHeaders(),
       authScope: "plugin",
     };
 
@@ -270,7 +270,7 @@ describe("request interceptor logic", () => {
     const reqInterceptor =
       mockService.interceptors.request.use.mock.calls[0]?.[0];
     // /v1/auth/refresh is in the whitelist
-    const config = { url: "/v1/auth/refresh", headers: {}, baseURL: "" };
+    const config = { url: "/v1/auth/refresh", headers: new AxiosHeaders() };
     await reqInterceptor(config);
 
     // Refresh should NOT be called for whitelisted URLs
@@ -300,16 +300,13 @@ describe("response interceptor logic", () => {
 
     const errInterceptor =
       mockService.interceptors.response.use.mock.calls[0]?.[1];
-    // Set _retry: true to bypass failover logic and reach the error message branch
     const error = {
       message: "Network Error",
       response: undefined,
-      config: { _retry: true },
+      config: {},
     };
     await errInterceptor(error).catch(() => {});
-    expect(
-      (ElMessage as { error: ReturnType<typeof vi.fn> }).error
-    ).toHaveBeenCalled();
+    expect(ElMessage.error).toHaveBeenCalled();
   });
 
   it("does not logout for plugin-scoped 401 responses", async () => {
@@ -320,7 +317,11 @@ describe("response interceptor logic", () => {
     const error = {
       message: "Unauthorized",
       response: { status: 401, data: {} },
-      config: { authScope: "plugin", skipErrorMessage: true },
+      config: {
+        headers: new AxiosHeaders({ Authorization: "Bearer active-token" }),
+        authScope: "plugin",
+        skipErrorMessage: true,
+      },
     };
 
     await expect(errInterceptor(error)).rejects.toBe(error);
@@ -336,7 +337,10 @@ describe("response interceptor logic", () => {
     const error = {
       message: "Unauthorized",
       response: { status: 401, data: {} },
-      config: { authScope: "host" },
+      config: {
+        headers: new AxiosHeaders({ Authorization: "Bearer active-token" }),
+        authScope: "host",
+      },
     };
 
     await expect(errInterceptor(error)).rejects.toBeDefined();
@@ -352,7 +356,9 @@ describe("response interceptor logic", () => {
     const error = {
       message: "Unauthorized",
       response: { status: 401, data: {} },
-      config: {},
+      config: {
+        headers: new AxiosHeaders({ Authorization: "Bearer active-token" }),
+      },
     };
 
     await expect(errInterceptor(error)).rejects.toBeDefined();
@@ -369,12 +375,10 @@ describe("response interceptor logic", () => {
     const error = {
       message: "Internal Server Error",
       response: { status: 500, data: {} },
-      config: { _retry: true },
+      config: {},
     };
     await errInterceptor(error).catch(() => {});
-    expect(
-      (ElMessage as { error: ReturnType<typeof vi.fn> }).error
-    ).toHaveBeenCalled();
+    expect(ElMessage.error).toHaveBeenCalled();
   });
 
   it("handles 404 response by showing 404 error message", async () => {
@@ -386,12 +390,10 @@ describe("response interceptor logic", () => {
     const error = {
       message: "Not Found",
       response: { status: 404, data: {} },
-      config: { _retry: true },
+      config: {},
     };
     await errInterceptor(error).catch(() => {});
-    expect(
-      (ElMessage as { error: ReturnType<typeof vi.fn> }).error
-    ).toHaveBeenCalled();
+    expect(ElMessage.error).toHaveBeenCalled();
   });
 
   it("shows response.data.message for other error status codes", async () => {
@@ -403,12 +405,10 @@ describe("response interceptor logic", () => {
     const error = {
       message: "Bad Request",
       response: { status: 400, data: { message: "Custom server message" } },
-      config: { _retry: true },
+      config: {},
     };
     await errInterceptor(error).catch(() => {});
-    expect(
-      (ElMessage as { error: ReturnType<typeof vi.fn> }).error
-    ).toHaveBeenCalledWith(
+    expect(ElMessage.error).toHaveBeenCalledWith(
       expect.objectContaining({ message: "Custom server message" })
     );
   });
@@ -422,12 +422,12 @@ describe("response interceptor logic", () => {
     const error = {
       message: "Conflict",
       response: { status: 409, data: {} },
-      config: { _retry: true },
+      config: {},
     };
     await errInterceptor(error).catch(() => {});
-    expect(
-      (ElMessage as { error: ReturnType<typeof vi.fn> }).error
-    ).toHaveBeenCalledWith(expect.objectContaining({ message: "Conflict" }));
+    expect(ElMessage.error).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Conflict" })
+    );
   });
 
   it("logs and shows error message for non-Network errors without response", async () => {
@@ -440,71 +440,38 @@ describe("response interceptor logic", () => {
     const error = {
       message: "ECONNREFUSED",
       response: undefined,
-      config: { _retry: true },
+      config: {},
     };
     await errInterceptor(error).catch(() => {});
-    expect(
-      (logger as { error: ReturnType<typeof vi.fn> }).error
-    ).toHaveBeenCalled();
-    expect(
-      (ElMessage as { error: ReturnType<typeof vi.fn> }).error
-    ).toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalled();
+    expect(ElMessage.error).toHaveBeenCalled();
   });
 });
 
 // ---------------------------------------------------------------------------
-// API failover logic — covers lines 195-210 (backup API switch)
-// ---------------------------------------------------------------------------
-describe("API failover response interceptor", () => {
+// HTTP error notifications
+describe("error notifications", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetAuthClientMock();
     vi.resetModules();
   });
 
-  // TODO: Move to failover.spec.ts — failover switching logic is now in failover.ts
-  it.skip("switches to backup API and retries when primary fails (no _retry, no response)", async () => {
-    const { logger } = await import("@/utils/logger");
-    await import("@/utils/request");
-
-    const errInterceptor =
-      mockService.interceptors.response.use.mock.calls[0]?.[1];
-
-    // _retry: false → triggers failover; BACKUP_API is set in mock env
-    const config = { url: "/v1/data", headers: {}, baseURL: "", _retry: false };
-    const error = { message: "Network Error", response: undefined, config };
-
-    // The failover sets _retry=true, then calls service(config) which is mockService (vi.fn)
-    await errInterceptor(error).catch(() => {});
-
-    // logger.warn should have been called with the failover message
-    expect(
-      (logger as { warn: ReturnType<typeof vi.fn> }).warn
-    ).toHaveBeenCalledWith(expect.stringContaining("Failover"));
-    // config should be marked as retried
-    expect(config._retry).toBe(true);
-    // mockService itself (the callable fn) should have been called with config
-    expect(mockService).toHaveBeenCalledWith(config);
-  });
-
-  it("does NOT switch to backup when _retry is already true", async () => {
+  it("does not replay network failures in the browser", async () => {
     const { ElMessage } = await import("element-plus");
     await import("@/utils/request");
 
     const errInterceptor =
       mockService.interceptors.response.use.mock.calls[0]?.[1];
 
-    // _retry: true → already retried, skip failover → show network error
     const error = {
       message: "Network Error",
       response: undefined,
-      config: { _retry: true },
+      config: {},
     };
     await errInterceptor(error).catch(() => {});
     // ElMessage.error should be called (network error message), not a retry
-    expect(
-      (ElMessage as { error: ReturnType<typeof vi.fn> }).error
-    ).toHaveBeenCalled();
+    expect(ElMessage.error).toHaveBeenCalled();
   });
 
   it("showErrorMessage skips empty messages", async () => {
@@ -518,13 +485,11 @@ describe("API failover response interceptor", () => {
     const error = {
       message: "",
       response: { status: 400, data: { message: "" } },
-      config: { _retry: true },
+      config: {},
     };
     await errInterceptor(error).catch(() => {});
     // showErrorMessage returns early for empty strings → ElMessage.error not called
-    expect(
-      (ElMessage as { error: ReturnType<typeof vi.fn> }).error
-    ).not.toHaveBeenCalled();
+    expect(ElMessage.error).not.toHaveBeenCalled();
   });
 });
 
@@ -548,7 +513,9 @@ describe("handleUnauthorized deduplication", () => {
     const error = {
       message: "Unauthorized",
       response: { status: 401, data: {} },
-      config: { _retry: false },
+      config: {
+        headers: new AxiosHeaders({ Authorization: "Bearer active-token" }),
+      },
     };
 
     // Fire two concurrent 401s — the second should be silently rejected
@@ -564,9 +531,7 @@ describe("handleUnauthorized deduplication", () => {
     // clearToken should be called by the first handler; the second is a no-op
     expect(mockAuthClient.clearToken).toHaveBeenCalledWith("unauthorized");
     // ElMessage.error should be called (at least once) for the login-expired notice
-    expect(
-      (ElMessage as { error: ReturnType<typeof vi.fn> }).error
-    ).toHaveBeenCalled();
+    expect(ElMessage.error).toHaveBeenCalled();
   });
 });
 
@@ -625,7 +590,6 @@ describe("handleUnauthorized setTimeout callback (line 177)", () => {
   });
 
   it("isHandlingUnauthorized resets to false after 1000ms (allows next 401 through)", async () => {
-    const { ElMessage } = await import("element-plus");
     await import("@/utils/request");
 
     const errInterceptor =
@@ -634,7 +598,9 @@ describe("handleUnauthorized setTimeout callback (line 177)", () => {
     const make401 = () => ({
       message: "Unauthorized",
       response: { status: 401, data: {} },
-      config: { _retry: false },
+      config: {
+        headers: new AxiosHeaders({ Authorization: "Bearer active-token" }),
+      },
     });
 
     // First 401 — triggers handleUnauthorized, sets isHandlingUnauthorized=true
@@ -679,7 +645,7 @@ describe("refreshToken guard (lines 87-88) — token without refreshToken", () =
     await import("@/utils/request");
     const reqInterceptor =
       mockService.interceptors.request.use.mock.calls[0]?.[0];
-    const config = { url: "/v1/data", headers: {}, baseURL: "" };
+    const config = { url: "/v1/data", headers: new AxiosHeaders() };
 
     // Should reject because refreshToken() throws when token is null
     await expect(reqInterceptor(config)).rejects.toBeDefined();
@@ -700,106 +666,10 @@ describe("refreshToken guard (lines 87-88) — token without refreshToken", () =
     await import("@/utils/request");
     const reqInterceptor =
       mockService.interceptors.request.use.mock.calls[0]?.[0];
-    const config = { url: "/v1/other", headers: {}, baseURL: "" };
+    const config = { url: "/v1/other", headers: new AxiosHeaders() };
 
     await expect(reqInterceptor(config)).rejects.toBeDefined();
     expect(mockAuthClient.clearToken).toHaveBeenCalledWith("unauthorized");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// startHealthCheck interval body — lines 29-39 (via fake timers)
-// ---------------------------------------------------------------------------
-describe("startHealthCheck interval body (lines 29-39)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    resetAuthClientMock();
-    vi.resetModules();
-    vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  // TODO: Move to failover.spec.ts — health check interval logic is now in failover.ts
-  it.skip("interval callback: primary restored → switches back from backup", async () => {
-    const axiosMod = await import("axios");
-    const logger = (await import("@/utils/logger")).logger;
-    // axios.get resolves (primary is up)
-    (axiosMod.default.get as ReturnType<typeof vi.fn>).mockResolvedValue({});
-    await import("@/utils/request");
-
-    // Trigger failover path first: errInterceptor with no response, no retry, backup exists
-    const errInterceptor =
-      mockService.interceptors.response.use.mock.calls[0]?.[1];
-    const config = { url: "/v1/data", headers: {}, baseURL: "", _retry: false };
-    await errInterceptor({
-      message: "Network Error",
-      response: undefined,
-      config,
-    }).catch(() => {});
-
-    // Health check should now be running; advance 30 seconds
-    await vi.advanceTimersByTimeAsync(30000);
-
-    // Logger.info should have been called indicating primary was restored
-    expect(
-      (logger as { info: ReturnType<typeof vi.fn> }).info
-    ).toHaveBeenCalledWith(expect.stringContaining("restored"));
-  });
-
-  it("interval callback: primary still down → stays on backup (catch branch)", async () => {
-    const axiosMod = await import("axios");
-    // axios.get rejects (primary is still down)
-    (axiosMod.default.get as ReturnType<typeof vi.fn>).mockRejectedValue(
-      new Error("still down")
-    );
-    await import("@/utils/request");
-
-    const errInterceptor =
-      mockService.interceptors.response.use.mock.calls[0]?.[1];
-    const config = { url: "/v1/data", headers: {}, baseURL: "", _retry: false };
-    await errInterceptor({
-      message: "Network Error",
-      response: undefined,
-      config,
-    }).catch(() => {});
-
-    // Advance 30s → health check fires → catches error (no throw)
-    await vi.advanceTimersByTimeAsync(30000);
-    // No unhandled error — test passes if we reach here
-    expect(true).toBe(true);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// lang watcher callback — lines 15-16
-// ---------------------------------------------------------------------------
-describe("lang watcher callback (lines 15-16)", () => {
-  it("watch callback updates lang.value when locale changes", async () => {
-    // This test exercises the watch callback by importing without mocking vue.watch
-    // Since vue.watch IS mocked in this module, we capture the registered callback
-    vi.clearAllMocks();
-    vi.resetModules();
-
-    const vueMod = await import("vue");
-    const watchSpy = vi.spyOn(vueMod, "watch");
-
-    await import("@/utils/request");
-
-    // The watch was registered; get its callback
-    if (watchSpy.mock.calls.length > 0) {
-      const [, callback] = watchSpy.mock.calls[0] as [
-        unknown,
-        (v: string) => void,
-      ];
-      if (typeof callback === "function") {
-        // Calling the callback should not throw
-        expect(() => callback("en-US")).not.toThrow();
-      }
-    }
-    watchSpy.mockRestore();
   });
 });
 
@@ -866,7 +736,9 @@ describe("handleUnauthorized setTimeout — extra edge cases (line 177)", () => 
     const make401 = () => ({
       message: "Unauthorized",
       response: { status: 401, data: {} },
-      config: { _retry: false },
+      config: {
+        headers: new AxiosHeaders({ Authorization: "Bearer active-token" }),
+      },
     });
 
     // 第一个 401：isHandlingUnauthorized = true
@@ -897,7 +769,9 @@ describe("handleUnauthorized setTimeout — extra edge cases (line 177)", () => 
     const make401 = () => ({
       message: "Unauthorized",
       response: { status: 401, data: {} },
-      config: { _retry: false },
+      config: {
+        headers: new AxiosHeaders({ Authorization: "Bearer active-token" }),
+      },
     });
 
     await errInterceptor(make401()).catch(() => {});

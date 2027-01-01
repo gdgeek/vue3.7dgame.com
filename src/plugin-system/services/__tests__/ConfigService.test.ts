@@ -58,11 +58,13 @@ describe("ConfigService", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      "/config/plugins.json?v=1712345678901"
+      "/config/plugins.json?v=1712345678901",
+      { signal: expect.any(AbortSignal), cache: "no-cache" }
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      "/config/plugins.json?v=1712345678901"
+      "/config/plugins.json?v=1712345678901",
+      { signal: expect.any(AbortSignal), cache: "no-cache" }
     );
   });
 

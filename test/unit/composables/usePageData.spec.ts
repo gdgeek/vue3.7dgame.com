@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createApp, defineComponent, h, nextTick } from "vue";
 import { usePageData } from "@/composables/usePageData";
+import { usePageRead } from "@/composables/usePageRead";
 import type { FetchParams, FetchResponse } from "@/types/api";
 
 // usePageData 内部使用 onMounted，需要 Vue 组件上下文才能触发
@@ -48,6 +49,181 @@ function deferred<T>() {
 }
 
 type Item = { id: number; name: string };
+
+describe("page readiness", () => {
+  it("separates malformed responses and transient failures from valid empty results", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ data: { unexpected: true }, headers: {} })
+      .mockResolvedValueOnce(makeFetchResponse([]));
+    const { result, unmount } = withSetup(() =>
+      usePageData<Item>({ fetchFn, immediate: false })
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      result.searched.value = "example";
+      result.tags.value = [2];
+      result.pagination.current = 3;
+      await result.refresh();
+      expect(result.loadFailed.value).toBe(true);
+      expect(result.filtered.value).toBe(true);
+      await result.refresh();
+      expect(result.loadFailed.value).toBe(true);
+      const retry = result.refresh();
+      expect(result.loading.value).toBe(true);
+      expect(result.loadFailed.value).toBe(false);
+      await retry;
+      expect(fetchFn).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "example", tags: [2], page: 3 })
+      );
+      expect(result.items.value).toEqual([]);
+      expect(result.loadFailed.value).toBe(false);
+    } finally {
+      error.mockRestore();
+      unmount();
+    }
+  });
+
+  it("never accepts partial, negative or unsafe pagination headers", async () => {
+    const fetchFn = vi.fn().mockResolvedValue(
+      makeFetchResponse([], {
+        "x-pagination-current-page": "0",
+        "x-pagination-page-count": "1.4",
+        "x-pagination-per-page": "20abc",
+        "x-pagination-total-count": "9876543210987654321",
+      })
+    );
+    const { result, unmount } = withSetup(() =>
+      usePageData<Item>({ fetchFn, pageSize: 24, immediate: false })
+    );
+    result.pagination.current = 3;
+    await result.refresh();
+    expect(result.pagination).toMatchObject({
+      current: 3,
+      count: 1,
+      size: 24,
+      total: 0,
+    });
+    unmount();
+  });
+
+  it("cancels superseded requests and ignores a late completion after disposal", async () => {
+    const early = deferred<FetchResponse<Item>>();
+    const late = deferred<FetchResponse<Item>>();
+    const signals: AbortSignal[] = [];
+    const { result, unmount } = withSetup(() =>
+      usePageData<Item>({
+        fetchFn: usePageRead((_params, signal) => {
+          signals.push(signal);
+          return signals.length === 1 ? early.promise : late.promise;
+        }),
+        immediate: false,
+      })
+    );
+    const first = result.refresh();
+    const second = result.refresh();
+    expect(signals.map((s) => s.aborted)).toEqual([true, false]);
+    unmount();
+    expect(signals[1].aborted).toBe(true);
+    early.reject(new Error("late"));
+    late.resolve(makeFetchResponse([{ id: 1, name: "stale" }]));
+    await Promise.all([first, second, result.refresh()]);
+    expect(result.items.value).toBeNull();
+    expect(result.loading.value).toBe(false);
+    expect(result.loadFailed.value).toBe(false);
+    expect(signals).toHaveLength(2);
+  });
+});
+
+describe("refreshAfterRemoval", () => {
+  it("revalidates an empty last page without resetting filters or sort", async () => {
+    const fetchFn = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeFetchResponse([], {
+          "x-pagination-current-page": "3",
+          "x-pagination-page-count": "2",
+        })
+      )
+      .mockResolvedValueOnce(
+        makeFetchResponse([{ id: 1, name: "match" }], {
+          "x-pagination-current-page": "2",
+          "x-pagination-page-count": "2",
+        })
+      );
+    const { result, unmount } = withSetup(() =>
+      usePageData<Item>({ fetchFn, immediate: false })
+    );
+    try {
+      result.pagination.current = 3;
+      result.searched.value = "match";
+      result.sorted.value = "name";
+      result.tags.value = [5];
+      await result.refreshAfterRemoval();
+      expect(fetchFn).toHaveBeenNthCalledWith(2, {
+        page: 2,
+        search: "match",
+        sort: "name",
+        tags: [5],
+      });
+      expect(result.pagination.current).toBe(2);
+      expect(result.items.value).toEqual([{ id: 1, name: "match" }]);
+    } finally {
+      unmount();
+    }
+  });
+
+  it("does not move pages or retry after a failed read", async () => {
+    const fetchFn = vi.fn().mockRejectedValue(new Error("offline"));
+    const { result, unmount } = withSetup(() =>
+      usePageData<Item>({ fetchFn, immediate: false })
+    );
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      result.pagination.current = 3;
+      await result.refreshAfterRemoval();
+      expect(result.pagination.current).toBe(3);
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    } finally {
+      error.mockRestore();
+      unmount();
+    }
+  });
+
+  it("does not clamp a newer user query when an older mutation refresh finishes", async () => {
+    const earlier = deferred<FetchResponse<Item>>();
+    const latest = deferred<FetchResponse<Item>>();
+    const fetchFn = vi
+      .fn()
+      .mockReturnValueOnce(earlier.promise)
+      .mockReturnValueOnce(latest.promise);
+    const { result, unmount } = withSetup(() =>
+      usePageData<Item>({ fetchFn, immediate: false })
+    );
+    try {
+      result.pagination.current = 3;
+      const removal = result.refreshAfterRemoval();
+      result.pagination.current = 2;
+      const userQuery = result.refresh();
+      earlier.resolve(
+        makeFetchResponse([], { "x-pagination-current-page": "3" })
+      );
+      await removal;
+      expect(result.pagination.current).toBe(2);
+      expect(fetchFn).toHaveBeenCalledTimes(2);
+      latest.resolve(
+        makeFetchResponse([{ id: 2, name: "latest" }], {
+          "x-pagination-current-page": "2",
+        })
+      );
+      await userQuery;
+      expect(result.items.value?.[0].id).toBe(2);
+    } finally {
+      unmount();
+    }
+  });
+});
 
 describe("usePageData composable", () => {
   beforeEach(() => {
@@ -476,20 +652,36 @@ describe("usePageData composable", () => {
   });
 
   describe("immediate 选项", () => {
-    it("immediate: true 时挂载后自动调用 refresh", async () => {
-      const fetchFn = vi.fn().mockResolvedValue(makeFetchResponse<Item>([]));
-      withSetup(() => usePageData<Item>({ fetchFn, immediate: true }));
-
-      await nextTick();
-      expect(fetchFn).toHaveBeenCalledTimes(1);
+    it("自动加载的列表在首次渲染前就进入等待状态，挂载后只请求一次", async () => {
+      const request = deferred<FetchResponse<Item>>();
+      const fetchFn = vi.fn(() => request.promise);
+      const { result, unmount } = withSetup(() => {
+        const page = usePageData<Item>({ fetchFn });
+        return { page, beforeMount: page.loading.value };
+      });
+      try {
+        expect(result.beforeMount).toBe(true);
+        expect(result.page.items.value).toBeNull();
+        expect(result.page.loading.value).toBe(true);
+        expect(fetchFn).toHaveBeenCalledOnce();
+        request.resolve(makeFetchResponse<Item>([]));
+        await request.promise;
+        expect(result.page.loading.value).toBe(false);
+        expect(result.page.items.value).toEqual([]);
+      } finally {
+        unmount();
+      }
     });
 
     it("immediate: false 时挂载后不自动调用 refresh", async () => {
       const fetchFn = vi.fn().mockResolvedValue(makeFetchResponse<Item>([]));
-      withSetup(() => usePageData<Item>({ fetchFn, immediate: false }));
+      const { unmount } = withSetup(() =>
+        usePageData<Item>({ fetchFn, immediate: false })
+      );
 
       await nextTick();
       expect(fetchFn).not.toHaveBeenCalled();
+      unmount();
     });
   });
 

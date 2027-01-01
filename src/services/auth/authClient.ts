@@ -1,3 +1,4 @@
+import { isTransientProfileError } from "./profileRead";
 import axios, { type AxiosRequestConfig, type AxiosResponse } from "axios";
 
 import type { UserInfoReturnType } from "@/api/user/model";
@@ -101,7 +102,30 @@ export function createAuthClient(options: AuthClientOptions = {}) {
     ...options.oidcBridge,
   };
   const subscribers = new Set<TokenChangedListener>();
-  let refreshPromise: Promise<RefreshTokenResponse> | null = null;
+  let sessionVersion = 0;
+  let signInAttempt = 0;
+  let pendingRefresh: {
+    credential: string;
+    sso: boolean;
+    promise: Promise<RefreshTokenResponse>;
+  } | null = null;
+
+  // Rotation keeps the same principal. A new sign-in or sign-out invalidates
+  // all outstanding work, even if the server reuses a token string.
+  function changeSession() {
+    sessionVersion++;
+    signInAttempt++;
+    pendingRefresh = null;
+  }
+
+  function beginSignIn() {
+    const attempt = ++signInAttempt;
+    pendingRefresh = null;
+    return () => {
+      if (attempt !== signInAttempt)
+        throw new axios.CanceledError("Sign-in superseded");
+    };
+  }
 
   function notify(token: TokenInfo | null, reason: TokenChangedReason) {
     for (const subscriber of subscribers) {
@@ -115,6 +139,7 @@ export function createAuthClient(options: AuthClientOptions = {}) {
   ) {
     signalSensitiveRuntimeActivity();
     tokenStore.setToken(token);
+    if (reason !== "refresh") changeSession();
     notify(token, reason);
     return token;
   }
@@ -122,15 +147,21 @@ export function createAuthClient(options: AuthClientOptions = {}) {
   function clearToken(reason: TokenChangedReason = "external") {
     signalSensitiveRuntimeActivity();
     tokenStore.removeToken();
+    changeSession();
     notify(null, reason);
   }
 
   async function login(data: LoginRequest): Promise<LoginResponse> {
     signalSensitiveRuntimeActivity();
+    const assertCurrent = beginSignIn();
     const response = await authHttp.post<LoginResponse>("/v1/auth/login", data);
+    assertCurrent();
     if (response.data?.token) {
       acceptToken(response.data.token, "login");
+      const accepted = signInAttempt;
       const oidcToken = await exchangeOidcBridgeToken(response.data.token);
+      if (accepted !== signInAttempt)
+        throw new axios.CanceledError("Sign-in superseded");
       if (oidcToken) {
         response.data.token = oidcToken;
         acceptToken(oidcToken, "login");
@@ -210,76 +241,124 @@ export function createAuthClient(options: AuthClientOptions = {}) {
 
   async function refresh(refreshToken?: string): Promise<RefreshTokenResponse> {
     signalSensitiveRuntimeActivity();
-    if (refreshPromise) {
-      return refreshPromise;
-    }
-
-    const tokenToRefresh = refreshToken ?? tokenStore.getToken()?.refreshToken;
+    const previous = tokenStore.getToken();
+    const tokenToRefresh = refreshToken ?? previous?.refreshToken;
     if (!tokenToRefresh) {
       throw new Error("No refresh token available");
     }
 
-    const request = authHttp
+    // The SSO callback may bring a different account. Never let an API
+    // request waiting on a routine rotation resume with that account's token.
+    const sso = refreshToken !== undefined;
+    if (
+      pendingRefresh?.credential === tokenToRefresh &&
+      pendingRefresh.sso === sso
+    )
+      return pendingRefresh.promise;
+    if (pendingRefresh?.sso && !sso)
+      throw new axios.CanceledError("Sign-in in progress");
+    if (sso) beginSignIn();
+
+    const assertCurrent = () => {
+      const stored = tokenStore.getToken();
+      if (
+        pendingRefresh?.promise !== request ||
+        stored?.refreshToken !== previous?.refreshToken ||
+        getAccessTokenFromInfo(stored) !== getAccessTokenFromInfo(previous)
+      )
+        throw new axios.CanceledError("Refresh superseded");
+    };
+    const request: Promise<RefreshTokenResponse> = authHttp
       .post<RefreshTokenResponse>("/v1/auth/refresh", {
         refreshToken: tokenToRefresh,
       })
-      .then((response) => {
-        if (!response.data?.token) {
-          throw new Error("Refresh response is missing token");
+      .then(
+        (response) => {
+          assertCurrent();
+          if (!response.data?.token) {
+            throw new Error("Refresh response is missing token");
+          }
+          acceptToken(response.data.token, sso ? "sso" : "refresh");
+          return response.data;
+        },
+        (error) => {
+          assertCurrent();
+          throw error;
         }
-        acceptToken(response.data.token, "refresh");
-        return response.data;
+      )
+      .finally(() => {
+        if (pendingRefresh?.promise === request) pendingRefresh = null;
       });
-
-    const sharedRefreshPromise = request.then(
-      (result) => {
-        Promise.resolve().then(() => {
-          refreshPromise = null;
-        });
-        return result;
-      },
-      (error) => {
-        Promise.resolve().then(() => {
-          refreshPromise = null;
-        });
-        throw error;
-      }
-    );
-    refreshPromise = sharedRefreshPromise;
-
-    return sharedRefreshPromise;
+    pendingRefresh = { credential: tokenToRefresh, sso, promise: request };
+    return request;
   }
 
   async function logout(): Promise<void> {
     signalSensitiveRuntimeActivity();
     const token = tokenStore.getToken();
-    let logoutError: unknown = null;
-
-    if (token) {
-      try {
-        await authHttp.post(
-          "/v1/auth/logout",
-          { refreshToken: token.refreshToken },
-          { headers: buildAuthHeaders(token) }
-        );
-      } catch (error) {
-        logoutError = error;
-      }
-    }
-
+    // Revoke the snapshot on the server. A slow response must never clear a
+    // later login or allow an earlier refresh to restore this session.
     clearToken("logout");
-
-    if (logoutError) {
-      throw logoutError;
+    if (token) {
+      await authHttp.post(
+        "/v1/auth/logout",
+        { refreshToken: token.refreshToken },
+        { headers: buildAuthHeaders(token) }
+      );
     }
   }
 
-  async function getCurrentUser(): Promise<UserInfoReturnType> {
+  async function getCurrentUser(
+    signal?: AbortSignal,
+    onRead?: (credential: string | null) => void
+  ): Promise<UserInfoReturnType> {
     signalSensitiveRuntimeActivity();
-    const response = await mainHttp.get<UserInfoReturnType>("/v1/user/info", {
-      headers: buildAuthHeaders(tokenStore.getToken()),
-    });
-    return response.data;
+    // A direct link may enter the route guard before App.onMounted. Don't
+    // send an expired credential while the other startup reads refresh it.
+    const version = sessionVersion;
+    let token = tokenStore.getToken();
+    if (token?.expires && Date.parse(token.expires) <= Date.now()) {
+      await refresh();
+      if (signal?.aborted || sessionVersion !== version)
+        throw new axios.CanceledError("Session changed during profile refresh");
+      token = tokenStore.getToken();
+    }
+    const credential = getAccessTokenFromInfo(token);
+    // The store keys the shared request by the credential actually sent. The
+    // initial refresh above may have replaced the caller's starting token.
+    onRead?.(credential);
+    const current = () =>
+      !signal?.aborted &&
+      version === sessionVersion &&
+      credential === getAccessToken();
+    const read = () =>
+      mainHttp.get<UserInfoReturnType>("/v1/user/info", {
+        headers: buildAuthHeaders(token),
+        timeout: 8_000,
+        ...(signal && { signal }),
+      });
+    // Keep a cold start within the original two-timeout budget. A fast
+    // gateway outage gets one extra chance, a second slow timeout does not.
+    const retryDelays = [300, 1_000];
+    const started = Date.now();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return (await read()).data;
+      } catch (error) {
+        const delay = retryDelays[attempt];
+        if (
+          delay === undefined ||
+          !credential ||
+          !isTransientProfileError(error) ||
+          !current() ||
+          (attempt > 0 && Date.now() - started + delay > 8_000)
+        )
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        if (!current())
+          throw new axios.CanceledError("Profile read superseded");
+      }
+    }
   }
 
   function getAccessToken(): string | null {
@@ -303,7 +382,9 @@ export function createAuthClient(options: AuthClientOptions = {}) {
 
   return {
     acceptToken,
+    beginSignIn,
     clearToken,
+    getSessionVersion: () => sessionVersion,
     getAccessToken,
     getCurrentUser,
     getRefreshToken,

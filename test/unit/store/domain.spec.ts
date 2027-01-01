@@ -246,6 +246,31 @@ describe("useDomainStore", () => {
 
   // ── fetchDefaultInfo ─────────────────────────────────────────────────────
 
+  describe("白牌旧版兼容开关", () => {
+    it.each([
+      undefined,
+      {},
+      { legacyCompatibility: false },
+      { legacyCompatibility: "true" },
+      { legacyCompatibility: 1 },
+      null,
+    ])("未显式开启时关闭：%j", (features) => {
+      const store = useDomainStore();
+      expect(store.legacyCompatibilityEnabled).toBe(false);
+      store.defaultInfo = makeDefaultInfo({ features });
+      expect(store.legacyCompatibilityEnabled).toBe(false);
+    });
+    it("显式开启后可关闭", () => {
+      const store = useDomainStore();
+      store.defaultInfo = makeDefaultInfo({
+        features: { legacyCompatibility: true },
+      });
+      expect(store.legacyCompatibilityEnabled).toBe(true);
+      store.defaultInfo = makeDefaultInfo({ features: {} });
+      expect(store.legacyCompatibilityEnabled).toBe(false);
+    });
+  });
+
   describe("白牌体素开关", () => {
     it("配置未加载时关闭", () => {
       expect(useDomainStore().voxelEnabled).toBe(false);

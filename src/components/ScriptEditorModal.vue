@@ -9,7 +9,7 @@
     :before-close="handleClose"
     class="script-editor-modal"
   >
-    <div v-loading="loading" class="script-editor-content">
+    <div :aria-busy="blocked && !failed" class="script-editor-content">
       <el-card class="box-card">
         <template #header>
           <div v-if="verse" class="script-editor-modal-header">
@@ -29,6 +29,7 @@
                 v-if="saveable"
                 type="primary"
                 size="small"
+                :disabled="blocked"
                 @click="save"
               >
                 <font-awesome-icon class="icon" icon="save"></font-awesome-icon>
@@ -44,7 +45,7 @@
               <el-main
                 style="position: relative; height: 70vh; padding: 0; margin: 0"
               >
-                <div class="fullscreen-controls">
+                <div v-if="!blocked" class="fullscreen-controls">
                   <el-button-group>
                     <el-button
                       class="fullscreen-btn"
@@ -79,6 +80,7 @@
                         size="small"
                         type="primary"
                         style="margin-right: 50px"
+                        :disabled="blocked"
                         @click="save"
                       >
                         <font-awesome-icon
@@ -133,7 +135,17 @@
                   @frame-load="handleUnityPreviewLoad"
                 ></UnityPreviewDialog>
 
+                <EditorLoadingOverlay
+                  :blocked="blocked"
+                  :failed="failed"
+                  :progress="progress"
+                  @retry="retry"
+                ></EditorLoadingOverlay>
                 <iframe
+                  v-if="available"
+                  :inert="blocked || undefined"
+                  :tabindex="blocked ? -1 : 0"
+                  :title="t('route.project.scriptEditor')"
                   :key="editorFrameKey"
                   style="width: 100%; height: 100%; padding: 0; margin: 0"
                   id="editor"
@@ -142,7 +154,11 @@
                 ></iframe>
               </el-main>
             </el-tab-pane>
-            <el-tab-pane :label="$t('verse.view.script.code')" name="script">
+            <el-tab-pane
+              :label="$t('verse.view.script.code')"
+              :disabled="blocked"
+              name="script"
+            >
               <el-card v-if="activeName === 'script'" class="box-card">
                 <div v-highlight>
                   <el-tabs v-model="languageName">
@@ -208,6 +224,9 @@
 </template>
 
 <script setup lang="ts">
+import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
+import { useScriptSession } from "@/composables/useScriptSession";
+import vHighlight from "@/directive/highlight";
 import { logger } from "@/utils/logger";
 import { hasPublishableSceneContent } from "@/utils/versePublish";
 import { ref, computed, watch } from "vue";
@@ -276,13 +295,11 @@ const dialogTitle = computed(() => {
 });
 
 // Verse 专有状态
-const loading = ref(false);
 const verse = ref<VerseData>();
 const verseMetasWithJsCodeData = ref<VerseMetasWithJsCode>();
 const verseMetasWithLuaCodeData = ref<VerseMetasWithJsCode>();
 const metasJavaScriptCode = ref("");
-let map = new Map<string, Array<{ uuid: string; title: string }>>();
-let verseLoadSequence = 0;
+const map = new Map<string, Array<{ uuid: string; title: string }>>();
 
 const { t } = useI18n();
 const userStore = useUserStore();
@@ -460,6 +477,10 @@ const {
   unsavedBlocklyData,
   hasUnsavedChanges,
   editorFrameKey,
+  editorContentReady,
+  editorTransportReady,
+  editorInitFailed,
+  reloadEditorFrame,
   editor,
   src,
   isDark,
@@ -586,62 +607,56 @@ const unityPreviewState = unityPreview.runtimeState;
 const handleUnityPreviewLoad = unityPreview.handleLoad;
 const handleUnityPreviewClosed = unityPreview.handleClosed;
 
-const loadVerseData = async () => {
-  if (!props.verseId) return;
-  const requestedId = props.verseId;
-  const loadSequence = ++verseLoadSequence;
+async function loadSession(id: number, signal: AbortSignal) {
+  activeName.value = "blockly";
+  verse.value = undefined;
+  map.clear();
+  const options = { skipErrorMessage: true };
+  const [response, responseLua, responseJs] = await Promise.all([
+    getVerse(id, "metas, module, share, verseCode", "lua", signal, options),
+    getVerse(id, UNITY_PREVIEW_VERSE_EXPAND, "lua", signal, options),
+    getVerse(id, UNITY_PREVIEW_VERSE_EXPAND, "js", signal, options),
+  ]);
+  if (signal.aborted) return;
+  if ([response, responseLua, responseJs].some((item) => item.data?.id !== id))
+    throw new Error("Unexpected scene");
+  verse.value = response.data;
+  verseMetasWithJsCodeData.value =
+    responseJs.data as unknown as VerseMetasWithJsCode;
+  verseMetasWithLuaCodeData.value =
+    responseLua.data as unknown as VerseMetasWithJsCode;
+  metasJavaScriptCode.value = (verseMetasWithJsCodeData.value.metas as meta[])
+    .map((m) => readUnityPreviewMetaJavaScriptCode(m))
+    .join("\n");
 
-  try {
-    loading.value = true;
-    map.clear();
-
-    const response = await getVerse(
-      props.verseId,
-      "metas, module, share, verseCode"
-    );
-    const [responseLua, responseJs] = await Promise.all([
-      getVerse(props.verseId, UNITY_PREVIEW_VERSE_EXPAND, "lua"),
-      getVerse(props.verseId, UNITY_PREVIEW_VERSE_EXPAND, "js"),
-    ]);
-    if (loadSequence !== verseLoadSequence || requestedId !== props.verseId) {
-      return;
-    }
-    verse.value = response.data;
-    verseMetasWithJsCodeData.value =
-      responseJs.data as unknown as VerseMetasWithJsCode;
-    verseMetasWithLuaCodeData.value =
-      responseLua.data as unknown as VerseMetasWithJsCode;
-    metasJavaScriptCode.value = (verseMetasWithJsCodeData.value.metas as meta[])
-      .map((m) => readUnityPreviewMetaJavaScriptCode(m))
-      .join("\n");
-
-    if (verse.value && verse.value.data) {
-      const data = verse.value.data;
-      (data as VerseEntityNode).children?.modules?.forEach((module) => {
-        if (!module.parameters?.meta_id || !module.parameters?.uuid) return;
-        const key = module.parameters.meta_id.toString();
-        const entry = {
-          uuid: module.parameters.uuid,
-          title: module.parameters.title || "",
-        };
-        const arr = map.get(key) || [];
-        arr.push(entry);
-        map.set(key, arr);
-      });
-    }
-    const savedSnapshot = readSavedEditorSnapshot();
-    if (savedSnapshot) {
-      beginEditorSession(savedSnapshot, `verse:${verse.value!.id}`);
-    }
-    initEditor();
-  } catch (error) {
-    Message.error(error instanceof Error ? error.message : String(error));
-  } finally {
-    if (loadSequence === verseLoadSequence) {
-      loading.value = false;
-    }
+  if (verse.value && verse.value.data) {
+    const data = verse.value.data;
+    (data as VerseEntityNode).children?.modules?.forEach((module) => {
+      if (!module.parameters?.meta_id || !module.parameters?.uuid) return;
+      const key = module.parameters.meta_id.toString();
+      const entry = {
+        uuid: module.parameters.uuid,
+        title: module.parameters.title || "",
+      };
+      const arr = map.get(key) || [];
+      arr.push(entry);
+      map.set(key, arr);
+    });
   }
-};
+  const snapshot = readSavedEditorSnapshot();
+  if (!snapshot) throw new Error("Missing script snapshot");
+  beginEditorSession(snapshot, `verse:${id}`);
+}
+
+const { available, blocked, failed, progress, retry } = useScriptSession({
+  owner: () => (props.modelValue ? props.verseId : null),
+  read: loadSession,
+  frameKey: editorFrameKey,
+  connected: editorTransportReady,
+  ready: editorContentReady,
+  initFailed: editorInitFailed,
+  reload: reloadEditorFrame,
+});
 
 const handleClose = async () => {
   if (
@@ -668,23 +683,6 @@ watch(
     }
   },
   { flush: "sync" }
-);
-
-// Watch for modal open
-watch(
-  [() => props.modelValue, () => props.verseId],
-  ([newVal, nextVerseId], previous) => {
-    const previousVisible = previous?.[0];
-    const previousVerseId = previous?.[1];
-    if (
-      newVal &&
-      nextVerseId &&
-      (!previousVisible || nextVerseId !== previousVerseId)
-    ) {
-      void loadVerseData();
-    }
-  },
-  { immediate: true }
 );
 </script>
 

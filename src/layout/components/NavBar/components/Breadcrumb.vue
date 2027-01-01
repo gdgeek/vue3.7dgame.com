@@ -14,6 +14,8 @@
         v-else
         :is="item.clickable ? 'button' : 'span'"
         :type="item.clickable ? 'button' : undefined"
+        :aria-current="item.isCurrent ? 'page' : undefined"
+        :title="item.label"
         class="crumb-link"
         :class="{
           'is-clickable': item.clickable,
@@ -48,6 +50,7 @@
           breadcrumbItems[index + 1]?.kind !== 'mode'
         "
         class="crumb-separator"
+        aria-hidden="true"
       >
         /
       </span>
@@ -62,12 +65,16 @@ import type { RouteLocationRaw } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useEditorVersionToolbar } from "@/composables/useEditorVersionToolbar";
 import { translateRouteTitle } from "@/utils/i18n";
+import { usePluginSystemStore } from "@/store/modules/plugin-system";
+import { PHOTOTYPE_PATH } from "@/plugin-system/utils/phototype";
+import { resolveI18nName } from "@/plugin-system/utils/i18n";
 import EditorModeTag from "@/components/EditorModeTag.vue";
 import SceneTitle from "@/components/SceneTitle.vue";
 
 const route = useRoute();
 const router = useRouter();
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const plugins = usePluginSystemStore();
 const { editorVersionToolbarState } = useEditorVersionToolbar();
 
 const showUnsavedDot = computed(
@@ -149,6 +156,11 @@ const resolveMapSegments = (
       { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
       { key: "sidebar.resources" },
     ],
+    "/resource/subtitle/index": [
+      { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
+      { key: "sidebar.resources" },
+      { key: "sidebar.subtitle" },
+    ],
     "/resource/polygen/index": [
       { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
       { key: "sidebar.resources" },
@@ -210,6 +222,15 @@ const resolveMapSegments = (
       { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
       { key: "sidebar.scene" },
       { key: "sidebar.allScenes" },
+    ],
+    "/verse/organization": [
+      { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
+      { key: "sidebar.scene" },
+      { key: "sidebar.organizationScenes" },
+    ],
+    "/space": [
+      { key: "breadcrumb.workspace", to: HOME_PATH, clickable: true },
+      { key: "route.space.title" },
     ],
     "/help": [{ key: "breadcrumb.support" }],
     "/help/index": [
@@ -287,6 +308,41 @@ const breadcrumbItems = computed<BreadcrumbSegment[]>(() => {
     });
   };
 
+  // Keep existing bookmarks usable without advertising a second user menu.
+  if (path === "/manager/user") {
+    return buildSegments([
+      { label: workspace, to: HOME_PATH, clickable: true },
+      { label: String(t("sidebar.userManagement")) },
+    ]);
+  }
+  if (path === PHOTOTYPE_PATH) {
+    return buildSegments([
+      { label: workspace, to: HOME_PATH, clickable: true },
+      { label: String(t("sidebar.adminCenter")) },
+      { label: String(t("sidebar.prefabManagement")) },
+    ]);
+  }
+  if (path === "/plugins" || path.startsWith("/plugins/")) {
+    const plugin = plugins.enabledPlugins.find(
+      ({ pluginId }) => pluginId === route.params?.pluginId
+    );
+    return buildSegments([
+      { label: workspace, to: HOME_PATH, clickable: true },
+      { label: String(t("sidebar.tools")) },
+      ...(plugin
+        ? [
+            {
+              label: resolveI18nName(
+                plugin.name,
+                plugin.nameI18n,
+                locale.value
+              ),
+            },
+          ]
+        : []),
+    ]);
+  }
+
   if (path === "/meta/scene") {
     const name = editorName || String(t("route.meta.sceneEditor"));
     return buildSegments([
@@ -317,9 +373,14 @@ const breadcrumbItems = computed<BreadcrumbSegment[]>(() => {
 
   if (path === "/verse/scene") {
     const name = editorName || String(t("route.project.sceneEditor"));
+    const organization = route.query.scope === "organization";
     return buildSegments([
       { label: workspace, to: HOME_PATH, clickable: true },
-      { label: scene, to: SCENE_LIST_PATH, clickable: true },
+      {
+        label: organization ? String(t("sidebar.organizationScenes")) : scene,
+        to: organization ? { path: "/verse/organization" } : SCENE_LIST_PATH,
+        clickable: true,
+      },
       { label: name, primary: true },
     ]);
   }

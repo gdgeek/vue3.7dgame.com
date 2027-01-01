@@ -1,0 +1,337 @@
+body.theme-standard {
+  --standard-bar-height: 52px;
+  --standard-row-height: 36px;
+
+  #nprogress .bar {
+    background: var(--text-secondary);
+  }
+
+  #nprogress .peg {
+    display: none;
+  }
+
+  @media (pointer: coarse) {
+    --standard-row-height: 44px;
+  }
+
+  .layout-left {
+    --app-navbar-height: var(--standard-bar-height);
+  }
+
+  // 原布局的展开宽度是 Sass 常量。抽屉和折叠栏继续使用原有定位。
+  .layout-left.openSidebar {
+    > .sidebar-container {
+      width: min(var(--sidebar-width), 90vw);
+    }
+
+    &:not(.mobile) > .main-container {
+      margin-left: var(--sidebar-width);
+    }
+  }
+
+  .ar-sidebar {
+    --menu-active-text: var(--text-primary);
+
+    padding: 0 8px 8px;
+
+    .sidebar-logo {
+      flex: none;
+      gap: 8px;
+      height: var(--standard-bar-height);
+      padding: 0 7px;
+      margin-bottom: 8px;
+    }
+
+    .sidebar-logo .logo-icon,
+    &.collapsed .sidebar-logo .logo-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      box-shadow: none;
+    }
+
+    .logo-text {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .sidebar-nav .el-scrollbar__view,
+    .nav-group {
+      gap: 2px;
+    }
+
+    .sidebar-bottom {
+      padding-top: 8px;
+    }
+
+    .sidebar-item,
+    .sidebar-subitem {
+      gap: 10px;
+      min-height: var(--standard-row-height);
+      padding: 6px 10px;
+      font-size: 14px;
+      font-weight: 400;
+      line-height: 20px;
+      color: var(--text-primary);
+      border-radius: var(--radius-sm);
+      transition: background-color var(--transition-fast);
+    }
+
+    .sidebar-item {
+      .sidebar-icon {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        margin: 0;
+        font-size: 18px;
+        color: inherit;
+      }
+
+      .menu-arrow {
+        font-size: 10px;
+        color: var(--text-muted);
+      }
+    }
+
+    .item-text,
+    .logo-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sidebar-subitem {
+      padding-left: 38px;
+      color: var(--text-secondary);
+      overflow-wrap: anywhere;
+    }
+
+    .sidebar-subitem-l3 {
+      padding-left: 26px;
+      margin-left: 12px;
+    }
+
+    .submenu-level3 {
+      position: relative;
+      padding-left: 12px;
+
+      &::before {
+        position: absolute;
+        inset: 4px auto 4px 26px;
+        content: "";
+        border-left: 1px solid var(--border-color);
+      }
+    }
+
+    .submenu-dot {
+      display: none;
+    }
+
+    .submenu-slide-enter-active,
+    .submenu-slide-leave-active {
+      max-height: none;
+      transition: opacity var(--transition-fast);
+    }
+
+    &.collapsed {
+      padding: 0 8px 8px;
+
+      .sidebar-logo,
+      .sidebar-item {
+        gap: 0;
+      }
+
+      .sidebar-logo {
+        margin-bottom: 8px;
+      }
+
+      .sidebar-item {
+        height: var(--standard-row-height);
+      }
+
+      .sidebar-nav .el-scrollbar__view {
+        gap: 2px !important;
+      }
+    }
+  }
+
+  .ar-sidebar .logout-item:not(:hover),
+  .user-profile .dropdown-item.danger:not(:hover) {
+    color: var(--text-secondary) !important;
+  }
+
+  .sidebar-submenu-popover {
+    .popover-item {
+      min-height: var(--standard-row-height);
+      padding: 6px 10px;
+      line-height: 20px;
+    }
+
+    .popover-group-title {
+      font-weight: 500;
+      color: var(--text-muted);
+      text-transform: none;
+      letter-spacing: normal;
+    }
+  }
+
+  // 收起子菜单时把当前位置提示留在父级。
+  .ar-sidebar
+    .nav-group:has(.sidebar-subitem-active)
+    .sidebar-item:not(:has(.menu-arrow-open)),
+  .ar-sidebar
+    .sidebar-subitem-group[aria-expanded="false"]:has(
+      + .submenu-level3 .sidebar-subitem-active
+    ),
+  .ar-sidebar .sidebar-item-active,
+  .ar-sidebar .sidebar-subitem-active {
+    font-weight: 500;
+    color: var(--menu-active-text) !important;
+    background: var(--bg-active) !important;
+    box-shadow: none;
+  }
+
+  .navbar-container {
+    height: var(--standard-bar-height);
+    padding-inline: clamp(8px, 1.4vw, 20px);
+    background: var(--bg-card) !important;
+    backdrop-filter: none !important;
+    border-bottom-color: var(--bg-hover) !important;
+
+    .hamburger-container,
+    .icon-btn {
+      width: var(--standard-row-height);
+      height: var(--standard-row-height);
+      padding: 0;
+      cursor: pointer;
+      border-radius: var(--radius-sm);
+    }
+
+    .hamburger {
+      font-size: 18px !important;
+    }
+
+    .actions-group {
+      gap: 2px;
+      padding-right: 0;
+      border: 0;
+    }
+
+    .crumb-link.is-clickable {
+      font-weight: 400;
+      color: var(--text-secondary) !important;
+
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+
+    .crumb-link.is-current {
+      font-weight: 500;
+      color: var(--text-primary) !important;
+    }
+
+    .profile-trigger {
+      justify-content: center;
+      padding: 4px;
+      border-radius: var(--radius-sm);
+
+      &:hover,
+      &[aria-expanded="true"] {
+        background: var(--bg-hover);
+      }
+    }
+
+    .profile-name {
+      max-width: 12em;
+      margin-bottom: 0;
+      overflow: hidden;
+      font-size: 13px;
+      font-weight: 500;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .account-badge {
+      padding: 0;
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--text-muted);
+      background: transparent;
+    }
+
+    .user-avatar {
+      width: 30px;
+      height: 30px;
+      border: 1px solid var(--border-color) !important;
+      box-shadow: none !important;
+    }
+
+    .dropdown-menu {
+      width: 216px;
+      padding: 6px;
+    }
+
+    .dropdown-item {
+      gap: 10px;
+      min-height: var(--standard-row-height);
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+
+      .dropdown-icon {
+        margin: 0;
+      }
+    }
+  }
+
+  // Element Plus 将下拉挂在 body，菜单不在导航组件内。
+  :is(.theme-menu, .language-menu, .compact-actions-menu) {
+    .el-dropdown-menu__item {
+      min-height: var(--standard-row-height);
+      padding: 6px 10px !important;
+    }
+
+    .theme-item,
+    .language-item {
+      padding: 0;
+      line-height: 1.45;
+    }
+
+    .is-active .theme-name,
+    .is-active .language-name,
+    .is-active .compact-menu-label {
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+  }
+
+  .tags-container {
+    border-width: 0 0 1px;
+    box-shadow: none;
+
+    .tags-item {
+      line-height: 18px;
+      color: var(--text-secondary);
+      border-color: transparent;
+      border-radius: var(--radius-sm);
+
+      &.active {
+        font-weight: 500;
+        color: var(--text-primary);
+        background: var(--bg-active);
+
+        &::before {
+          display: none;
+        }
+      }
+    }
+  }
+
+  :is(.ar-sidebar, .navbar-container, .tags-container, .sidebar-submenu-popover)
+    :focus-visible,
+  :is(.theme-menu, .language-menu, .compact-actions-menu)
+    .el-dropdown-menu__item:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: -2px;
+  }
+}

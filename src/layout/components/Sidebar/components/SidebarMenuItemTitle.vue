@@ -1,6 +1,6 @@
 <template>
   <el-icon v-if="icon && icon.startsWith('el-icon')" class="sub-el-icon">
-    <component :is="icon.replace('el-icon-', '')"></component>
+    <NamedIcon :name="icon"></NamedIcon>
   </el-icon>
   <svg-icon v-else-if="icon" :icon-class="icon"></svg-icon>
   <svg-icon v-else icon-class="menu"></svg-icon>
@@ -8,6 +8,7 @@
 </template>
 
 <script setup lang="ts">
+import NamedIcon from "@/components/NamedIcon.vue";
 import { translateRouteTitle } from "@/utils/i18n";
 
 defineProps({

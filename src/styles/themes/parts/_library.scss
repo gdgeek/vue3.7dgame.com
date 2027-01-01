@@ -1,0 +1,368 @@
+// 素材、实体与场景共享操作栏。根据可用宽度换行，兼容收起侧栏后的窄窗口。
+body[data-theme]:where(:not(.theme-standard)) {
+  .page-action-bar {
+    .controls-row {
+      padding-bottom: 12px;
+    }
+
+    .controls-right,
+    .resource-scope-filter {
+      gap: 10px;
+    }
+
+    .scene-property-filter {
+      flex-wrap: wrap;
+      max-width: 100%;
+    }
+
+    .search-input,
+    .filter-trigger,
+    .controls-right > .el-button {
+      height: 40px;
+      border-radius: var(--control-radius);
+    }
+
+    .search-input {
+      padding-left: 40px;
+    }
+
+    .search-icon {
+      left: 14px;
+      font-size: 16px;
+    }
+
+    .search-box:focus-within .search-icon {
+      color: var(--primary-color);
+    }
+
+    .resource-scope-filter .el-select .el-select__wrapper {
+      min-height: 40px;
+      border-radius: var(--control-radius);
+    }
+
+    .controls-right > .el-button {
+      gap: 6px;
+      padding-inline: 16px;
+    }
+
+    .controls-right .el-button--primary:not(.is-link, .is-text) {
+      box-shadow: var(--shadow-primary);
+    }
+
+    .vertical-divider {
+      display: none;
+    }
+
+    .sort-control,
+    .view-toggle .segment-control {
+      box-sizing: border-box;
+      gap: 2px;
+      height: 40px;
+      padding: 3px;
+      margin: 0;
+      background: var(--bg-card);
+      border: var(--border-width) solid var(--border-color);
+      border-radius: var(--control-radius);
+      box-shadow: none;
+    }
+
+    .sort-btn,
+    .view-toggle .segment-btn {
+      height: 30px;
+      border-radius: max(2px, var(--control-radius) - 4px);
+    }
+
+    .sort-btn {
+      padding-inline: 10px;
+    }
+
+    .sort-icon,
+    .sort-arrow,
+    .segment-btn .svg-inline--fa,
+    .segment-btn .line-icon {
+      font-size: 15px;
+    }
+
+    .sort-btn.active,
+    .view-toggle .segment-btn.active,
+    .filter-trigger.is-active,
+    .selection-count {
+      color: var(--nav-current);
+      background: var(--nav-fill);
+      box-shadow: none;
+    }
+
+    .selection-count {
+      padding: 6px 12px;
+      border-radius: var(--control-radius);
+    }
+
+    @container resource-toolbar (width <= 480px) {
+      .controls-right {
+        justify-content: space-between;
+
+        > .el-button {
+          flex: 1 1 auto;
+        }
+      }
+
+      .sort-btn {
+        padding-inline: 7px;
+      }
+    }
+  }
+
+  .page-filter-popper .filter-item {
+    overflow-wrap: anywhere;
+    border-radius: var(--radius-sm);
+
+    &:has(.is-checked) {
+      background: var(--nav-fill);
+    }
+  }
+
+  // 不改瀑布流测量所依赖的卡片高度与内边距，切换主题时只变更表面与状态。
+  .view-container {
+    --resource-card-thumbnail-bg: var(--bg-hover);
+
+    .standard-card {
+      --bg-overlay: rgb(11 18 28 / 58%);
+      --bg-overlay-hover: rgb(11 18 28 / 72%);
+
+      border-color: var(--panel-edge, var(--border-color));
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      transition:
+        border-color var(--transition-fast),
+        box-shadow var(--transition-normal),
+        transform var(--transition-normal);
+
+      &:hover {
+        border-color: var(--border-color-hover);
+        box-shadow: var(--card-hover-shadow);
+        transform: var(--card-hover-transform);
+
+        .thumbnail-inner img {
+          transform: scale(1.025);
+        }
+      }
+
+      &.is-selected {
+        border-color: var(--primary-color);
+        box-shadow:
+          inset 0 0 0 1px var(--primary-color),
+          var(--shadow-primary);
+
+        .card-content {
+          background: var(--nav-fill);
+        }
+      }
+
+      .card-open:focus-visible {
+        outline: none;
+      }
+
+      &:has(.card-open:focus-visible) {
+        outline: 3px solid var(--primary-color);
+        outline-offset: -3px;
+      }
+
+      .card-type-icon {
+        border-radius: min(var(--control-radius), 50%);
+      }
+
+      .checkbox-inner.checked .svg-inline--fa {
+        color: var(--text-inverse);
+      }
+
+      .card-title {
+        font-weight: var(--font-weight-bold);
+        letter-spacing: -0.01em;
+      }
+
+      .meta-icon {
+        font-size: 12px;
+      }
+
+      .tag-badge {
+        background: var(--bg-card);
+      }
+    }
+
+    .audio-thumbnail-badge,
+    .item-thumb-audio-badge {
+      background: var(--primary-color);
+      box-shadow: var(--shadow-primary);
+
+      .svg-inline--fa {
+        color: var(--text-inverse);
+      }
+    }
+
+    .list-row {
+      &:focus-within {
+        background: var(--bg-hover);
+      }
+
+      &:has(.col-checkbox .is-checked) {
+        background: var(--nav-fill);
+        box-shadow: inset 3px 0 var(--primary-color);
+      }
+    }
+
+    .col-date,
+    .col-size,
+    .card-meta {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .actions-icon {
+      opacity: 1;
+    }
+
+    .empty-state .empty-icon .svg-inline--fa {
+      font-size: 46px;
+      color: var(--text-muted);
+    }
+
+    .empty-action {
+      min-height: 42px;
+      padding-inline: 18px;
+      color: var(--text-inverse);
+      background: var(--primary-color);
+      border-radius: var(--control-radius);
+
+      &:hover {
+        background: var(--primary-hover);
+      }
+    }
+  }
+
+  .page-pagination.sticky {
+    gap: 10px;
+    padding: 8px 10px;
+    background: color-mix(in srgb, var(--bg-card) 95%, transparent);
+    backdrop-filter: blur(16px);
+    border-width: var(--border-width);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+
+    .page-btn {
+      min-height: 34px;
+      padding-inline: 12px;
+      border-radius: var(--control-radius);
+    }
+
+    .page-info {
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
+    }
+
+    @media (width <= 440px) {
+      gap: 5px;
+      padding: 6px;
+
+      .page-btn {
+        padding-inline: 6px;
+      }
+
+      .page-info {
+        gap: 3px;
+        font-size: 12px;
+      }
+    }
+  }
+
+  .detail-panel-overlay {
+    background: rgb(7 10 20 / 37%);
+    backdrop-filter: blur(3px);
+
+    .detail-panel {
+      max-width: 100%;
+      border-radius: var(--radius-lg) 0 0 var(--radius-lg) !important;
+      box-shadow: var(--shadow-lg);
+    }
+
+    .panel-header,
+    .panel-body,
+    .panel-footer {
+      padding-inline: clamp(16px, 3vw, 26px);
+    }
+
+    .panel-close,
+    .btn-icon-only {
+      width: 36px;
+      height: 36px;
+      background: var(--bg-hover);
+      border-radius: var(--control-radius);
+    }
+
+    .panel-preview {
+      overflow: hidden;
+      background: var(--bg-hover);
+      border-radius: var(--radius-md);
+
+      &:has(.preview-placeholder) {
+        max-height: clamp(108px, 18svh, 168px);
+      }
+    }
+
+    .info-table {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .info-row {
+      min-width: 0;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+
+      &:has(.el-select) {
+        grid-column: 1 / -1;
+      }
+    }
+
+    .info-value {
+      max-width: 100%;
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+
+    .detail-panel
+      :is(
+        .btn-edit-save,
+        .dual-primary-btn,
+        .enter-edit-btn,
+        .btn-primary-full,
+        .btn-pill-primary,
+        .enter-editor-btn
+      ) {
+      color: var(--text-inverse);
+      border-radius: var(--control-radius);
+    }
+
+    .panel-actions .actions-row .btn-pill-danger {
+      color: var(--danger-color);
+      background: var(--bg-card);
+      border-color: var(--border-color);
+
+      &:hover {
+        background: var(--danger-light);
+        border-color: var(--danger-color);
+      }
+    }
+  }
+
+  .standard-upload-dialog {
+    .upload-area,
+    .compatibility-notes,
+    .upload-footer {
+      border-radius: var(--radius-md);
+    }
+
+    .browse-btn {
+      border-radius: var(--control-radius);
+    }
+  }
+}
