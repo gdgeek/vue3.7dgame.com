@@ -19,31 +19,42 @@ describe("item cover themes", () => {
     }
   });
 
-  it("gives an ID the same gentle tilt in all themes, in both directions across IDs", () => {
+  it("varies tilt and height by ID and keeps the same pose across themes", () => {
     const angles = new Set<number>();
+    const heights = new Set<number>();
     for (let id = 1; id <= 20; id++) {
       const poses = kinds.map((kind) => {
         const svg = parseCover(getItemCoverUrl({ id }, kind));
         const transform = svg
-          .querySelector('g[transform^="rotate("]')
+          .querySelector('g[transform*=" 50 60)"]')
           ?.getAttribute("transform");
-        const angle = Number(transform?.match(/^rotate\((-?\d+) 50 60\)/)?.[1]);
+        const pose = transform?.match(
+          /^translate\(0 (-?\d+)\) rotate\((-?\d+) 50 60\)/
+        );
+        const height = Number(pose?.[1]);
+        const angle = Number(pose?.[2]);
+        expect(height).toBeGreaterThanOrEqual(-3);
+        expect(height).toBeLessThanOrEqual(6);
         expect(Math.abs(angle)).toBeGreaterThanOrEqual(4);
         expect(Math.abs(angle)).toBeLessThanOrEqual(10);
-        return angle;
+        angles.add(angle);
+        heights.add(height);
+        return pose?.[0];
       });
       expect(new Set(poses).size).toBe(1);
-      angles.add(poses[0]);
     }
     expect(Math.min(...angles)).toBeLessThan(0);
     expect(Math.max(...angles)).toBeGreaterThan(0);
     expect(angles.size).toBeGreaterThan(2);
+    expect(Math.min(...heights)).toBeLessThan(0);
+    expect(Math.max(...heights)).toBeGreaterThan(0);
+    expect(heights.size).toBeGreaterThan(2);
   });
 
-  it("turns accessories with the head and keeps the scenery still", () => {
+  it("moves accessories with the head and keeps the scenery still", () => {
     for (const kind of kinds) {
       const svg = parseCover(getItemCoverUrl({ id: 456 }, kind));
-      const head = svg.querySelector('g[transform^="rotate("]');
+      const head = svg.querySelector('g[transform*=" 50 60)"]');
       expect(
         head?.querySelector('g[transform="translate(29 33)"]')
       ).toBeTruthy();
