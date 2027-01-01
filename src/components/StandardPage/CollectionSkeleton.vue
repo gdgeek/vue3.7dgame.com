@@ -14,9 +14,10 @@ const props = withDefaults(
 );
 
 // Match the waterfall's inclusive breakpoints, including those supplied by
-// pickers. The observer lives only while the initial grid is waiting for data.
-const grid = ref<HTMLElement>();
-const { width } = useElementSize(grid);
+// pickers. Measure a sibling so changing the grid height when we set columns
+// cannot trigger a second ResizeObserver notification in the same frame.
+const widthProbe = ref<HTMLElement>();
+const { width } = useElementSize(widthProbe);
 const columns = computed(() => {
   const threshold = Object.keys(props.breakpoints ?? {})
     .map(Number)
@@ -40,9 +41,9 @@ const columns = computed(() => {
     :class="'collection-skeleton--' + mode"
   >
     <template #template>
+      <div v-if="mode === 'grid'" ref="widthProbe"></div>
       <div
         v-if="mode === 'grid'"
-        ref="grid"
         class="placeholder-grid"
         :style="{
           gridTemplateColumns: 'repeat(' + columns + ', minmax(0, 1fr))',

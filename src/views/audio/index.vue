@@ -46,7 +46,7 @@
       >
         <template #grid-card="{ item }">
           <StandardCard
-            :image="coverUrls.get(item.id)"
+            :image="getItemCoverUrl(item, 'audio')"
             :title="item.name || t('ui.unnamed')"
             :meta="{ date: formatItemDate(item.updated_at || item.created_at) }"
             :selected="isSelected(item.id)"
@@ -71,7 +71,7 @@
             <img
               loading="lazy"
               decoding="async"
-              :src="coverUrls.get(item.id)"
+              :src="getItemCoverUrl(item, 'audio')"
               :alt="item.name"
             />
           </ResourceListRow>
@@ -132,10 +132,15 @@
         </template>
         <template #preview>
           <div class="audio-preview">
-            <div class="audio-visual">
-              <font-awesome-icon
-                :icon="['fas', 'headphones']"
-              ></font-awesome-icon>
+            <div class="audio-cover">
+              <ThumbnailImage
+                :src="getItemCoverUrl(currentAudio, 'audio')"
+                :alt="currentAudio?.name"
+              >
+                <font-awesome-icon
+                  :icon="['fas', 'headphones']"
+                ></font-awesome-icon>
+              </ThumbnailImage>
             </div>
             <audio
               v-if="currentAudio?.file?.url"
@@ -166,6 +171,7 @@ import {
   ResourceScopeFilter,
 } from "@/components/StandardPage";
 import ResourceListRow from "@/components/StandardPage/ResourceListRow.vue";
+import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 import { StandardUploadDialog } from "@/composables/useResourceUpload";
 import TransitionWrapper from "@/components/TransitionWrapper.vue";
 import {
@@ -184,7 +190,7 @@ import {
 
 import { toHttps } from "@/utils/helper";
 import { denseResourceCardGutter } from "@/utils/resourceGrid";
-import { getAudioCoverUrl } from "./cover";
+import { getItemCoverUrl } from "@/utils/itemCover";
 
 const { t } = useI18n();
 
@@ -238,17 +244,6 @@ const {
   remove: deleteAudio,
 });
 
-// Share the current page's covers across selection changes and view switches.
-const coverUrls = computed(
-  () =>
-    new Map(
-      displayItems.value.map(({ id, image }) => [
-        id,
-        getAudioCoverUrl(id, image?.url),
-      ])
-    )
-);
-
 const fileType = "audio/mp3, audio/wav";
 
 const mediaRef = ref<HTMLMediaElement | null>(null);
@@ -287,24 +282,15 @@ const detailProperties = computed(() => {
   padding: 24px;
 }
 
-.audio-visual {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 120px;
-  height: 120px;
-  background: linear-gradient(
-    135deg,
-    var(--primary-color, #03a9f4),
-    var(--primary-dark, #0288d1)
-  );
-  border-radius: 50%;
-  box-shadow: 0 8px 32px rgb(3 169 244 / 30%);
-
-  .svg-inline--fa {
-    font-size: 56px;
-    color: #fff;
-  }
+.audio-cover {
+  display: grid;
+  place-items: center;
+  width: 144px;
+  height: 144px;
+  overflow: hidden;
+  font-size: 36px;
+  color: var(--text-muted, #94a3b8);
+  border-radius: var(--radius-md, 12px);
 }
 
 .audio-player {

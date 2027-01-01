@@ -55,7 +55,7 @@
         <template #grid-card="{ item }">
           <StandardCard
             v-long-press="() => goToEditor(item)"
-            :image="item.image?.url"
+            :image="getItemCoverUrl(item, 'entity')"
             :title="item.title || item.name || t('meta.list.unnamed')"
             :type-icon="['fas', 'puzzle-piece']"
             :placeholder-icon="['fas', 'puzzle-piece']"
@@ -78,7 +78,10 @@
           <div class="col-checkbox"></div>
           <div class="col-name">
             <div class="item-thumb">
-              <ThumbnailImage :src="item.image?.url" :alt="item.title">
+              <ThumbnailImage
+                :src="getItemCoverUrl(item, 'entity')"
+                :alt="item.title"
+              >
                 <div class="thumb-placeholder">
                   <font-awesome-icon
                     :icon="['fas', 'puzzle-piece']"
@@ -194,7 +197,7 @@
           <CoverPicker
             :key="currentMeta?.id"
             preview-class="meta-preview"
-            :image="currentMeta?.image?.url"
+            :image="getItemCoverUrl(currentMeta, 'entity')"
             :name="currentMeta?.title || ''"
             :editable="Boolean(currentMeta)"
             @upload="handleCoverUpload"
@@ -289,6 +292,7 @@ import CoverPicker from "@/components/StandardPage/CoverPicker.vue";
 import SignalInfoPanel from "@/components/Meta/SignalInfoPanel.vue";
 import type { CardInfo } from "@/utils/types";
 import { denseResourceCardGutter } from "@/utils/resourceGrid";
+import { getItemCoverUrl } from "@/utils/itemCover";
 import { compareMultilingualText } from "@/utils/multilingualSort";
 import { convertToLocalTime } from "@/utils/utilityFunctions";
 import { formatClonedSceneName, formatSceneName } from "@/utils/sceneName";
@@ -515,7 +519,7 @@ const handleSceneChange = async (sceneId: number | null) => {
   try {
     const response = await getVerse(
       sceneId,
-      "metas",
+      "metas,metas.image",
       "lua",
       controller.signal,
       { skipErrorMessage: true }

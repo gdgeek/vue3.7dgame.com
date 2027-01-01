@@ -18,9 +18,8 @@
       <template v-else-if="entity">
         <div class="entity-info-header">
           <img
-            v-if="entity.image?.url"
             class="entity-info-cover"
-            :src="entity.image.url"
+            :src="getItemCoverUrl(entity, 'entity')"
             :alt="entity.title"
           />
           <h3>{{ entity.title || entity.name || t("meta.list.unnamed") }}</h3>
@@ -47,6 +46,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { getMeta, type metaInfo } from "@/api/v1/meta";
 import { convertToLocalTime } from "@/utils/utilityFunctions";
+import { getItemCoverUrl } from "@/utils/itemCover";
 import SignalInfoPanel from "./SignalInfoPanel.vue";
 
 const props = defineProps<{

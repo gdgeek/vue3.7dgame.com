@@ -84,11 +84,10 @@
                 <StandardCard
                   :image="getCardPreviewUrl(item)"
                   image-fit="contain"
-                  :contain-padding="item.type !== 'polygen'"
-                  :contain-scale="item.type === 'polygen' ? 0.88 : 1"
-                  :thumbnail-variant="
-                    item.type === 'audio' ? 'audio' : 'default'
+                  :contain-padding="
+                    item.type !== 'polygen' && item.type !== 'audio'
                   "
+                  :contain-scale="item.type === 'polygen' ? 0.88 : 1"
                   :title="getItemTitle(item)"
                   :meta="{
                     date: item.created_at
@@ -155,16 +154,7 @@
             </div>
             <div class="col-name">
               <div class="item-thumb" @click.stop="handleViewInfo(item)">
-                <div
-                  v-if="item.type === 'audio'"
-                  class="item-thumb-audio-badge"
-                >
-                  <font-awesome-icon
-                    :icon="['fas', 'headphones']"
-                  ></font-awesome-icon>
-                </div>
                 <ThumbnailImage
-                  v-else
                   :src="getCardPreviewUrl(item)"
                   :alt="getItemTitle(item)"
                 >
@@ -257,10 +247,12 @@
           ></polygen-view>
         </div>
         <div v-else-if="detailType === 'audio'" class="audio-preview">
-          <div class="audio-visual">
-            <font-awesome-icon
-              :icon="['fas', 'headphones']"
-            ></font-awesome-icon>
+          <div class="audio-cover">
+            <ThumbnailImage :src="detailPreviewUrl" :alt="detailResource?.name">
+              <font-awesome-icon
+                :icon="detailPlaceholderIcon"
+              ></font-awesome-icon>
+            </ThumbnailImage>
           </div>
           <audio
             v-if="detailResource?.file?.url"
@@ -328,6 +320,7 @@ const PolygenView = defineAsyncComponent(
 );
 import { printVector2 } from "@/assets/js/helper";
 import { toHttps } from "@/utils/helper";
+import { getItemCoverUrl } from "@/utils/itemCover";
 import type { ViewMode } from "@/components/StandardPage/types";
 import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 
@@ -486,6 +479,9 @@ const parseDetailInfo = (raw?: string | null): DetailInfo | null => {
 
 const detailPreviewUrl = computed(() => {
   if (!detailResource.value) return "";
+  if (detailType.value === "audio") {
+    return toHttps(getItemCoverUrl(detailResource.value, "audio"));
+  }
   if (detailType.value === "video") {
     return getVideoCover(
       detailResource.value.image?.url || detailResource.value.file?.url
@@ -502,7 +498,7 @@ const detailPreviewUrl = computed(() => {
 });
 
 const getCardPreviewUrl = (item: CardInfo) => {
-  if (item.type === "audio") return undefined;
+  if (item.type === "audio") return toHttps(getItemCoverUrl(item, "audio"));
   if (item.type === "picture") {
     const picture = item.context as ResourceInfo;
     return toHttps(picture.file?.url || item.image?.url || "");
@@ -932,22 +928,6 @@ defineExpose({
   }
 }
 
-.item-thumb-audio-badge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  background: linear-gradient(180deg, #1fb8f2 0%, #0999df 100%);
-  border-radius: 50%;
-  box-shadow: 0 6px 14px rgb(9 153 223 / 22%);
-
-  .svg-inline--fa {
-    font-size: 15px;
-    color: #fff;
-  }
-}
-
 .thumb-placeholder {
   color: var(--text-muted, #94a3b8);
 
@@ -1068,26 +1048,15 @@ defineExpose({
   padding: 24px;
 }
 
-.audio-visual {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 120px;
-  height: 120px;
-  background: var(
-    --resource-dialog-audio-visual-bg,
-    linear-gradient(135deg, var(--primary-color), var(--primary-dark))
-  );
-  border-radius: 50%;
-  box-shadow: var(
-    --resource-dialog-audio-visual-shadow,
-    0 8px 32px var(--primary-light)
-  );
-
-  .svg-inline--fa {
-    font-size: 56px;
-    color: var(--resource-dialog-audio-icon-color, var(--text-inverse, #fff));
-  }
+.audio-cover {
+  display: grid;
+  place-items: center;
+  width: 144px;
+  height: 144px;
+  overflow: hidden;
+  font-size: 36px;
+  color: var(--text-muted, #94a3b8);
+  border-radius: var(--radius-md, 12px);
 }
 
 .audio-player {

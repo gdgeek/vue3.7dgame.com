@@ -27,6 +27,7 @@ import Audio from "@/views/audio/index.vue";
 import Video from "@/views/video/index.vue";
 import Polygen from "@/views/polygen/index.vue";
 import MetaList from "@/views/meta/list.vue";
+import VerseList from "@/views/meta-verse/index.vue";
 import PolygenView from "@/components/PolygenView.vue";
 import "element-plus/dist/index.css";
 import "element-plus/theme-chalk/display.css";
@@ -143,14 +144,15 @@ function seed() {
       id: id + 10000,
       url: imageData(`实体${String(index).padStart(2, "0")}`, "#e7e2ff"),
     };
-    files.set(image.id, image);
+    const hasCover = index > 2;
+    if (hasCover) files.set(image.id, image);
     metas.push({
       id,
       title: `实体${String(index).padStart(2, "0")}（关联场景甲）`,
       author,
       author_id: 7,
-      image,
-      image_id: image.id,
+      image: hasCover ? image : null,
+      image_id: hasCover ? image.id : null,
       data: {},
       info: null,
       prefab: 0,
@@ -192,14 +194,22 @@ function getMetaData(item: Item) {
     ).length,
   };
 }
+function sceneSummary(id: number) {
+  return {
+    id,
+    name: id === 91 ? "场景甲（25 条每类素材）" : "场景乙（3 条每类素材）",
+    image: id === 91 ? null : { id: 10092, url: imageData("场景乙") },
+    author,
+    public: false,
+    created_at: "2026-10-17T12:00:00Z",
+    updated_at: "2026-10-17T12:00:00Z",
+  };
+}
 function sceneData(id: number) {
   const selectedMetas =
     id === 91 ? metas : metas.filter((item) => item.id <= 502);
   return {
-    id,
-    name: id === 91 ? "场景甲（25 条每类素材）" : "场景乙（3 条每类素材）",
-    author,
-    public: false,
+    ...sceneSummary(id),
     metas: selectedMetas.map((item) => {
       const meta = getMetaData(item);
       if (id === 92)
@@ -209,8 +219,6 @@ function sceneData(id: number) {
       return meta;
     }),
     resources: resources.filter((item) => id === 91 || item.id % 1000 <= 3),
-    created_at: "2026-10-17T12:00:00Z",
-    updated_at: "2026-10-17T12:00:00Z",
   };
 }
 function pagination(data: Item[], url: URL) {
@@ -282,7 +290,7 @@ const adapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => {
     data = page.data;
     headers = page.headers;
   } else if (method === "GET" && path === "/v1/verses") {
-    data = sceneIds.map((id) => ({ id, name: sceneData(id).name }));
+    data = sceneIds.map(sceneSummary);
     headers = {
       "x-pagination-page-count": "1",
       "x-pagination-current-page": "1",
@@ -415,6 +423,7 @@ const pages = [
   { key: "video", label: "视频", component: markRaw(Video) },
   { key: "polygen", label: "模型", component: markRaw(Polygen) },
   { key: "meta", label: "实体", component: markRaw(MetaList) },
+  { key: "verse", label: "我的场景", component: markRaw(VerseList) },
 ];
 const selected = ref(
   new URL(location.href).searchParams.get("view") || "picture"
@@ -465,7 +474,9 @@ const Harness = defineComponent({
                     await router.push(
                       page.key === "meta"
                         ? "/meta/list"
-                        : `/resource/${page.key}`
+                        : page.key === "verse"
+                          ? "/verse/index"
+                          : `/resource/${page.key}`
                     );
                   },
                 },

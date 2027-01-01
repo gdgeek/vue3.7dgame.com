@@ -214,6 +214,7 @@ describe("active entity list asynchronous updates", () => {
   it("keeps scene, global list and open detail in sync when renaming", async () => {
     const { el, view } = await mountView();
     await view.handleSceneChange(3);
+    expect(mocks.getVerse.mock.calls[0][1].split(",")).toContain("metas.image");
     await view.openDetail({ id: 1 });
     await view.namedWindow({ id: 1, title: "Entity 1" });
     await flush();

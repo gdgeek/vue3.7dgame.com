@@ -18,9 +18,8 @@
       <template v-else-if="scene">
         <div class="scene-info-header">
           <img
-            v-if="scene.image?.url"
             class="scene-info-cover"
-            :src="scene.image.url"
+            :src="getItemCoverUrl(scene, 'scene')"
             :alt="scene.name"
           />
           <h3>
@@ -54,6 +53,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { getVerse, type VerseData } from "@/api/v1/verse";
 import { convertToLocalTime } from "@/utils/utilityFunctions";
+import { getItemCoverUrl } from "@/utils/itemCover";
 import SceneTitle from "@/components/SceneTitle.vue";
 
 const props = defineProps<{

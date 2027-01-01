@@ -72,7 +72,7 @@
           <StandardCard
             class="example-card"
             v-long-press="isOrganization ? undefined : () => goToScene(item)"
-            :image="item.image?.url"
+            :image="getItemCoverUrl(item, 'scene')"
             :title="item.name || t('verse.listPage.unnamed')"
             :description="item.description"
             :meta="{
@@ -104,7 +104,7 @@
           <div class="col-name">
             <div class="item-thumb">
               <ThumbnailImage
-                :src="item.image?.url && toHttps(item.image.url)"
+                :src="toHttps(getItemCoverUrl(item, 'scene'))"
                 :alt="item.name"
               >
                 <div class="thumb-placeholder">
@@ -162,8 +162,8 @@
         <template #preview>
           <div class="verse-preview">
             <img
-              v-if="currentVerse?.image?.url"
-              :src="toHttps(currentVerse.image.url)"
+              v-if="currentVerse"
+              :src="toHttps(getItemCoverUrl(currentVerse, 'scene'))"
               :alt="currentVerse.name"
             />
             <div v-else class="preview-placeholder">
@@ -246,6 +246,7 @@ import { convertToLocalTime } from "@/utils/utilityFunctions";
 import { ElMessage } from "element-plus";
 import { toHttps } from "@/utils/helper";
 import { denseResourceCardGutter } from "@/utils/resourceGrid";
+import { getItemCoverUrl } from "@/utils/itemCover";
 
 const { t } = useI18n();
 const router = useRouter();

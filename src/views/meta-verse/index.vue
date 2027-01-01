@@ -99,7 +99,7 @@
             v-long-press="
               canEditScene(item) ? () => goToEditor(item) : undefined
             "
-            :image="item.image?.url"
+            :image="getItemCoverUrl(item, 'scene')"
             :title="item.name || t('verse.listPage.unnamed')"
             :description="item.description"
             :meta="
@@ -135,7 +135,10 @@
           <div class="col-checkbox"></div>
           <div class="col-name">
             <div class="item-thumb">
-              <ThumbnailImage :src="item.image?.url" :alt="item.name">
+              <ThumbnailImage
+                :src="getItemCoverUrl(item, 'scene')"
+                :alt="item.name"
+              >
                 <div class="thumb-placeholder">
                   <font-awesome-icon
                     :icon="['fas', 'layer-group']"
@@ -276,7 +279,7 @@
           <CoverPicker
             :key="currentVerse?.id"
             preview-class="verse-preview"
-            :image="currentVerse?.image?.url"
+            :image="getItemCoverUrl(currentVerse, 'scene')"
             :name="currentVerse?.name || ''"
             :editable="canEditCurrentMetadata"
             @upload="handleCoverUpload"
@@ -456,6 +459,7 @@ import { usePageData } from "@/composables/usePageData";
 import { convertToLocalTime } from "@/utils/utilityFunctions";
 import { useAbility } from "@casl/vue";
 import { denseResourceCardGutter } from "@/utils/resourceGrid";
+import { getItemCoverUrl } from "@/utils/itemCover";
 
 const { t } = useI18n();
 const props = withDefaults(defineProps<{ scope?: "mine" | "all" }>(), {

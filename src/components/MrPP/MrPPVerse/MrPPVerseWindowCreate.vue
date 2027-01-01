@@ -21,7 +21,7 @@
       <el-form-item :label="$t('verse.page.form.picture')">
         <ImageSelector
           :item-id="item.id"
-          :image-url="item.image?.url"
+          :image-url="getItemCoverUrl(item, 'scene')"
           @image-selected="handleImageSelected"
           @image-upload-success="handleImageSelected"
         ></ImageSelector>
@@ -54,6 +54,7 @@ import { FormInstance, ElMessage } from "element-plus";
 import { ref, computed, defineAsyncComponent } from "vue";
 import { useI18n } from "vue-i18n";
 import { formatSceneName } from "@/utils/sceneName";
+import { getItemCoverUrl } from "@/utils/itemCover";
 
 const ImageSelector = defineAsyncComponent(
   async () => (await import("@/components/MrPP/ImageSelector.vue")).default

@@ -3,7 +3,9 @@ import {
   createAuthoringObject,
   getAuthoringCreation,
 } from "@/api/v1/authoring-create";
-import { getMeta, putMetaCode } from "@/api/v1/meta";
+import { getMeta, getMetas, putMetaCode } from "@/api/v1/meta";
+import { getResources } from "@/api/v1/resources";
+import { getItemCoverUrl } from "@/utils/itemCover";
 import { getOrganizationVerses } from "@/api/v1/verse";
 import {
   copyStudioEntity,
@@ -36,6 +38,43 @@ const checkSession = vi.fn();
 describe("Studio data adapter", () => {
   beforeEach(() => vi.resetAllMocks());
 
+  it("shows local covers for missing entity images while preserving validated images", async () => {
+    vi.mocked(getMetas).mockResolvedValueOnce({
+      data: [
+        { id: 1, image: null },
+        { id: 2, image: { url: "https://example.com/cover.png" } },
+        { id: 3, image: { url: "data:text/plain,invalid" } },
+      ],
+      headers: {},
+    } as Awaited<ReturnType<typeof getMetas>>);
+    const { items } = await listStudioItems(
+      { collection: "entities" },
+      { organizationScenes: false, voxels: false }
+    );
+    expect(items.map((item) => item.image)).toEqual([
+      getItemCoverUrl({ id: 1 }, "entity"),
+      "https://example.com/cover.png",
+      getItemCoverUrl({ id: 3 }, "entity"),
+    ]);
+  });
+
+  it("adds a default cover only to audio among resource collections", async () => {
+    vi.mocked(getResources).mockResolvedValue({
+      data: [
+        { id: 21 },
+        { id: 22, image: { url: "https://example.com/22.png" } },
+      ],
+      headers: {},
+    } as Awaited<ReturnType<typeof getResources>>);
+    const access = { organizationScenes: false, voxels: false };
+    const audio = await listStudioItems({ collection: "audio" }, access);
+    const video = await listStudioItems({ collection: "videos" }, access);
+    expect(audio.items[0].image).toBe(getItemCoverUrl({ id: 21 }, "audio"));
+    expect(video.items[0].image).toBeUndefined();
+    expect(audio.items[1].image).toBe("https://example.com/22.png");
+    expect(video.items[1].image).toBe("https://example.com/22.png");
+  });
+
   it("keeps the ordinary user from requesting organization scenes", async () => {
     await expect(
       listStudioItems(
@@ -59,6 +98,7 @@ describe("Studio data adapter", () => {
       id: 17,
       title: "新场景",
       href: "/verse/scene?id=17",
+      image: getItemCoverUrl({ id: 17 }, "scene"),
     });
     expect(createAuthoringObject).toHaveBeenCalledOnce();
     expect(getAuthoringCreation).toHaveBeenCalledWith("scene", createId);
@@ -78,7 +118,11 @@ describe("Studio data adapter", () => {
         { id: 13, operationId: createId, scriptOperationId: scriptId },
         checkSession
       )
-    ).resolves.toMatchObject({ id: 29, title: "导览牌 副本" });
+    ).resolves.toMatchObject({
+      id: 29,
+      title: "导览牌 副本",
+      image: getItemCoverUrl({ id: 29 }, "entity"),
+    });
     expect(createAuthoringObject).toHaveBeenCalledWith(
       "entity",
       createId,

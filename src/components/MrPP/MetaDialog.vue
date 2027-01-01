@@ -76,7 +76,7 @@
           <template #grid-card="{ item }">
             <div class="resource-item">
               <StandardCard
-                :image="item.image?.url || ''"
+                :image="getItemCoverUrl(item, 'entity')"
                 :title="title(item)"
                 :meta="{
                   date: item.created_at
@@ -122,7 +122,10 @@
             </div>
             <div class="col-name">
               <div class="item-thumb" @click.stop="handleViewInfo(item)">
-                <ThumbnailImage :src="item.image?.url" :alt="title(item)">
+                <ThumbnailImage
+                  :src="getItemCoverUrl(item, 'entity')"
+                  :alt="title(item)"
+                >
                   <div class="thumb-placeholder">
                     <font-awesome-icon
                       :icon="['fas', 'puzzle-piece']"
@@ -186,7 +189,7 @@
     >
       <template #preview>
         <ThumbnailImage
-          :src="detailMeta?.image?.url"
+          :src="getItemCoverUrl(detailMeta, 'entity')"
           :alt="detailMetaTitle"
           style="object-fit: cover"
         >
@@ -213,6 +216,7 @@ import { v4 as uuidv4 } from "uuid";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { getMeta, getMetas, metaInfo, postMeta } from "@/api/v1/meta";
 import { convertToLocalTime } from "@/utils/utilityFunctions";
+import { getItemCoverUrl } from "@/utils/itemCover";
 import {
   DetailPanel,
   PageActionBar,

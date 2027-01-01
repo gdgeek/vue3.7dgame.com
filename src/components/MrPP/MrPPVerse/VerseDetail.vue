@@ -32,7 +32,7 @@
 
           <div class="box-item">
             <ImageSelector
-              :imageUrl="verse.image ? verse.image.url : ''"
+              :imageUrl="getItemCoverUrl(verse, 'scene')"
               :itemId="verse.id"
               @image-selected="handleImageSelected"
               @image-upload-success="handleImageUploadSuccess"
@@ -101,6 +101,7 @@
 
 <script setup lang="ts">
 import { logger } from "@/utils/logger";
+import { getItemCoverUrl } from "@/utils/itemCover";
 import { ref, computed, watch, onBeforeUnmount } from "vue";
 import Tags from "@/components/Tags.vue";
 import SceneTitle from "@/components/SceneTitle.vue";

@@ -44,7 +44,10 @@ vi.mock("@/api/v1/verse", () => ({
 
 vi.mock("@/composables/usePageData", () => ({
   usePageData: vi.fn(() => ({
-    items: ref([example]),
+    items: ref([
+      example,
+      { ...example, id: 314, name: "No cover", image: null },
+    ]),
     loading: ref(false),
     pagination: { current: 1, count: 1, size: 24, total: 0 },
     viewMode: mockViewMode,
@@ -150,6 +153,31 @@ async function mount(scope: "public" | "organization" = "public") {
 }
 
 describe("views/meta-verse/public.vue", () => {
+  it.each(["public", "organization"] as const)(
+    "keeps a missing %s cover consistent in both views and the detail panel",
+    async (scope) => {
+      const load = scope === "public" ? getVerse : getOrganizationVerse;
+      vi.mocked(load).mockResolvedValueOnce({
+        data: { id: 314, name: "No cover" },
+      } as Awaited<ReturnType<typeof getVerse>>);
+      const { el } = await mount(scope);
+      const cards = el.querySelectorAll(".card-thumbnail img");
+      expect(cards[0].getAttribute("src")).toBe("/example.png");
+      const cover = cards[1].getAttribute("src");
+      expect(cover).toMatch(/^data:image\/svg\+xml/);
+      mockViewMode.value = "list";
+      await nextTick();
+      const row = el.querySelectorAll<HTMLElement>(".list-row")[1];
+      expect(row.querySelector("img")?.getAttribute("src")).toBe(cover);
+      row.click();
+      await nextTick();
+      await nextTick();
+      expect(el.querySelector(".verse-preview img")?.getAttribute("src")).toBe(
+        cover
+      );
+    }
+  );
+
   it("selects the organization endpoint with search, category and pagination parameters", async () => {
     const { el } = await mount("organization");
     const params = { sort: "-id", search: "classroom", page: 2, tags: [3] };

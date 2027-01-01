@@ -47,7 +47,7 @@
                   </b>
                 </span>
                 <Id2Image
-                  :image="item.image ? item.image.url : null"
+                  :image="getItemCoverUrl(item, 'scene')"
                   :id="item.id"
                 ></Id2Image>
                 <div style="width: 100%; text-align: center">
@@ -108,6 +108,7 @@ import { getVerses } from "@/api/v1/vp-guide";
 import MrPPHeader from "@/components/MrPP/MrPPHeader/index.vue";
 import { postMeta } from "@/api/v1/meta";
 import { convertToLocalTime } from "@/utils/utilityFunctions";
+import { getItemCoverUrl } from "@/utils/itemCover";
 import Id2Image from "@/components/Id2Image.vue";
 import type { FileInfo } from "@/api/v1/types/common";
 import { useDialogList } from "@/composables/useDialogList";

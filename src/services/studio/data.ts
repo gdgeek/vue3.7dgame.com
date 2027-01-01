@@ -8,6 +8,7 @@ import { getResources } from "@/api/v1/resources";
 import { getOrganizationVerses, getPublic, getVerses } from "@/api/v1/verse";
 import { validOperationId } from "@/api/v1/write-contract";
 import environment from "@/environment";
+import { getItemCoverUrl, type CoverKind } from "@/utils/itemCover";
 
 const PAGE_SIZE = 24;
 const resourceTypes = new Map([
@@ -44,7 +45,7 @@ const sceneUrl = (id: number, scope?: string) =>
 const entityUrl = (id: number) => `/meta/scene?id=${id}`;
 
 function coverUrl(url?: string) {
-  if (!url) return undefined;
+  if (!url?.trim()) return undefined;
   try {
     const parsed = new URL(url, window.location.origin);
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
@@ -56,12 +57,20 @@ function coverUrl(url?: string) {
   }
 }
 
-function card(item: CardData, href: string, editable?: boolean) {
+function card(
+  item: CardData,
+  href: string,
+  kind?: CoverKind,
+  editable?: boolean
+) {
   return {
     id: item.id,
     title: item.title || item.name || "未命名",
     description: item.description || undefined,
-    image: coverUrl(item.image?.url),
+    // Keep untrusted URLs out of the local SVG fallback.
+    image:
+      coverUrl(item.image?.url) ??
+      (kind && getItemCoverUrl({ id: item.id }, kind)),
     updatedAt: item.updated_at || item.created_at,
     href,
     editable,
@@ -106,7 +115,7 @@ export async function listStudioItems(
       PAGE_SIZE
     );
     return listPage(response, page, (item) =>
-      card(item, entityUrl(item.id), item.editable)
+      card(item, entityUrl(item.id), "entity", item.editable)
     );
   }
   if (
@@ -137,6 +146,7 @@ export async function listStudioItems(
           item.id,
           collection === "organization" ? "organization" : undefined
         ),
+        "scene",
         collection !== "organization" && item.editable === true
       )
     );
@@ -155,7 +165,11 @@ export async function listStudioItems(
     PAGE_SIZE
   );
   return listPage(response, page, (item) =>
-    card(item, `/resource/${resource}/view?id=${item.id}`)
+    card(
+      item,
+      `/resource/${resource}/view?id=${item.id}`,
+      resource === "audio" ? "audio" : undefined
+    )
   );
 }
 
@@ -214,6 +228,7 @@ export async function createStudioItem(
   return card(
     { id: result.id, title, description },
     kind === "scene" ? sceneUrl(result.id) : entityUrl(result.id),
+    kind,
     true
   );
 }
@@ -262,6 +277,7 @@ export async function copyStudioEntity(
     ...card(
       { id: copy.id, title, image: data.image },
       entityUrl(copy.id),
+      "entity",
       true
     ),
     warning,

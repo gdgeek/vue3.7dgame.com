@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, nextTick } from "vue";
 import ResourceDialog from "@/components/MrPP/ResourceDialog.vue";
 import MetaDialog from "@/components/MrPP/MetaDialog.vue";
+import { getItemCoverUrl } from "@/utils/itemCover";
 
 const api = vi.hoisted(() => ({ list: vi.fn(), detail: vi.fn() }));
 vi.mock("@/api/v1/resources", () => ({
@@ -40,7 +41,7 @@ vi.mock("@/components/StandardPage", async () => ({
     props: ["modelValue", "name", "loading"],
     template: `<section v-if="modelValue" class="detail" :aria-busy="loading">
       <button class="close-detail" @click="$emit('update:modelValue',false);$emit('close')"></button>
-      <span v-if="!loading">{{ name }}</span></section>`,
+      <span v-if="!loading">{{ name }}</span><slot name="preview" /></section>`,
   },
   PagePagination: {
     props: ["totalPages"],
@@ -152,6 +153,30 @@ describe.each(["resource", "meta"] as const)("%s picker", (kind) => {
       expect(root.querySelector(".detail")?.textContent).toBe("New result")
     );
   });
+});
+
+it("keeps the audio picker’s generated and uploaded covers in the detail preview", async () => {
+  const audio = [
+    { id: 1, type: "audio", name: "First", image: null },
+    { id: 2, type: "audio", name: "Second", image: { url: "/cover.png" } },
+  ];
+  api.list.mockResolvedValue({ data: audio, headers: {} });
+  api.detail.mockImplementation(async (id) => ({ data: audio[id - 1] }));
+  const { root, open, click } = mount("resource");
+  await open(null, null, "audio");
+  await click(".list-mode");
+  const expected = [getItemCoverUrl(audio[0], "audio"), "/cover.png"];
+  for (const [index, src] of expected.entries()) {
+    const thumb = `.list-row:nth-child(${index + 1}) .item-thumb`;
+    expect(root.querySelector(`${thumb} img`)?.getAttribute("src")).toBe(src);
+    await click(thumb);
+    await vi.waitFor(() =>
+      expect(root.querySelector(".audio-cover img")?.getAttribute("src")).toBe(
+        src
+      )
+    );
+    await click(".close-detail");
+  }
 });
 
 it("does not insert a pending entity into a reopened picker session", async () => {
