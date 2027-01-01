@@ -154,14 +154,11 @@ describe("views/meta-verse/public.vue", () => {
     const { el } = await mount("organization");
     const params = { sort: "-id", search: "classroom", page: 2, tags: [3] };
     await vi.mocked(usePageData).mock.lastCall![0].fetchFn(params);
-    expect(getOrganizationVerses).toHaveBeenCalledWith(
-      {
-        ...params,
-        perPage: 24,
-        expand: "image,author,tags",
-      },
-      expect.any(AbortSignal)
-    );
+    expect(getOrganizationVerses).toHaveBeenCalledWith({
+      ...params,
+      perPage: 24,
+      expand: "image,author,tags",
+    });
     expect(getPublic).not.toHaveBeenCalled();
     expect(el.textContent).toContain("verse.organizationPage.subtitle");
     expect(
@@ -212,11 +209,7 @@ describe("views/meta-verse/public.vue", () => {
     });
     vi.advanceTimersByTime(1);
     image.dispatchEvent(new Event("load"));
-    image.dispatchEvent(new Event("load"));
-    image.dispatchEvent(new Event("load"));
     await nextTick();
-    expect(mockWaterfallRenderer).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(17);
     expect(
       el.querySelector(".card-thumbnail")?.getAttribute("style")
     ).toContain("aspect-ratio: 320 / 640");

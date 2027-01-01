@@ -50,23 +50,10 @@ export class MessageBus {
   /** Bound reference for cleanup */
   private readonly messageListener: (event: MessageEvent) => void;
 
-  private listening = false;
-
   constructor() {
     this.messageListener = this.handleMessage.bind(this);
-  }
-
-  private listen() {
-    if (this.listening) return;
     window.addEventListener("message", this.messageListener);
-    this.listening = true;
-  }
-
-  private stopListening() {
-    if (!this.listening) return;
-    window.removeEventListener("message", this.messageListener);
-    this.listening = false;
-    this.warnedOrigins.clear();
+    logger.info("MessageBus initialized");
   }
 
   /** 向指定插件发送消息 */
@@ -130,7 +117,6 @@ export class MessageBus {
       );
     }
 
-    this.listen();
     this.connections.set(pluginId, { iframe, origin });
     logger.info(
       `Plugin connection registered: ${pluginId} (origin: ${origin})`
@@ -141,9 +127,6 @@ export class MessageBus {
   unregisterPlugin(pluginId: string): void {
     const existed = this.connections.delete(pluginId);
     if (existed) {
-      // Blockly and the 3D editor own separate bridges on the same window.
-      // Leave their messages alone when no catalog plugin is mounted.
-      if (!this.connections.size) this.stopListening();
       logger.info(`Plugin connection unregistered: ${pluginId}`);
     } else {
       logger.warn(`Plugin connection not found for unregister: ${pluginId}`);
@@ -152,10 +135,11 @@ export class MessageBus {
 
   /** 销毁，移除所有监听器 */
   destroy(): void {
-    this.stopListening();
+    window.removeEventListener("message", this.messageListener);
     this.connections.clear();
     this.handlers.clear();
     this.typeHandlers.clear();
+    this.warnedOrigins.clear();
     logger.info("MessageBus destroyed");
   }
 
@@ -164,7 +148,6 @@ export class MessageBus {
    * Verifies origin against registered plugins before dispatching.
    */
   private handleMessage(event: MessageEvent): void {
-    if (!event.source) return;
     const pluginId = this.findPluginByEvent(event);
     if (!pluginId) {
       // Only warn once per unknown origin to avoid log flooding
@@ -221,7 +204,7 @@ export class MessageBus {
   }
 
   private parsePluginMessage(data: unknown): PluginMessage | null {
-    if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    if (typeof data !== "object" || data === null) {
       return null;
     }
 
@@ -230,11 +213,7 @@ export class MessageBus {
       typeof message.type !== "string" ||
       message.type.trim() === "" ||
       typeof message.id !== "string" ||
-      message.id.trim() === "" ||
-      (message.payload !== undefined &&
-        (message.payload === null ||
-          typeof message.payload !== "object" ||
-          Array.isArray(message.payload)))
+      message.id.trim() === ""
     ) {
       return null;
     }

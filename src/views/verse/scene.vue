@@ -1,44 +1,31 @@
 <template>
-  <div class="verse-scene" :aria-busy="editorLoading.getState().loading">
-    <KnightDataDialog
-      v-if="legacyCompatibilityEnabled"
-      ref="knightDataRef"
-    ></KnightDataDialog>
+  <div class="verse-scene">
+    <KnightDataDialog ref="knightDataRef"></KnightDataDialog>
     <MetaDialog @selected="selected" ref="metaDialogRef"></MetaDialog>
-    <PrefabDialog
-      v-if="legacyCompatibilityEnabled"
-      @selected="selectedPrefab"
-      ref="prefabDialogRef"
-    ></PrefabDialog>
+    <!--<PrefabDialog @selected="selected" ref="prefabDialogRef"></PrefabDialog>-->
     <el-container>
       <el-main
         class="editor-container"
-        v-bind="{ 'aria-busy': editorLoading.getState().loading }"
+        v-bind="{ 'aria-busy': !editorLoading.ready.value }"
       >
         <EditorLoadingOverlay
-          mode="scene"
           :blocked="!editorLoading.ready.value"
           :failed="editorLoading.status.value === 'error'"
           :progress="editorLoading.progress.value"
-          :editable="canInteract"
-          @retry="retryEditor"
+          @retry="editorFrameKey += 1"
         ></EditorLoadingOverlay>
-        <div class="content" ref="frameSlot">
-          <iframe
-            v-if="!usingRetainedFrame"
-            :key="editorFrameKey"
-            :title="t('route.project.sceneEditor')"
-            id="editor"
-            ref="editor"
-            :inert="!canInteract || undefined"
-            :tabindex="canInteract ? 0 : -1"
-            :src="src"
-            class="content"
-            height="100%"
-            width="100%"
-            allow="xr-spatial-tracking; fullscreen; autoplay; clipboard-read; clipboard-write;"
-          ></iframe>
-        </div>
+        <iframe
+          :key="editorFrameKey"
+          id="editor"
+          ref="editor"
+          :inert="!editorLoading.ready.value"
+          :tabindex="editorLoading.ready.value ? 0 : -1"
+          :src="src"
+          class="content"
+          height="100%"
+          width="100%"
+          allow="xr-spatial-tracking; fullscreen; autoplay; clipboard-read; clipboard-write;"
+        ></iframe>
       </el-main>
     </el-container>
     <VerseScriptDrawer
@@ -71,9 +58,7 @@
       @clear-history="clearDraftHistory"
       @restore="restoreDraftVersion"
     ></ScriptDraftDialog>
-    <WebXRPreviewFrame v-if="webxrEnabled" :preview="xr"></WebXRPreviewFrame>
     <UnityPreviewDialog
-      v-else
       ref="unityPreviewDialog"
       v-model="unityPreviewVisible"
       :frame-visible="unityPreviewFrameVisible"
@@ -93,6 +78,7 @@ import {
   scriptPersistenceVersion,
 } from "@/composables/useScriptPersistenceGuard";
 import type { ScriptDrawerStateChange } from "@/components/script-drawer-types";
+import { applySceneScriptSave } from "@/utils/sceneScriptSave";
 import PublicationHistoryDialog from "@/components/MrPP/PublicationHistoryDialog.vue";
 import {
   createWriteOptions,
@@ -100,7 +86,6 @@ import {
   type WriteOptions,
 } from "@/api/v1/write-contract";
 import { getScenePublication } from "@/api/v1/write-protocol";
-import { applySceneScriptSave } from "@/utils/sceneScriptSave";
 import { writeOptionsForPreview } from "@/services/webmcp/operation-context";
 import { readBackScenePublication } from "@/utils/scenePublicationAcknowledgement";
 import { useScenePublicationScope } from "@/composables/useScenePublicationScope";
@@ -110,10 +95,7 @@ import {
   writeFailureMessageKey,
 } from "@/services/webmcp/scene-write-failure";
 import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
-import { retryNewEditorConnection } from "@/services/webmcp/scene-plan-connection";
 import { useEditorLoading } from "@/composables/useEditorLoading";
-import { useEditorDataPrefetch } from "@/composables/useEditorDataPrefetch";
-import { useEditorPreviewRecovery } from "@/composables/useEditorPreviewRecovery";
 import { createIframeRpc } from "@/utils/iframeRpc";
 import {
   useIframeInitialization,
@@ -129,15 +111,8 @@ import {
   useRoute,
   useRouter,
 } from "vue-router";
-import {
-  computed,
-  onMounted,
-  onBeforeMount,
-  onBeforeUnmount,
-  ref,
-  watch,
-} from "vue";
-import PrefabDialog from "@/components/MrPP/PrefabDialog.vue";
+import { computed, onMounted, onBeforeUnmount, ref, watch } from "vue";
+//import PrefabDialog from "@/components/MrPP/PrefabDialog.vue";
 import MetaDialog from "@/components/MrPP/MetaDialog.vue";
 import KnightDataDialog from "@/components/MrPP/KnightDataDialog.vue";
 import ScriptDraftDialog from "@/components/ScriptDraftDialog.vue";
@@ -151,10 +126,8 @@ import {
 } from "@/api/v1/verse";
 import { getMeta, getMetas } from "@/api/v1/meta";
 import type { JsonValue } from "@/api/v1/types/common";
-import { isLegacyPrefabFlag, legacyPrefabForm } from "@/utils/legacyPrefab";
 import { getPrefab } from "@/api/v1/prefab";
 import { useAppStore } from "@/store/modules/app";
-import { useDomainStore } from "@/store/modules/domain";
 import { saveWithResourceInfo } from "@/services/repairResourceInfo";
 import { useUserStore } from "@/store/modules/user";
 import { useSettingsStore } from "@/store/modules/settings";
@@ -173,38 +146,21 @@ import type {
 } from "@/composables/useScriptEditorBase";
 import type { MetaInfo } from "@/api/v1/types/meta";
 import { useIframeMessaging } from "@/composables/useIframeMessaging";
-import authClient from "@/services/auth/authClient";
-import {
-  hasParkedScene,
-  parkSceneFrame,
-  takeSceneFrame,
-  sceneSnapshot,
-  probeRetainedScene,
-  type RetainedScene,
-} from "./retainedSceneFrame";
 import { useSceneSaveGuard } from "@/composables/useSceneSaveGuard";
-import {
-  isStudioEditorEmbedRoute,
-  useStudioEditorBridge,
-} from "@/composables/useStudioEditorBridge";
 import { confirmEditorSave } from "@/utils/confirmEditorSave";
 import { VERSE_SCENE_EXPAND, buildVerseEditorInitConfig } from "./sceneSpace";
-import WebXRPreviewFrame from "@/components/WebXRPreviewFrame.vue";
 import UnityPreviewDialog from "@/components/UnityPreviewDialog.vue";
 import { useUnityPreviewBridge } from "@/composables/useUnityPreviewBridge";
 import {
   normalizeUnityPreviewVerseLua,
   readUnityPreviewMetaJavaScriptCode,
 } from "@/utils/unityPreviewLua";
-import { webxrEnabled, usePreviewWindow } from "@/webxr/previewWindow";
-import { normalizeLegacyScene } from "@/webxr/legacy";
 import {
   cloneForUnityPreview,
   normalizeUnityPreviewData,
   normalizeUnityPreviewMetas,
   readUnityPreviewVerseCode,
   UNITY_PREVIEW_VERSE_EXPAND,
-  type UnityPreviewPayload,
 } from "@/utils/unityPreviewPayload";
 import {
   buildSceneModuleList,
@@ -238,12 +194,6 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const editor = ref<HTMLIFrameElement>();
-const frameSlot = ref<HTMLDivElement>();
-const usingRetainedFrame = ref(hasParkedScene());
-let checkingFrame: AbortController | null = null;
-let frameToPark: RetainedScene | undefined;
-let initializedScope: string | null = null;
-let initializedSnapshot: string | null = null;
 import qs from "querystringify";
 const isOrganizationView = computed(() => route.query.scope === "organization");
 const saveable = computed(
@@ -284,17 +234,10 @@ const activateToolbar = () => {
     onRunPreview: () => {
       if (editorLoading.ready.value) runSceneRuntimePreview();
     },
-    isPreparingWebXR: webxrEnabled ? () => xr.preparing.value : null,
-    onSave: () =>
-      editorLoading.ready.value && saveable.value
-        ? requestManualSceneSave()
-        : undefined,
-    onPublish: () => publishSceneFromToolbar(),
-    canStudioWrite: () =>
-      isStudioEditorEmbedRoute(route) &&
-      saveable.value &&
-      !isPublishingVerse.value &&
-      !isSavingVersion.value,
+    onSave: () => {
+      if (editorLoading.ready.value && saveable.value)
+        void requestManualSceneSave();
+    },
     onOpenScript: isOrganizationView.value
       ? null
       : () => {
@@ -338,7 +281,7 @@ const buildSceneDraftSettingsKey = computed(() =>
 
 // 对话框引用
 const knightDataRef = ref<InstanceType<typeof KnightDataDialog>>();
-const prefabDialogRef = ref<InstanceType<typeof PrefabDialog>>();
+//const prefabDialogRef = ref<InstanceType<typeof PrefabDialog>>();
 const metaDialogRef = ref<InstanceType<typeof MetaDialog>>();
 
 const scriptDrawer = ref<InstanceType<typeof VerseScriptDrawer>>();
@@ -439,7 +382,6 @@ const openScriptDrawerOrThrow = (assertActive: () => void = () => {}) => {
       scriptDrawer.value.open();
       return;
     }
-    closeWebXRPreview();
     await unityPreview.close();
     assertOwner();
     const live = await getLiveSceneState();
@@ -525,7 +467,7 @@ const src = computed(() => {
   };
 
   const url =
-    `${env.editor.replace(/\/+$/, "")}/three.js/editor/verse-editor.html` +
+    `${env.editor}/three.js/editor/verse-editor.html` +
     qs.stringify(query, true);
 
   return url;
@@ -550,7 +492,7 @@ const ensureUnityPreviewRuntimeData = async (signal?: AbortSignal) => {
     responseJs.data as unknown as VerseMetasWithJsCode;
 };
 
-const buildUnityPreviewPayload = (): UnityPreviewPayload => {
+const buildUnityPreviewPayload = () => {
   const runtimeData =
     verseMetasWithLuaCodeData.value ?? verseMetasWithJsCodeData.value;
   const scriptJsRuntimeData =
@@ -576,7 +518,7 @@ const buildUnityPreviewPayload = (): UnityPreviewPayload => {
         runtimeData?.data ?? verse.value?.data ?? null
       ),
     },
-    resources: cloneForUnityPreview(runtimeData?.resources ?? []) ?? [],
+    resources: cloneForUnityPreview(runtimeData?.resources ?? []),
     metas: normalizeUnityPreviewMetas(runtimeData?.metas ?? []),
     script: {
       blockly: null,
@@ -590,11 +532,8 @@ const buildUnityPreviewPayload = (): UnityPreviewPayload => {
 const unityPreview = useUnityPreviewBridge({
   ensureRuntimeData: ensureUnityPreviewRuntimeData,
   buildPayload: buildUnityPreviewPayload,
-  canOpen: () => {
-    if (!verse.value || verse.value.id !== id.value)
-      return "场景数据尚未加载完成";
-    return verse.value.viewable ? true : "当前账号没有预览此场景的权限";
-  },
+  canOpen: () =>
+    verse.value || Number.isFinite(id.value) ? true : "场景数据尚未加载完成",
   notifyError: (message) => ElMessage.error(message),
 });
 const unityPreviewDialog = unityPreview.dialogRef;
@@ -605,13 +544,6 @@ const unityPreviewSrc = unityPreview.src;
 const unityPreviewState = unityPreview.runtimeState;
 const handleUnityPreviewLoad = unityPreview.handleLoad;
 const handleUnityPreviewClosed = unityPreview.handleClosed;
-
-const xr = usePreviewWindow(t);
-let previewRequest = 0;
-const closeWebXRPreview = () => {
-  previewRequest++;
-  xr.close();
-};
 
 const checkPublicationResources = async () => {
   const report = await checkSceneReadiness({
@@ -635,56 +567,27 @@ const checkPublicationResources = async () => {
 const getSceneRuntimePreviewStatus = () => ({
   sceneId: Number.isFinite(id.value) ? id.value : null,
   sceneName: verse.value?.name ?? null,
-  ...(webxrEnabled ? xr.status() : unityPreview.runtimeState.value),
+  ...unityPreview.runtimeState.value,
 });
 
-const domainStore = useDomainStore();
-const legacyCompatibilityEnabled = computed(
-  () => domainStore.legacyCompatibilityEnabled
-);
-
 const verse = ref<VerseData | null>(null);
-const sceneScope = () => {
-  const actor = userStore.userInfo?.id;
-  if (
-    !actor ||
-    !Number.isSafeInteger(id.value) ||
-    isOrganizationView.value ||
-    isStudioEditorEmbedRoute(route)
-  )
-    return null;
-  return JSON.stringify([
-    authClient.getSessionVersion(),
-    actor,
-    userStore.getRole(),
-    id.value,
-    src.value,
-    settingsStore.theme,
-    legacyCompatibilityEnabled.value,
-  ]);
-};
 const pushVerseToEditor = (
   nextVerse: VerseData,
   ticket: IframeInitializationTicket | null = editorInitialization.begin()
 ) => {
   if (!ticket || !editorInitialization.isCurrent(ticket)) return;
   webMcpRpc.cancel("编辑器正在重新初始化");
-  initializedScope = sceneScope();
-  initializedSnapshot = initializedScope ? sceneSnapshot(nextVerse) : null;
   editorInitialization.send(ticket, {
     token: null,
-    config: {
-      features: { legacyCompatibility: legacyCompatibilityEnabled.value },
-      ...buildVerseEditorInitConfig({
-        id: id.value,
-        verse: nextVerse,
-        saveable: saveable.value,
-        user: {
-          id: userStore.userInfo?.id || null,
-          role: userStore.getRole(),
-        },
-      }),
-    },
+    config: buildVerseEditorInitConfig({
+      id: id.value,
+      verse: nextVerse,
+      saveable: saveable.value,
+      user: {
+        id: userStore.userInfo?.id || null,
+        role: userStore.getRole(),
+      },
+    }),
   });
   registerPageWebMcpTools();
 };
@@ -696,11 +599,10 @@ const refresh = async () => {
   editorLoading.setPhase("data");
   webMcpRpc.cancel("编辑器正在重新初始化");
   try {
-    await editorData.consume(ticket, (data) => {
-      if (!editorInitialization.isCurrent(ticket)) return;
-      verse.value = data;
-      pushVerseToEditor(verse.value, ticket);
-    });
+    const response = await getVerse(ticket.owner, VERSE_SCENE_EXPAND);
+    if (!editorInitialization.isCurrent(ticket)) return;
+    verse.value = response.data;
+    if (verse.value) pushVerseToEditor(verse.value, ticket);
   } catch (error) {
     editorInitialization.fail(ticket);
     if (editorInitialization.isCurrent(ticket)) {
@@ -1084,15 +986,10 @@ const _isUnsavedChangesResultPayload = (
   typeof value.changed === "boolean";
 
 // 消息发送基础设施
-const {
-  postStandardMessage,
-  sendRequest,
-  pendingRequests,
-  getHostSessionId,
-  resumeHostSession,
-} = useIframeMessaging(editor, {
-  onError: () => ElMessage.error(t("verse.view.sceneEditor.error1")),
-});
+const { postStandardMessage, sendRequest, pendingRequests, getHostSessionId } =
+  useIframeMessaging(editor, {
+    onError: () => ElMessage.error(t("verse.view.sceneEditor.error1")),
+  });
 const capturePublicationScope = useScenePublicationScope(() => ({
   sceneId: id.value,
   sessionId: getHostSessionId(),
@@ -1100,23 +997,11 @@ const capturePublicationScope = useScenePublicationScope(() => ({
   editorTarget: `${src.value}:${editorFrameKey.value}`,
 }));
 
-const editorTarget = {
+const editorInitialization = useIframeInitialization({
   frame: () => editor.value,
   owner: () => id.value,
   src: () => src.value,
   frameKey: () => editorFrameKey.value,
-};
-const editorData = useEditorDataPrefetch({
-  ...editorTarget,
-  skip: () => isRestoringDraft.value || usingRetainedFrame.value,
-  load: async (owner, signal) => {
-    const { data } = await getVerse(owner, VERSE_SCENE_EXPAND, "lua", signal);
-    if (data?.id !== owner) throw new Error("Unexpected scene");
-    return data;
-  },
-});
-const editorInitialization = useIframeInitialization({
-  ...editorTarget,
   sendInit: (payload) => postStandardMessage("INIT", payload),
 });
 const editorContentReady = editorInitialization.ready;
@@ -1129,50 +1014,9 @@ const webMcpRpc = createIframeRpc({
 });
 const requestEditor = webMcpRpc.request;
 const editorLoading = useEditorLoading({
-  onConnectionDelay: () =>
-    sceneViewActive &&
-    !hasUnsavedChangesBeforeUnload.value &&
-    !isRestoringDraft.value &&
-    !pendingRestorePayload.value &&
-    !isSavingVersion.value &&
-    !scriptDrawerActive.value &&
-    retryNewEditorConnection(
-      String(userStore.userInfo?.id ?? ""),
-      "scene",
-      id.value,
-      () => {
-        editorFrameKey.value += 1;
-      }
-    ),
   initialized: editorInitialization.isReady,
-  onTimeout: () => {
-    editorData.cancel();
-    if (checkingFrame) {
-      checkingFrame.abort();
-      checkingFrame = null;
-    }
-    editorInitialization.cancelPending();
-    webMcpRpc.cancel();
-  },
   target: () => `${id.value}:${src.value}:${editorFrameKey.value}`,
-  probe: () => requestEditor("webmcp-get-scene-state", { progressOnly: true }),
-  fastStart: true,
-});
-const canInteract = computed(
-  () =>
-    editorLoading.ready.value ||
-    (editorLoading.previewEditable.value && saveable.value)
-);
-let legacyCompatibilityRevision = 0;
-watch(
-  legacyCompatibilityEnabled,
-  () => {
-    legacyCompatibilityRevision++;
-  },
-  { flush: "sync" }
-);
-watch([legacyCompatibilityEnabled, editorContentReady], ([enabled, ready]) => {
-  if (ready) sendRequest("legacy-compatibility-config", { enabled });
+  probe: () => requestEditor("webmcp-get-scene-state"),
 });
 
 const requireSuccessfulEditorResponse = (response: Record<string, unknown>) => {
@@ -1248,101 +1092,27 @@ const {
   confirmDialog: confirmSaveCurrentScene,
   confirmManualSaveDialog: () => confirmSaveCurrentScene(true),
   isEditorReady: () => editorLoading.ready.value,
-  canCheckPreviewEdits: () => canInteract.value,
   onBeforeSave: (trigger) => {
     currentSaveTrigger = trigger;
   },
 });
 
-const { canRestore, previewEdited, retryEditor } = useEditorPreviewRecovery({
-  kind: "verse",
-  owner: () => id.value,
-  initialized: editorInitialization.isReady,
-  session: getHostSessionId,
-  editable: () => saveable.value && sceneViewActive,
-  loading: editorLoading,
-  dirty: hasUnsavedChangesBeforeUnload,
-  pending: () => !!pendingRestorePayload.value,
-  original: () => verse.value?.data,
-  read: () => requestEditor("webmcp-get-scene-state", {}, 3000),
-  restore: (data) => {
-    verse.value = { ...verse.value!, data };
-    pendingRestorePayload.value = { verse: data as VerseEditorData };
-  },
-  remount: (restore) => {
-    isRestoringDraft.value = restore;
-    editorFrameKey.value += 1;
-  },
-  onFailure: (error) => {
-    logger.error(error);
-    ElMessage.error(t("common.editorLoading.previewRecoveryFailed"));
-  },
-});
-
-// Legacy prefab parameters belong to this scene instance, never to the shared meta.
-const setupPrefab = async ({ uuid }: PrefabSetupPayload) => {
-  if (!legacyCompatibilityEnabled.value || !saveable.value) return;
-  const session = getHostSessionId();
-  const revision = legacyCompatibilityRevision;
-  try {
-    const before = await requestEditor("legacy-prefab-read", { uuid });
-    if (before.ok !== true)
-      throw new Error(String(before.error || "无法读取旧版预制体"));
-    const response = await getPrefab(Number(before.meta_id));
-    if (
-      session !== getHostSessionId() ||
-      revision !== legacyCompatibilityRevision ||
-      !legacyCompatibilityEnabled.value
-    )
-      return;
-    if (!isLegacyPrefabFlag(response.data.prefab))
-      throw new Error("该对象不是旧版预制体");
-    const form = legacyPrefabForm(response.data.info, before.data);
-    knightDataRef.value?.open({
-      ...form,
-      callback: async (setup: Record<string, unknown>) => {
-        if (
-          session !== getHostSessionId() ||
-          revision !== legacyCompatibilityRevision ||
-          !legacyCompatibilityEnabled.value ||
-          !saveable.value
-        )
-          throw new Error("场景已改变，请重新打开参数设置");
-        const result = await requestEditor("legacy-prefab-update", {
-          uuid,
-          meta_id: before.meta_id,
-          sceneUuid: before.sceneUuid,
-          expectedData: before.data,
-          setup: { ...form.data, ...setup },
-        });
-        if (result.ok !== true)
-          throw new Error(String(result.error || "参数更新失败"));
-      },
-    });
-  } catch (error) {
-    ElMessage.error(
-      error instanceof Error ? error.message : "旧版预制体参数加载失败"
-    );
-  }
+// 设置预制件属性
+const setupPrefab = async ({ meta_id, data, uuid }: PrefabSetupPayload) => {
+  const response = await getPrefab(Number(meta_id));
+  knightDataRef.value?.open({
+    schema: JSON.parse(response.data.data!),
+    data: JSON.parse(data),
+    callback: (setup: unknown) => {
+      sendRequest("setup-module", { uuid, setup } as Record<string, unknown>);
+    },
+  });
 };
 
-let prefabOwner: { id: string; session: string | null | undefined } | null =
-  null;
-const selectedPrefab = async (payload: SelectedMetaPayload) => {
-  if (
-    !legacyCompatibilityEnabled.value ||
-    !prefabOwner ||
-    prefabOwner.id !== String(id.value) ||
-    prefabOwner.session !== getHostSessionId()
-  )
-    return;
-  await selected(payload);
-};
-const addPrefab = () => {
-  prefabOwner = { id: String(id.value), session: getHostSessionId() };
-  if (legacyCompatibilityEnabled.value && saveable.value)
-    prefabDialogRef.value?.open(undefined, id.value);
-};
+// 添加预制件
+//const addPrefab = () => {
+//  prefabDialogRef.value?.open(id.value);
+//};
 
 // 添加实体
 const addMeta = () => {
@@ -1352,9 +1122,6 @@ const addMeta = () => {
 
 // 选择元素后的回调
 const selected = async ({ data, setup, title }: SelectedMetaPayload) => {
-  if (!saveable.value) return;
-  if (isLegacyPrefabFlag(data?.prefab) && !legacyCompatibilityEnabled.value)
-    return;
   sendRequest("add-module", { data, setup, title } as Record<string, unknown>);
 };
 
@@ -1644,8 +1411,7 @@ const persistSceneData = (data: JsonValue, write: WriteOptions) => {
     { kind: "scene", data, metas: owner?.metas },
     userStore.userInfo?.id,
     canSave,
-    () => putVerse(id.value, { data }, write),
-    write
+    () => putVerse(id.value, { data }, write)
   );
 };
 const saveScenePayload = async (sceneData: JsonValue, write?: WriteOptions) => {
@@ -1851,28 +1617,6 @@ const releaseVerse = async (data: unknown) => {
   }
 };
 
-const publishSceneFromToolbar = async () => {
-  const isCurrentPublication = capturePublicationScope();
-  let live: SceneEditorLiveState;
-  try {
-    live = await getLiveSceneState();
-  } catch (error) {
-    if (isCurrentPublication()) {
-      logger.error("Failed to read scene for publication:", error);
-      ElMessage.error(t("verse.view.sceneEditor.publishFailed"));
-    }
-    return;
-  }
-  if (
-    !isCurrentPublication() ||
-    live.loading ||
-    !editorLoading.ready.value ||
-    isSavingVersion.value
-  )
-    return;
-  await releaseVerse({ verse: live.verse });
-};
-
 // 处理来自编辑器的消息（标准协议：msg.type 路由）
 const handleMessage = async (e: MessageEvent) => {
   if (e.source !== editor.value?.contentWindow) return;
@@ -1890,20 +1634,11 @@ const handleMessage = async (e: MessageEvent) => {
 
   switch (msg.type) {
     case "PLUGIN_READY":
-      if (
-        !editorInitialization.acceptReady(
-          msg.payload === undefined ? {} : msg.payload
-        )
-      )
-        break;
+      if (!editorInitialization.acceptReady(payload)) break;
       isSavingVersion.value = false;
       webMcpRpc.cancel("编辑器文档已重新加载");
       webMcpLifecycle?.abort();
       registerPageWebMcpTools();
-      if (isRestoringDraft.value && !canRestore()) {
-        editorLoading.fail("account-changed");
-        break;
-      }
       hasUnsavedChangesBeforeUnload.value = false;
       if (isRestoringDraft.value && verse.value) {
         isRestoringDraft.value = false;
@@ -1915,11 +1650,6 @@ const handleMessage = async (e: MessageEvent) => {
       break;
 
     case "RESPONSE": {
-      if (
-        payload.hostSessionId !== undefined &&
-        payload.hostSessionId !== getHostSessionId()
-      )
-        break;
       const responseOwner = id.value;
       const responseSession = getHostSessionId();
       const isCurrentResponse = () =>
@@ -1939,7 +1669,7 @@ const handleMessage = async (e: MessageEvent) => {
       }
 
       if (
-        (isOrganizationView.value || !editorLoading.ready.value) &&
+        isOrganizationView.value &&
         (action === "save" || action === "save-before-leave")
       ) {
         resolveLeaveSave(false);
@@ -2012,13 +1742,17 @@ const handleMessage = async (e: MessageEvent) => {
           isSavingVersion.value = false;
           resolveLeaveSave(true);
         }
-      } else if (
-        action === "check-unsaved-changes" &&
-        !requestId &&
-        editorLoading.ready.value &&
-        typeof payload.changed === "boolean"
-      ) {
-        hasUnsavedChangesBeforeUnload.value = payload.changed;
+      } else if (action === "check-unsaved-changes") {
+        // Match via msg.requestId against pendingRequests Map callback
+        const resolver = pendingRequests.get(msg.requestId);
+        if (resolver) {
+          resolver(payload);
+        } else {
+          // Fallback: direct update of hasUnsavedChangesBeforeUnload
+          hasUnsavedChangesBeforeUnload.value = pendingRestorePayload.value
+            ? true
+            : Boolean(payload.changed);
+        }
       }
       break;
     }
@@ -2026,44 +1760,20 @@ const handleMessage = async (e: MessageEvent) => {
     case "EVENT": {
       if (isOrganizationView.value) break;
       const event = payload.event as string | undefined;
-      if (event === "preview-edited") {
-        previewEdited(payload);
-        break;
-      }
-      if (!editorLoading.ready.value) break;
 
       if (event === "edit-meta") {
         const metaId = toMetaId(payload.meta_id);
         if (metaId !== null) {
-          const meta = verse.value?.metas?.find((item) => item.id === metaId);
-          if (isLegacyPrefabFlag(meta?.prefab)) {
-            if (typeof payload.uuid === "string") {
-              await setupPrefab({
-                meta_id: metaId,
-                uuid: payload.uuid,
-                data: "",
-              });
-            } else {
-              ElMessage.info("请在场景中选择旧版预制体，再打开参数设置");
-            }
-            break;
-          }
           const title = buildMetaSceneTitle(metaId, payload);
           router.push({
             path: "/meta/scene",
-            query: {
-              id: String(metaId),
-              title,
-              ...(isStudioEditorEmbedRoute(route) ? { studioEmbed: "1" } : {}),
-            },
+            query: { id: String(metaId), title },
           });
         }
       } else if (event === "setup-prefab") {
         if (isPrefabSetupPayload(payload)) {
           setupPrefab(payload);
         }
-      } else if (event === "add-prefab") {
-        addPrefab();
       } else if (event === "add-meta") {
         addMeta();
       } else if (event === "release-verse") {
@@ -2170,22 +1880,8 @@ const handleUploadCover = async (data: unknown) => {
 };
 
 watch(
-  [() => userStore.userInfo?.id, () => verse.value?.viewable],
-  ([actor, viewable], [previousActor, wasViewable]) => {
-    if (actor === previousActor && !(wasViewable && !viewable)) return;
-    closeWebXRPreview();
-    void unityPreview.close();
-    invalidateScriptPreview();
-  },
-  { flush: "sync" }
-);
-
-watch(
   [id, src, editorFrameKey],
-  ([, url, key], [, lastUrl, lastKey]) => {
-    if (url !== lastUrl || key !== lastKey) frameToPark = undefined;
-    if (usingRetainedFrame.value && !frameToPark) discardRetainedFrame();
-    closeWebXRPreview();
+  () => {
     editorInitialization.reset();
     webMcpRpc.cancel("编辑器目标已改变");
     webMcpLifecycle?.abort();
@@ -2205,7 +1901,6 @@ watch(
     scriptPersistence.clear();
     webMcpRpc.cancel();
     webMcpLifecycle?.abort();
-    closeWebXRPreview();
     unityPreview.close();
     verse.value = null;
     scriptDrawerActive.value = false;
@@ -2228,73 +1923,12 @@ watch(
   { flush: "sync" }
 );
 
-const discardRetainedFrame = () => {
-  checkingFrame?.abort();
-  checkingFrame = null;
-  frameSlot.value?.querySelector("iframe")?.remove();
-  editor.value = undefined;
-  usingRetainedFrame.value = false;
-};
-
-const restoreSceneFrame = async () => {
-  const scene =
-    frameSlot.value && takeSceneFrame(sceneScope(), frameSlot.value);
-  if (!scene) {
-    usingRetainedFrame.value = false;
-    return;
-  }
-  const controller = new AbortController();
-  checkingFrame = controller;
-  const owner = id.value;
-  const handleReload = () => {
-    if (checkingFrame === controller) discardRetainedFrame();
-  };
-  scene.frame.addEventListener("load", handleReload);
-  try {
-    // Keep the parked document inert until both server and live checks agree.
-    const [{ data }, clean] = await Promise.all([
-      getVerse(owner, VERSE_SCENE_EXPAND, "lua", controller.signal),
-      probeRetainedScene(scene, controller.signal),
-    ]);
-    if (controller.signal.aborted || !sceneViewActive) return;
-    if (
-      !clean ||
-      scene.scope !== sceneScope() ||
-      data.id !== owner ||
-      scene.snapshot !== sceneSnapshot(data)
-    )
-      return;
-    editor.value = scene.frame;
-    verse.value = data;
-    initializedSnapshot = scene.snapshot;
-    initializedScope = scene.scope;
-    resumeHostSession(scene.session);
-    if (!editorInitialization.resume(scene.documentId)) return;
-    checkingFrame = null;
-    registerPageWebMcpTools();
-  } catch {
-    // The standard handshake below remains the recovery path.
-  } finally {
-    scene.frame.removeEventListener("load", handleReload);
-    if (checkingFrame === controller) discardRetainedFrame();
-  }
-};
-
-watch(canInteract, (ready) => {
-  const frame = editor.value;
-  if (!usingRetainedFrame.value || !frame) return;
-  frame.inert = !ready;
-  frame.tabIndex = ready ? 0 : -1;
-  frame.style.visibility = ready ? "" : "hidden";
-});
-
 // 生命周期钩子
-onBeforeMount(() => window.addEventListener("message", handleMessage));
 onMounted(() => {
-  if (usingRetainedFrame.value) void restoreSceneFrame();
   loadSceneDraftState();
   activateToolbar();
   restartAutoSaveTimer();
+  window.addEventListener("message", handleMessage);
   window.addEventListener("beforeunload", handleBeforeUnload);
   void syncUnsavedChangesForBeforeUnload();
   unsavedCheckPollingTimer = window.setInterval(() => {
@@ -2304,28 +1938,12 @@ onMounted(() => {
   registerPageWebMcpTools();
 });
 
-const validatePreviewScene = (
-  scene: VerseData,
-  liveState: SceneEditorLiveState
-) => {
-  const validation = validateScene(scene, liveState);
-  if (!validation.valid) {
-    throw new Error(`场景校验失败：${validation.errors.join("；")}`);
-  }
-  if (validation.moduleCount === 0) {
-    throw new Error("空场景不能启动运行预览");
-  }
-};
-
-// Unity and WebXR both preview the persisted scene, never a partially saved draft.
-const checkScenePreview = async (webxr = false) => {
+const startSceneRuntimePreview = async () => {
   const ownerId = id.value;
-  const actorId = userStore.userInfo?.id;
   const ownerSession = getHostSessionId();
   const assertSceneActive = () => {
     if (
       !sceneViewActive ||
-      actorId !== userStore.userInfo?.id ||
       ownerId !== id.value ||
       ownerSession !== getHostSessionId()
     )
@@ -2333,13 +1951,15 @@ const checkScenePreview = async (webxr = false) => {
     if (scriptDrawerActive.value || openingScriptDrawer)
       throw new Error("请先关闭脚本编辑抽屉，再运行场景");
     assertScriptPersisted();
-    const currentScene = verse.value;
-    if (!currentScene || currentScene.id !== ownerId)
-      throw new Error("场景数据尚未加载完成");
-    if (!currentScene.viewable) throw new Error("当前账号没有预览此场景的权限");
-    return currentScene;
   };
-  const scene = assertSceneActive();
+  assertSceneActive();
+  const scene = verse.value;
+  if (!scene || !Number.isFinite(scene.id)) {
+    throw new Error("场景数据尚未加载完成");
+  }
+  if (!scene.viewable) {
+    throw new Error("当前账号没有预览此场景的权限");
+  }
 
   const liveState = await getLiveSceneState();
   assertSceneActive();
@@ -2354,166 +1974,16 @@ const checkScenePreview = async (webxr = false) => {
   if (hasUnsavedChanges) {
     throw new Error("运行预览读取已保存版本，请先保存当前场景修改");
   }
-  // Only historical references qualify for temporary recovery. Resolve them
-  // through the authorized detail endpoint before validating the snapshot.
-  const legacyState =
-    webxr && normalizeLegacyScene(scene.data).converted ? liveState : null;
-  if (!legacyState) validatePreviewScene(scene, liveState);
-  return { assertSceneActive, legacyState };
-};
+  const validation = validateScene(scene, liveState);
+  if (!validation.valid) {
+    throw new Error(`场景校验失败：${validation.errors.join("；")}`);
+  }
+  if (validation.moduleCount === 0) {
+    throw new Error("空场景不能启动运行预览");
+  }
 
-const restoreLegacyPreview = async (
-  payload: UnityPreviewPayload,
-  liveState: SceneEditorLiveState,
-  signal: AbortSignal,
-  assertReady: () => VerseData
-) => {
-  const saved = verseMetasWithLuaCodeData.value;
-  if (
-    !isRecord(saved) ||
-    saved.id !== payload.scene.id ||
-    !("viewable" in saved) ||
-    saved.viewable !== true ||
-    saved.data == null ||
-    !Array.isArray(saved.metas)
-  )
-    throw new Error("SCENE_PAYLOAD_FAILED");
-  const legacy = normalizeLegacyScene(payload.scene.data);
-  if (!legacy.converted) throw new Error("场景数据已变化，请刷新后再预览");
-  const known = new Set(payload.metas.map((m) => String(m.id)));
-  // An iframe may also send instance IDs. Never use them to request data.
-  const missing = legacy.legacyIds.filter((id) => !known.has(String(id)));
-  const recovered: MetaInfo[] = [];
-  const batchSize = 4;
-  for (let start = 0; start < missing.length; start += batchSize) {
-    assertReady();
-    const batch = await Promise.all(
-      missing.slice(start, start + batchSize).map(async (entityId) => {
-        const { data: entity } = await getMeta(
-          entityId,
-          { expand: "resources,metaCode" },
-          signal,
-          { skipErrorMessage: true }
-        ).catch(() => {
-          throw new Error("SCENE_PAYLOAD_FAILED");
-        });
-        const data = normalizeUnityPreviewData(entity?.data);
-        const children = isRecord(data)
-          ? (data.children ?? data.chieldren)
-          : null;
-        if (
-          entity?.id !== entityId ||
-          entity.viewable !== true ||
-          !Array.isArray(entity.resources) ||
-          !isRecord(children) ||
-          !Array.isArray(children.entities) ||
-          !children.entities.length ||
-          !children.entities.every(
-            (node) =>
-              isRecord(node) &&
-              typeof node.type === "string" &&
-              isRecord(node.parameters) &&
-              typeof node.parameters.uuid === "string" &&
-              node.parameters.uuid.trim()
-          )
-        )
-          throw new Error("SCENE_PAYLOAD_FAILED");
-        return entity;
-      })
-    );
-    recovered.push(...batch);
-  }
-  const scene = assertReady();
-  const resolved = {
-    ...scene,
-    metas: [
-      ...(scene.metas ?? []).filter((m) => known.has(String(m.id))),
-      ...recovered,
-    ],
-  };
-  validatePreviewScene(resolved, { ...liveState, verse: legacy.data });
-  // The current editor can serialize an unsupported legacy tree as empty.
-  // Only allow this precise case after the non-empty save passed validation.
-  const live = normalizeLegacyScene(liveState.verse).data;
-  const modules =
-    isRecord(live) && isRecord(live.children) ? live.children.modules : null;
-  if (!Array.isArray(modules) || modules.length)
-    validatePreviewScene(resolved, { ...liveState, verse: live });
-  payload.scene.data = legacy.data;
-  const ids = new Set(
-    payload.resources.filter(isRecord).map((r) => String(r.id))
-  );
-  for (const entity of normalizeUnityPreviewMetas(recovered)) {
-    if (!Array.isArray(entity.resources))
-      throw new Error("SCENE_PAYLOAD_FAILED");
-    for (const resource of entity.resources) {
-      if (
-        !isRecord(resource) ||
-        !Number.isSafeInteger(resource.id) ||
-        Number(resource.id) <= 0 ||
-        !isRecord(resource.file) ||
-        typeof resource.file.url !== "string" ||
-        !resource.file.url.trim()
-      )
-        throw new Error("SCENE_PAYLOAD_FAILED");
-      if (!ids.has(String(resource.id))) {
-        payload.resources.push(resource);
-        ids.add(String(resource.id));
-      }
-    }
-    payload.metas.push(entity);
-  }
-};
-
-const buildWebXRScene = async (signal: AbortSignal) => {
-  let fetching = false;
-  try {
-    const { assertSceneActive: assertActive, legacyState } =
-      await checkScenePreview(true);
-    signal.throwIfAborted();
-    assertActive();
-    invalidateScriptPreview();
-    fetching = true;
-    await ensureUnityPreviewRuntimeData(signal);
-    signal.throwIfAborted();
-    fetching = false;
-    const assertReady = () => {
-      signal.throwIfAborted();
-      const scene = assertActive();
-      if (!editorLoading.ready.value)
-        throw new Error("场景实体仍在加载，暂时不能启动运行预览");
-      if (hasUnsavedChangesBeforeUnload.value || pendingRestorePayload.value)
-        throw new Error("运行预览读取已保存版本，请先保存当前场景修改");
-      return scene;
-    };
-    assertReady();
-    const payload = buildUnityPreviewPayload();
-    const saved =
-      verseMetasWithLuaCodeData.value ?? verseMetasWithJsCodeData.value;
-    if (!readUnityPreviewVerseCode(saved, "lua").trim())
-      payload.script.blockly = saved?.verseCode?.blockly ?? null;
-    if (legacyState) {
-      await restoreLegacyPreview(payload, legacyState, signal, assertReady);
-      assertReady();
-    }
-    return payload;
-  } catch (error) {
-    if (fetching || !(error instanceof Error))
-      throw new Error(t("verse.toolbar.webxrLoadFailed"));
-    throw error;
-  }
-};
-
-const startSceneRuntimePreview = async () => {
-  if (webxrEnabled) {
-    await xr.open(buildWebXRScene);
-    return getSceneRuntimePreviewStatus();
-  }
-  closeWebXRPreview();
-  const request = previewRequest;
-  await checkScenePreview();
-  if (request !== previewRequest) return getSceneRuntimePreviewStatus();
-  invalidateScriptPreview();
+  verseMetasWithLuaCodeData.value = undefined;
+  verseMetasWithJsCodeData.value = undefined;
   await unityPreview.open();
   return getSceneRuntimePreviewStatus();
 };
@@ -3217,7 +2687,6 @@ const registerPageWebMcpTools = () => {
     getPreviewStatus: getSceneRuntimePreviewStatus,
     startPreview: startSceneRuntimePreview,
     stopPreview: async () => {
-      closeWebXRPreview();
       await unityPreview.close();
       return getSceneRuntimePreviewStatus();
     },
@@ -3234,76 +2703,36 @@ onActivated(() => {
 });
 onDeactivated(() => {
   sceneViewActive = false;
-  closeWebXRPreview();
   scriptPersistence.clear();
   unregisterToolbar(toolbarOwner);
   webMcpLifecycle?.abort();
   webMcpRpc.cancel();
 });
 
-const prepareEditorClose = async () => {
+onBeforeRouteLeave(async (_to, _from, next) => {
+  if (!((await scriptDrawer.value?.resolveBeforeLeave()) ?? true)) {
+    next(false);
+    return;
+  }
+  const canLeave = await resolveUnsavedBeforeLeave();
+  if (canLeave) {
+    await unityPreview.close();
+    await scriptDrawer.value?.closeAfterNavigation();
+  }
+  next(canLeave);
+});
+onBeforeRouteUpdate(async (to, from) => {
+  if (to.query.id !== from.query.id || to.query.scope !== from.query.scope)
+    await unityPreview.close();
+});
+
+onBeforeRouteUpdate(async (to, from) => {
+  if (to.query.id === from.query.id && to.query.scope === from.query.scope)
+    return true;
   if (!((await scriptDrawer.value?.resolveBeforeLeave()) ?? true)) return false;
   if (!(await resolveUnsavedBeforeLeave())) return false;
-  closeWebXRPreview();
-  await unityPreview.close();
   await scriptDrawer.value?.closeAfterNavigation();
   return true;
-};
-
-useStudioEditorBridge({
-  kind: "scene",
-  id: () => id.value,
-  enabled: () => isStudioEditorEmbedRoute(route),
-  title: () => (verse.value?.id === id.value ? verse.value.name : undefined),
-  dirty: () => {
-    const scriptState = scriptDrawer.value?.getState();
-    return (
-      hasUnsavedChangesBeforeUnload.value ||
-      isSavingVersion.value ||
-      !!scriptState?.dirty ||
-      !!scriptState?.saving
-    );
-  },
-  prepareClose: prepareEditorClose,
-});
-onBeforeRouteLeave(async () => {
-  frameToPark = undefined;
-  if (!(await prepareEditorClose())) return false;
-  // Capture the outgoing owner here. useRoute() already points at the new
-  // page by the time onBeforeUnmount runs. A cancelled navigation parks nothing.
-  const documentId = editorInitialization.getDocumentId();
-  if (
-    documentId &&
-    initializedScope &&
-    initializedScope === sceneScope() &&
-    initializedSnapshot &&
-    editor.value &&
-    editorLoading.ready.value &&
-    !hasUnsavedChangesBeforeUnload.value &&
-    !isSavingVersion.value &&
-    !isPublishingVerse.value &&
-    !scriptPersistence.needsPersistence.value &&
-    !scriptDrawer.value?.getState().dirty
-  ) {
-    frameToPark = {
-      frame: editor.value,
-      scope: initializedScope,
-      session: getHostSessionId(),
-      documentId,
-      snapshot: initializedSnapshot,
-    };
-  }
-  return true;
-});
-onBeforeRouteUpdate((to, from) => {
-  frameToPark = undefined;
-  if (
-    to.query.id === from.query.id &&
-    to.query.scope === from.query.scope &&
-    to.query.studioEmbed === from.query.studioEmbed
-  )
-    return true;
-  return prepareEditorClose();
 });
 
 watch(toolbarStatus, (status) => {
@@ -3327,23 +2756,13 @@ watch(
 
 onBeforeUnmount(() => {
   sceneViewActive = false;
-  checkingFrame?.abort();
-  checkingFrame = null;
-  const retained =
-    frameToPark &&
-    frameToPark.frame === editor.value &&
-    frameToPark.session === getHostSessionId() &&
-    !hasUnsavedChangesBeforeUnload.value &&
-    !isSavingVersion.value &&
-    parkSceneFrame(frameToPark);
-  closeWebXRPreview();
   scriptPersistence.clear();
   editorInitialization.reset();
   webMcpLifecycle?.abort();
   webMcpLifecycle = null;
   webMcpRpc.cancel();
   editorContentReady.value = false;
-  if (!retained && editor.value) postStandardMessage("DESTROY");
+  postStandardMessage("DESTROY");
   unregisterToolbar(toolbarOwner);
   clearAutoSaveTimer();
   window.removeEventListener("message", handleMessage);
@@ -3361,8 +2780,7 @@ onBeforeUnmount(() => {
 .verse-scene {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--app-navbar-height, 60px));
-  height: calc(100dvh - var(--app-navbar-height, 60px));
+  height: calc(100vh - 60px);
   overflow: hidden;
 
   :deep(.el-container) {

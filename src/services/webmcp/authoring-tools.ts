@@ -4,7 +4,6 @@ import {
   type CreationLookup,
 } from "@/api/v1/authoring-create";
 import type { WebMcpTool } from "./model-context";
-import { takeSceneCreationApproval } from "./scene-plan-approval";
 import { validRevision, type WriteReceipt } from "@/api/v1/write-contract";
 import {
   createSceneNameTools,
@@ -362,15 +361,13 @@ export function createAuthoringTools(d: AuthoringDependencies): WebMcpTool[] {
     // Bind the picture itself, not its thumbnail or the resource row ID.
     return positive(resource.fileId);
   };
-  const run = async (draft: Draft, op: Operation, checkPlan?: () => void) => {
+  const run = async (draft: Draft, op: Operation) => {
     try {
-      const approved = await (checkPlan
-        ? true
-        : d.confirm(
-            draft.action === "create"
-              ? `新建${draft.kind === "scene" ? "场景" : "实体"}：${draft.name}\n${draft.description ?? ""}\n封面文件：${draft.imageId ?? "暂缺，创建后请补齐"}`
-              : `设置${draft.kind === "scene" ? "场景" : "实体"} #${draft.target!.id}「${draft.target!.name}」的封面\n原文件：${draft.target!.imageId ?? "无"} → 新文件：${draft.imageId}\n当前编辑器不会自动刷新，请保护未保存内容。`
-          ));
+      const approved = await d.confirm(
+        draft.action === "create"
+          ? `新建${draft.kind === "scene" ? "场景" : "实体"}：${draft.name}\n${draft.description ?? ""}\n封面文件：${draft.imageId ?? "暂缺，创建后请补齐"}`
+          : `设置${draft.kind === "scene" ? "场景" : "实体"} #${draft.target!.id}「${draft.target!.name}」的封面\n原文件：${draft.target!.imageId ?? "无"} → 新文件：${draft.imageId}\n当前编辑器不会自动刷新，请保护未保存内容。`
+      );
       if (!approved || !current(draft)) {
         op.status = "cancelled";
         return;
@@ -386,7 +383,6 @@ export function createAuthoringTools(d: AuthoringDependencies): WebMcpTool[] {
         op.status = "conflict";
         return;
       }
-      checkPlan?.();
       if (!current(draft)) {
         op.status = "cancelled";
         return;
@@ -680,7 +676,6 @@ export function createAuthoringTools(d: AuthoringDependencies): WebMcpTool[] {
         if (!draft || !current(draft)) throw new Error("草稿失效，请重新预览");
         if (operations.size >= MAX)
           throw new Error("本会话操作记录已满，请先核对结果后使用新标签页");
-        const checkPlan = takeSceneCreationApproval(input, id, draft.action);
         drafts.delete(id);
         const op: Operation = {
           operationId: id,
@@ -694,7 +689,7 @@ export function createAuthoringTools(d: AuthoringDependencies): WebMcpTool[] {
         };
         operations.set(id, op);
         persist();
-        void run(draft, op, checkPlan);
+        void run(draft, op);
         return publicOp(op);
       }
     ),

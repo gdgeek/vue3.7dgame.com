@@ -1,4 +1,3 @@
-// @vitest-environment-options {"url":"http://localhost:3001/"}
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 import { PluginLoader } from "@/plugin-system/core/PluginLoader";
@@ -64,36 +63,6 @@ describe("PluginLoader", () => {
       nowSpy.mockRestore();
     });
 
-    it.each([
-      ["http://localhost:3008/", true],
-      ["http://localhost:3017/prefabs", true],
-      ["/embedded", false],
-      ["http://localhost:3001/embedded", false],
-      ["http://localhost.example.com:3008/", false],
-      ["https://plugin.example.com/", false],
-    ])(
-      "isolates only local cross-port frames before navigating to %s",
-      async (url, isolate) => {
-        const manifest = createManifest({
-          url,
-          allowedOrigin: new URL(url, window.location.origin).origin,
-        });
-        const beforeNavigation = vi.fn((frame: HTMLIFrameElement) => {
-          expect(frame.hasAttribute("src")).toBe(false);
-          expect(frame.hasAttribute("credentialless")).toBe(isolate);
-        });
-        const { iframe } = await loader.load(
-          manifest.id,
-          manifest,
-          container,
-          undefined,
-          beforeNavigation
-        );
-        expect(beforeNavigation).toHaveBeenCalledOnce();
-        expect(new URL(iframe.src).origin).toBe(manifest.allowedOrigin);
-      }
-    );
-
     it("should set default sandbox attribute when manifest.sandbox is undefined", async () => {
       const manifest = createManifest({ sandbox: undefined });
       await loadMountedPlugin(loader, manifest, container);
@@ -138,7 +107,7 @@ describe("PluginLoader", () => {
       expect(result.pluginId).toBe("my-plugin");
       expect(result.iframe).toBeInstanceOf(HTMLIFrameElement);
       expect(result.origin).toBe(manifest.allowedOrigin);
-      expect(result.state).toBe("loading");
+      expect(result.state).toBe("active");
       expect(result.loadedAt).toBeGreaterThanOrEqual(before);
     });
 

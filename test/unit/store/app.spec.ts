@@ -94,30 +94,6 @@ describe("openSideBar()", () => {
 // toggleDevice
 // -----------------------------------------------------------------------
 describe("toggleDevice()", () => {
-  it("keeps a collapsed desktop preference when the mobile drawer opens", () => {
-    const app = useAppStore();
-    app.closeSideBar();
-    app.toggleDevice("desktop");
-    expect(app.sidebar.opened).toBe(false);
-    app.toggleDevice("mobile");
-    app.openSideBar();
-    app.toggleDevice("mobile");
-    expect(app.sidebar.opened).toBe(true);
-    app.toggleDevice("desktop");
-    expect(app.sidebar.opened).toBe(false);
-  });
-  it("does not leak mobile device state into other tabs or close the desktop sidebar", () => {
-    localStorage.setItem("device", "mobile");
-    const app = useAppStore();
-    expect(app.device).toBe("desktop");
-    app.openSideBar();
-    app.toggleDevice("mobile");
-    expect(app.sidebar.opened).toBe(false);
-    app.closeSideBar();
-    app.toggleDevice("desktop");
-    expect(app.sidebar.opened).toBe(true);
-  });
-
   it("changes device to mobile", () => {
     const store = useAppStore();
     store.toggleDevice("mobile");

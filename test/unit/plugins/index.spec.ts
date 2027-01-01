@@ -123,6 +123,9 @@ describe("plugins/index", () => {
     plugin.install({} as never);
 
     expect(hoisted.setupDirective.mock.invocationCallOrder[0]).toBeLessThan(
+      hoisted.setupRouter.mock.invocationCallOrder[0]
+    );
+    expect(hoisted.setupRouter.mock.invocationCallOrder[0]).toBeLessThan(
       hoisted.setupStore.mock.invocationCallOrder[0]
     );
     expect(hoisted.setupStore.mock.invocationCallOrder[0]).toBeLessThan(
@@ -130,9 +133,6 @@ describe("plugins/index", () => {
     );
     expect(hoisted.setupI18n.mock.invocationCallOrder[0]).toBeLessThan(
       hoisted.setupPermission.mock.invocationCallOrder[0]
-    );
-    expect(hoisted.setupPermission.mock.invocationCallOrder[0]).toBeLessThan(
-      hoisted.setupRouter.mock.invocationCallOrder[0]
     );
   });
 

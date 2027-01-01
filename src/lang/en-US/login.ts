@@ -2,12 +2,7 @@
 export default {
   login: {
     title: "Loading...",
-    officialLogin: "Sign in via WeChat Official Account",
-    miniSignInOrRegister: "WeChat Mini Program sign-in or registration",
-    miniRegistrationGuide:
-      "Scan with WeChat and check the domain and six-digit code on your phone. After confirming, select “Create account” if your WeChat is not linked to an account.",
-    miniRegistrationClosed:
-      "New accounts require the WeChat Mini Program. Registration is unavailable on this site. Sign in with an existing account or contact an administrator.",
+    register: "Platform Register/Login",
     h1: "Welcome!",
     h4: "Ready to get started?",
     registerHeroTitle: "Start Mixed Reality Creation",
@@ -17,6 +12,7 @@ export default {
     registerFeatureWorkspace: "Spatial Coding",
     registerFeatureAssets: "3D Building",
     registerFeaturePlugins: "Live Collaboration",
+    registerFormHint: "Fill in the details below to start creating.",
     registerSecurityHint:
       "Your account is encrypted and your privacy is protected carefully.",
     username: "Username",
@@ -25,55 +21,7 @@ export default {
     showPassword: "Show password",
     hidePassword: "Hide password",
     login: "Login",
-    miniLogin: "WeChat Mini Program login",
-    miniScanTip: "Scan with WeChat to open the 不加班AR打卡平台 Mini Program.",
-    miniScanned: "Code scanned. Confirm sign-in on your phone.",
-    miniVerify:
-      "Only confirm if the domain and six-digit code on your phone match the ones below.",
-    miniCancelled:
-      "Sign-in cancelled on your phone. Refresh the QR code to try again.",
-    miniFallback:
-      "We couldn’t match your account. Go back and sign in with the WeChat official account or your existing username and password.",
-    miniFallbackAccount:
-      "We couldn’t match your account. Go back and sign in with your existing username and password.",
-    miniBindFallback:
-      "This WeChat account is not yet linked to the development site.",
-    miniBindExistingOnly:
-      "You already have an account linked through the WeChat Official Account. Enter your original username and password to link it and sign in.",
-    miniBind: "Link existing account",
-    miniBindPassword: "Current password",
-    miniBindConsent:
-      "Only continue if you scanned with your own WeChat account. Linking lets you use it to sign in to this account.",
-    miniBindConfirm: "Link and sign in",
-    miniBindFailed:
-      "Could not link the account. Check your username and password, or sign in with your password.",
-    miniBindOwnerMismatch:
-      "This account does not match the development site account originally linked to your WeChat. Enter the original username and password.",
-    miniBindConflict:
-      "This WeChat account cannot be linked to the selected account. Sign in to your original account to check its links.",
-    miniBindWaitRescan: "Too many attempts. Scan again in {seconds} seconds.",
-    miniBindWait:
-      "Too many attempts. Submit again in {seconds} seconds using this scan.",
-    miniBindLimited:
-      "The service did not say when you can retry. Please scan again later.",
-    miniRegister: "Create account",
-    miniNewUsername: "New username",
-    miniRegisterConsent:
-      "Only continue if you scanned with your own WeChat account. Registration links it and signs you in. You can then sign in with WeChat.",
-    miniRegisterConfirm: "Register, link and sign in",
-    miniRegisterConflict:
-      "Could not register and link. Choose another username or link an existing account.",
-    miniRegisterRejected:
-      "Registration failed. Check username availability and password requirements, or link an existing account.",
-    miniUnavailable:
-      "We could not verify WeChat approval or account ownership. Sign in with your password.",
-    miniBindInvalidUser: "Enter a valid username of up to 255 characters.",
-    miniBindUncertain:
-      "We couldn’t verify the result. Try signing in with the username and password you just entered before trying again.",
-    miniPasswordLogin: "Back to password sign-in",
     loginCode: "Login Code",
-    loginCodeLoading: "Generating your login code…",
-    loginCodeFailed: "Unable to generate a login code. Please try again.",
     scanTip: "Please scan the QR code with your tablet to log in",
     loginCodeUsed: "This login code has been used. Please refresh the QR code.",
     loginCodeExpired:
@@ -105,13 +53,6 @@ export default {
     success: "Login Successful",
     error: "Form Validation Failed",
     invalidCredentials: "Incorrect username or password",
-    homeProfileRetryHint:
-      "Check your connection and try again without reloading the page.",
-    profileUnavailable: "Account details are unavailable",
-    retryProfileHint:
-      "We’ll retry when you’re back online. You can also retry now to continue to your page.",
-    profileInvalid:
-      "We couldn’t confirm your account details. Please sign in again.",
     loginFailed: "Login failed, please try again later",
     createAccount: "Create Account",
     repassword: "Confirm Password",

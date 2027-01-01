@@ -7,7 +7,7 @@ const bindings = new WeakMap<
   { handler: LongPressHandler; cleanup: () => void }
 >();
 const ignoredTargets =
-  ".card-checkbox, .card-action-group, .col-checkbox, .col-actions, button:not(.card-open), a, input, textarea, select, [role='button'], [contenteditable='true']";
+  ".card-checkbox, .card-action-group, .col-checkbox, .col-actions, button, a, input, textarea, select, [role='button'], [contenteditable='true']";
 
 function bind(el: HTMLElement, binding: DirectiveBinding<LongPressHandler>) {
   const handler = binding.value;
@@ -70,8 +70,7 @@ function bind(el: HTMLElement, binding: DirectiveBinding<LongPressHandler>) {
       timer = undefined;
       suppressClick = true;
       hideHint();
-      // The list can become inert while a pointer is already down.
-      if (!el.closest("[inert]")) state.handler?.();
+      state.handler?.();
     }, 1000);
   };
   const onMove = (event: PointerEvent) => {

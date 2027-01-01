@@ -1,4 +1,4 @@
-import { createVNode, render, type VNode } from "vue";
+import { createVNode, render, shallowReactive, type VNode } from "vue";
 import { useGlobalConfig, useZIndex } from "element-plus";
 import MessageConstructor from "./Message.vue";
 
@@ -16,72 +16,127 @@ export interface MessageOptions {
 
 type MessageInstance = {
   id: string;
+  vnode: VNode;
   vm: VNode["component"];
-  element: HTMLElement;
-  offset: number;
+  el: VNode["el"];
+  props: MessageOptions & { id: string; zIndex: number; offset: number };
 };
 
-const instances: MessageInstance[] = [];
+const instances = shallowReactive<MessageInstance[]>([]);
 let seed = 1;
 const { nextZIndex } = useZIndex(useGlobalConfig("zIndex", 2000));
-const observer =
-  typeof ResizeObserver === "undefined"
-    ? undefined
-    : new ResizeObserver(reposition);
 
-function reposition() {
-  let height = 0;
-  for (const instance of instances) {
-    instance.vm?.exposed?.positionAt?.(instance.offset + height);
-    height += (instance.element.offsetHeight || 48) + 12;
+const Message = (options: MessageOptions | string) => {
+  if (typeof options === "string") {
+    options = { message: options };
   }
-}
 
-function Message(input: MessageOptions | string) {
-  const options = typeof input === "string" ? { message: input } : input;
   const id = `message_${seed++}`;
-  const container = document.createElement("div");
-  const offset = options.offset ?? 20;
-  function close() {
-    const index = instances.findIndex((item) => item.id === id);
-    if (index === -1) return;
-    const [instance] = instances.splice(index, 1);
-    observer?.unobserve(instance.element);
-    instance.vm?.exposed?.close();
-    reposition();
-    options.onClose?.();
-  }
+  const userOnClose = options.onClose;
 
-  const vnode = createVNode(MessageConstructor, {
+  // Container for render
+  const container = document.createElement("div");
+
+  // Calculate vertical offset
+  let verticalOffset = options.offset || 20;
+  instances.forEach((inst) => {
+    verticalOffset += (inst.el?.offsetHeight || 48) + 16;
+  });
+
+  const props = {
     ...options,
     id,
-    // Share the overlay counter with the active drawer or dialog.
+    // Share the overlay counter so messages appear above the active drawer/dialog.
     zIndex: Math.max(nextZIndex(), options.zIndex ?? 0),
-    offset,
-    onClose: close,
-    onDestroy: () => render(null, container),
-  });
+    offset: verticalOffset, // Initial offset
+    onClose: () => {
+      close(id, userOnClose);
+    },
+    onDestroy: () => {
+      render(null, container);
+      // Remove container from DOM if it was appended (depends on implementation)
+    },
+  };
+
+  const vnode = createVNode(MessageConstructor, props);
+  vnode.appContext = Message._context || null;
+
+  // Render to container (this creates DOM nodes in container)
   render(vnode, container);
-  const element = vnode.el as HTMLElement;
-  document.body.appendChild(element);
-  instances.push({ id, vm: vnode.component, element, offset });
-  observer?.observe(element);
-  reposition();
-  return { close };
+
+  // Append the component's root element to body
+  // vnode.el is the DOM element of the component
+  if (vnode.el) {
+    document.body.appendChild(vnode.el as Node);
+  }
+
+  const instance = {
+    id,
+    vnode,
+    vm: vnode.component,
+    el: vnode.el,
+    props,
+  };
+
+  instances.push(instance);
+
+  return {
+    close: () => close(id, userOnClose),
+  };
+};
+
+function close(id: string, userOnClose?: () => void) {
+  const idx = instances.findIndex((inst) => inst.id === id);
+  if (idx === -1) return;
+
+  const instance = instances[idx];
+  if (!instance) return;
+
+  if (userOnClose) userOnClose();
+
+  // Call component close to trigger transition
+  instance.vm?.exposed?.close();
+
+  // Remove from instances array
+  instances.splice(idx, 1);
+
+  // Note: We are not implementing dynamic position updates (slide up) for this iteration
+  // to avoid complexity with Vue 3's non-reactive props in manual creation.
+  // The messages will simply disappear, which is acceptable for a first version.
 }
 
-function withType(type: MessageType) {
-  return (options: string | MessageOptions) =>
-    Message(
-      typeof options === "string"
-        ? { message: options, type }
-        : { ...options, type }
-    );
-}
+Message.success = (msg: string | MessageOptions) => {
+  const opts =
+    typeof msg === "string"
+      ? { message: msg, type: "success" }
+      : { ...msg, type: "success" };
+  return Message(opts as MessageOptions);
+};
 
-Message.success = withType("success");
-Message.warning = withType("warning");
-Message.info = withType("info");
-Message.error = withType("error");
+Message.warning = (msg: string | MessageOptions) => {
+  const opts =
+    typeof msg === "string"
+      ? { message: msg, type: "warning" }
+      : { ...msg, type: "warning" };
+  return Message(opts as MessageOptions);
+};
+
+Message.info = (msg: string | MessageOptions) => {
+  const opts =
+    typeof msg === "string"
+      ? { message: msg, type: "info" }
+      : { ...msg, type: "info" };
+  return Message(opts as MessageOptions);
+};
+
+Message.error = (msg: string | MessageOptions) => {
+  const opts =
+    typeof msg === "string"
+      ? { message: msg, type: "error" }
+      : { ...msg, type: "error" };
+  return Message(opts as MessageOptions);
+};
+
+Message._context = null;
 
 export default Message;

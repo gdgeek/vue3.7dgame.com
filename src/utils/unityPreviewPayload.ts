@@ -4,28 +4,6 @@ import {
   readUnityPreviewMetaLuaCode,
 } from "@/utils/unityPreviewLua";
 
-/** Saved scene passed to the Unity and WebXR preview runtimes. */
-export interface UnityPreviewPayload {
-  protocolVersion: 1;
-  source: string;
-  sceneType: "verse";
-  scene: {
-    id: number;
-    uuid: string | null;
-    name: string;
-    description: string;
-    data: unknown;
-  };
-  resources: unknown[];
-  metas: Record<string, unknown>[];
-  script: {
-    blockly: unknown;
-    lua: string;
-    javascript: string;
-    metasJavaScript: string;
-  };
-}
-
 export const UNITY_PREVIEW_VERSE_EXPAND =
   "id,name,description,data,metas,metas.code,metas.metaCode,resources,code,uuid,verseCode";
 
@@ -106,7 +84,7 @@ const atUnityPreviewField = (field: string, callback: () => void) => {
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-export const cloneForUnityPreview = <T>(value: T): T | null => {
+export const cloneForUnityPreview = (value: unknown): unknown => {
   try {
     return structuredClone(value);
   } catch {
@@ -382,9 +360,7 @@ export const rewriteUnityPreviewUrls = (
   );
 };
 
-export const normalizeUnityPreviewMetas = (
-  metas: unknown
-): Record<string, unknown>[] => {
+export const normalizeUnityPreviewMetas = (metas: unknown): unknown[] => {
   if (!Array.isArray(metas)) return [];
 
   return metas.map((meta) => {

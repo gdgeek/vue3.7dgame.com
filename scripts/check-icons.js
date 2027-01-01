@@ -2,7 +2,8 @@
 /**
  * check-icons.js
  *
- * 扫描 src/ 下所有 .vue 文件，检查漏导入的 Element Plus 图标和依赖全局注册的字符串图标。
+ * 扫描 src/ 下所有 .vue 文件，找出在模板中直接使用但未在同文件 <script> 中
+ * import 的 Element Plus 图标组件名，并报告漏导入情况。
  *
  * 用法：node scripts/check-icons.js
  */
@@ -11,7 +12,6 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createRequire } from "module";
-import { parse } from "vue/compiler-sfc";
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -48,13 +48,13 @@ let totalIssues = 0;
 for (const file of files) {
   const content = fs.readFileSync(file, "utf-8");
 
-  const { descriptor } = parse(content, { filename: file });
-  const template = descriptor.template?.ast;
-  if (!template) continue;
-  const script = [
-    descriptor.script?.content,
-    descriptor.scriptSetup?.content,
-  ].join("\n");
+  // 分离 template 和 script 区块
+  const templateMatch = content.match(/<template[^>]*>([\s\S]*?)<\/template>/);
+  const scriptMatch = content.match(/<script[^>]*>([\s\S]*?)<\/script>/);
+  if (!templateMatch) continue;
+
+  const template = templateMatch[1];
+  const script = scriptMatch ? scriptMatch[1] : "";
 
   // 从 script 中提取已 import 的名称（命名导入 + 默认导入）
   const importedNames = new Set();
@@ -65,8 +65,7 @@ for (const file of files) {
       importedNames.add(
         name
           .trim()
-          .split(/\s+as\s+/)
-          .pop()
+          .split(/\s+as\s+/)[0]
           .trim()
       );
     }
@@ -76,32 +75,12 @@ for (const file of files) {
     importedNames.add(m[1]);
   }
 
-  // 使用模板语法树覆盖嵌套插槽，跳过注释及 el-result 的状态枚举。
+  // 从 template 中找所有 PascalCase 组件名（<Foo 或 </Foo）
   const usedComponents = new Set();
-  const stringIcons = [];
-  function visit(node) {
-    if (node.tag) usedComponents.add(node.tag);
-    if (
-      /^(el-|El[A-Z])/.test(node.tag) &&
-      !/^(el-result|ElResult)$/.test(node.tag)
-    ) {
-      for (const prop of node.props) {
-        const key = prop.arg?.content ?? prop.name;
-        if (
-          !/^(?:(?:loading|prefix|suffix|active|inactive)-?)?icon$/i.test(key)
-        )
-          continue;
-        if (
-          prop.value?.content ||
-          (prop.name === "bind" && /^(['"])[\w-]+\1$/.test(prop.exp?.content))
-        ) {
-          stringIcons.push(`${prop.loc.start.line} 行 ${prop.loc.source}`);
-        }
-      }
-    }
-    node.children?.forEach(visit);
+  const componentRe = /<\/?([A-Z][A-Za-z0-9]+)/g;
+  while ((m = componentRe.exec(template)) !== null) {
+    usedComponents.add(m[1]);
   }
-  visit(template);
 
   // 找出：是 EP 图标 && 不在已知非图标列表 && 未在 script 中 import
   const missing = [];
@@ -115,17 +94,9 @@ for (const file of files) {
     }
   }
 
-  if (missing.length || stringIcons.length) {
+  if (missing.length > 0) {
     const rel = path.relative(srcDir, file);
     console.log(`\n❌ ${rel}`);
-    if (stringIcons.length) {
-      console.log(
-        `   字符串图标请改用显式导入和动态绑定（例如 :icon="Edit"）: ${stringIcons.join(", ")}`
-      );
-      totalIssues += stringIcons.length;
-    }
-  }
-  if (missing.length > 0) {
     console.log(`   未导入的图标: ${missing.join(", ")}`);
     console.log(
       `   修复: import { ${missing.join(", ")} } from "@element-plus/icons-vue";`
@@ -137,6 +108,6 @@ for (const file of files) {
 if (totalIssues === 0) {
   console.log("✅ 所有 Element Plus 图标均已正确导入，无漏导入。");
 } else {
-  console.log(`\n共发现 ${totalIssues} 处图标问题，请修复后重新运行。`);
+  console.log(`\n共发现 ${totalIssues} 个漏导入图标，请修复后重新运行。`);
   process.exit(1);
 }

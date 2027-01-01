@@ -32,18 +32,6 @@ describe("Resources API", () => {
   // getResources — base function
   // -----------------------------------------------------------------------
   describe("getResources()", () => {
-    it("forwards cancellation to the HTTP client without changing query parameters", async () => {
-      const { signal } = new AbortController();
-      await resourcesApi.getAudios("-created_at", "", 2, 24, signal);
-      await resourcesApi.getPicture(3, undefined, signal);
-      const [list, detail] = request.mock.calls.map(([config]) => config);
-      expect(list.signal).toBe(signal);
-      expect(detail.signal).toBe(signal);
-      expect(list.url).toContain("per-page=24");
-      expect(detail.url).toContain("expand=image%2Cfile%2Cauthor");
-      expect(detail.url).not.toContain("signal");
-    });
-
     it("calls GET /v1/resources with type query param", async () => {
       await resourcesApi.getResources("voxel");
       const url: string = request.mock.calls[0][0].url;

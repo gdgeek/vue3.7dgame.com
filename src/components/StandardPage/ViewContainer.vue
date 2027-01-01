@@ -1,23 +1,11 @@
 <template>
-  <div class="view-container" :aria-busy="loading">
-    <div v-if="loadFailed && !loading" role="alert" class="content-reveal">
-      <EmptyState
-        :icon="['fas', 'arrows-rotate']"
-        :text="$t('tools.listFailed')"
-        :hint="$t('tools.listHint')"
-        :action-text="$t('tools.retry')"
-        @action="emit('retry')"
-      ></EmptyState>
-    </div>
+  <div class="view-container">
     <!-- Grid Mode -->
     <div
-      v-else-if="viewMode === 'grid'"
+      v-if="viewMode === 'grid'"
       class="grid-view"
-      :inert="loading || undefined"
       @load.capture="refreshWaterfall"
     >
-      <!-- A positive delay defers the library's pre-flush measurement until
-           Vue has replaced the rows, even when no thumbnail will fire load. -->
       <Waterfall
         v-if="items && items.length > 0"
         ref="waterfallRef"
@@ -26,9 +14,6 @@
         :breakpoints="breakpoints"
         :gutter="cardGutter"
         :has-around-gutter="false"
-        :delay="1"
-        :pos-duration="0"
-        :animation-cancel="true"
         backgroundColor="transparent"
       >
         <template #default="{ item }">
@@ -38,22 +23,15 @@
     </div>
 
     <!-- List Mode: Modern card-based rows -->
-    <div
-      v-else-if="viewMode === 'list'"
-      class="list-view"
-      :inert="loading || undefined"
-    >
-      <div
-        v-if="items && items.length > 0"
-        class="list-container content-reveal"
-      >
+    <div v-else-if="viewMode === 'list'" class="list-view">
+      <div v-if="items && items.length > 0" class="list-container">
         <!-- List Header -->
         <div class="list-header">
           <slot name="list-header">
             <div class="col-checkbox"></div>
-            <div class="col-name">{{ $t("common.name") }}</div>
-            <div class="col-size">{{ $t("ui.size") }}</div>
-            <div class="col-date">{{ $t("verse.listPage.modifiedDate") }}</div>
+            <div class="col-name">名称</div>
+            <div class="col-size">大小</div>
+            <div class="col-date">修改日期</div>
             <div class="col-actions"></div>
           </slot>
         </div>
@@ -63,15 +41,16 @@
             v-for="(item, index) in items"
             :key="item.id || index"
             v-long-press="
-              !loading &&
-              (typeof longPressEnabled === 'function'
-                ? longPressEnabled(item)
-                : longPressEnabled)
+              (
+                typeof longPressEnabled === 'function'
+                  ? longPressEnabled(item)
+                  : longPressEnabled
+              )
                 ? () => emit('row-long-press', item)
                 : undefined
             "
             class="list-row"
-            @click="!loading && emit('row-click', item)"
+            @click="emit('row-click', item)"
           >
             <slot name="list-item" :item="item" :index="index">
               <!-- Default list row fallback -->
@@ -80,16 +59,16 @@
               </div>
               <div class="col-name">
                 <div class="item-thumb">
-                  <ThumbnailImage
-                    :src="item.image?.url && toHttps(item.image.url)"
+                  <img
+                    v-if="item.image?.url"
+                    :src="toHttps(item.image.url)"
                     :alt="item.name || item.title"
-                  >
-                    <div class="thumb-placeholder">
-                      <font-awesome-icon
-                        :icon="['fas', 'image']"
-                      ></font-awesome-icon>
-                    </div>
-                  </ThumbnailImage>
+                  />
+                  <div v-else class="thumb-placeholder">
+                    <font-awesome-icon
+                      :icon="['fas', 'image']"
+                    ></font-awesome-icon>
+                  </div>
                 </div>
                 <span class="item-name">{{
                   item.name || item.title || "—"
@@ -115,40 +94,16 @@
 
     <!-- Empty state -->
     <div
-      v-if="!loading && !loadFailed && showEmpty && !items?.length"
-      class="empty-state content-reveal"
-      role="status"
+      v-if="!loading && showEmpty && (!items || items.length === 0)"
+      class="empty-state"
     >
-      <EmptyState
-        v-if="filtered"
-        :icon="['fas', 'magnifying-glass']"
-        :text="$t('tools.noResults')"
-        :hint="$t('tools.noResultsHint')"
-      ></EmptyState>
-      <slot v-else name="empty">
-        <el-empty :description="emptyText || $t('common.noData')"></el-empty>
+      <slot name="empty">
+        <el-empty :description="emptyText || '暂无数据'"></el-empty>
       </slot>
     </div>
 
     <!-- Loading skeleton -->
-    <div
-      v-if="loading"
-      role="status"
-      class="list-loading"
-      :class="{ 'is-refreshing': items?.length }"
-      :aria-label="$t('tools.loading')"
-    >
-      <span v-if="items?.length" class="refresh-label">{{
-        $t("tools.loading")
-      }}</span>
-      <CollectionSkeleton
-        v-else
-        :mode="viewMode"
-        :card-width="cardWidth"
-        :gutter="cardGutter"
-        :breakpoints="breakpoints"
-      ></CollectionSkeleton>
-    </div>
+    <el-skeleton v-if="loading" :rows="8" animated></el-skeleton>
   </div>
 </template>
 
@@ -167,10 +122,7 @@
     } = Record<string, unknown>
   "
 >
-import ThumbnailImage from "./ThumbnailImage.vue";
-import { computed, onBeforeUnmount, ref } from "vue";
-import CollectionSkeleton from "./CollectionSkeleton.vue";
-import EmptyState from "./EmptyState.vue";
+import { computed, nextTick, ref } from "vue";
 import { Waterfall } from "vue-waterfall-plugin-next";
 import "vue-waterfall-plugin-next/dist/style.css";
 import type { ViewMode } from "./types";
@@ -181,8 +133,6 @@ interface Props {
   items: T[] | null;
   viewMode?: ViewMode;
   loading?: boolean;
-  loadFailed?: boolean;
-  filtered?: boolean;
   showEmpty?: boolean;
   emptyText?: string;
   cardWidth?: number;
@@ -202,24 +152,14 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const emit = defineEmits<{
-  (e: "retry"): void;
   (e: "row-click", item: T): void;
   (e: "row-long-press", item: T): void;
 }>();
 
 const waterfallRef = ref<{ renderer: () => void } | null>(null);
-let frame: number | undefined;
 const refreshWaterfall = () => {
-  if (frame !== undefined) return;
-  const owner = waterfallRef.value;
-  frame = requestAnimationFrame(() => {
-    frame = undefined;
-    if (owner === waterfallRef.value) owner?.renderer();
-  });
+  nextTick(() => waterfallRef.value?.renderer?.());
 };
-onBeforeUnmount(() => {
-  if (frame !== undefined) cancelAnimationFrame(frame);
-});
 
 const breakpoints = computed(() => {
   if (props.breakpoints) return props.breakpoints;
@@ -243,7 +183,6 @@ const formatSize = (bytes?: number) => {
 const formatDate = (dateStr?: string) => {
   if (!dateStr) return "—";
   const d = new Date(dateStr);
-  if (!Number.isFinite(d.getTime())) return "—";
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
@@ -253,59 +192,20 @@ const formatDate = (dateStr?: string) => {
 
 <style scoped lang="scss">
 .view-container {
-  position: relative;
   container: resource-collection / inline-size;
   min-width: 0;
-  min-height: min(300px, 45dvh);
+  min-height: 300px;
 }
 
-.grid-view,
-.list-view {
+.grid-view {
   width: 100%;
-
-  &[inert] {
-    pointer-events: none;
-    opacity: 0.5;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .grid-view,
-  .list-view {
-    transition: opacity 120ms ease-out;
-  }
-
-  .grid-view :deep(.waterfall-card) {
-    animation: workspace-reveal var(--content-enter-time)
-      var(--content-enter-ease);
-  }
-}
-
-.list-loading {
-  pointer-events: none;
-
-  &.is-refreshing {
-    position: absolute;
-    inset: 0;
-    padding: 16px;
-    text-align: center;
-  }
-}
-
-.refresh-label {
-  position: sticky;
-  top: calc(var(--app-navbar-height, 60px) + 12px);
-  display: inline-flex;
-  padding: 6px 12px;
-  font-size: var(--font-size-sm, 13px);
-  color: var(--text-secondary);
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-full, 999px);
-  box-shadow: var(--shadow-sm);
 }
 
 // ===== List Mode - Modern Card Design =====
+.list-view {
+  width: 100%;
+}
+
 .list-container {
   width: 100%;
   overflow: hidden;
@@ -337,7 +237,7 @@ const formatDate = (dateStr?: string) => {
   cursor: pointer;
   background: var(--bg-card, #fff);
   border-bottom: var(--border-width, 1px) solid var(--border-color, #e2e8f0);
-  transition: background-color var(--transition-fast, 0.15s ease);
+  transition: all var(--transition-fast, 0.15s ease);
 
   &.supports-long-press {
     -webkit-touch-callout: none;
@@ -462,6 +362,10 @@ const formatDate = (dateStr?: string) => {
   }
 }
 
+.empty-state {
+  padding: 60px 0;
+}
+
 // Responsive adjustments
 @media (width <= 768px) {
   .list-header,
@@ -494,15 +398,6 @@ const formatDate = (dateStr?: string) => {
     grid-template-columns: 24px minmax(0, 1fr) 32px;
     gap: var(--spacing-sm, 8px) 12px;
     padding: var(--spacing-md, 16px);
-
-    &:has(> .col-checkbox:empty) {
-      grid-template-columns: 0 minmax(0, 1fr) 32px;
-      column-gap: 0;
-
-      :deep(.col-checkbox) {
-        display: none;
-      }
-    }
 
     :deep(.col-checkbox) {
       grid-row: 1;

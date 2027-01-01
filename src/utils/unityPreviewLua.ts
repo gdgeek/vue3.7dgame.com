@@ -42,13 +42,11 @@ const readFirstString = (...values: unknown[]): string => {
 const readCodeObjectValue = (
   value: unknown,
   language: "lua" | "js"
-): string | undefined => {
+): string => {
   if (typeof value === "string") return value;
-  if (!isRecord(value)) return undefined;
-  // Missing relations may fall through to metaCode. Keep deliberate empty scripts.
-  return [value[language], value.script, value.code].find(
-    (v): v is string => typeof v === "string"
-  );
+  if (!isRecord(value)) return "";
+
+  return readFirstString(value[language], value.script, value.code);
 };
 
 export const readUnityPreviewMetaLuaCode = (meta: unknown): string => {

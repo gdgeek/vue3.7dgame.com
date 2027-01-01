@@ -83,20 +83,6 @@ describe("User API", () => {
       );
     });
 
-    it.each([
-      { response: { status: 502 } },
-      { response: { status: 503 } },
-      { response: { status: 504 } },
-      { response: { status: 409 } },
-      { response: { status: 404, data: null } },
-      { response: { status: 404, data: "missing" } },
-      { message: "timeout" },
-    ])("does not resubmit an unconfirmed profile write (%j)", async (error) => {
-      request.mockRejectedValueOnce(error);
-      await expect(putUserData({ nickname: "Alice" })).rejects.toBe(error);
-      expect(request).toHaveBeenCalledTimes(1);
-    });
-
     it("does not log profile payloads", async () => {
       const { logger } = await import("@/utils/logger");
       request.mockResolvedValue({ data: {} });
@@ -127,9 +113,6 @@ describe("User API", () => {
           skipErrorMessage: true,
         })
       );
-      const key = request.mock.calls[0][0].headers["Idempotency-Key"];
-      expect(key).toBeTruthy();
-      expect(request.mock.calls[1][0].headers["Idempotency-Key"]).toBe(key);
       expect(request).toHaveBeenNthCalledWith(
         2,
         expect.objectContaining({

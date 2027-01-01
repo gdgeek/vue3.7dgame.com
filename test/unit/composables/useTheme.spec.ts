@@ -58,56 +58,7 @@ describe("useTheme", () => {
     ));
   });
 
-  it("切换标准主题后保留之前的日间自定义颜色，并移除旧主题样式", async () => {
-    const { nextTick } = await import("vue");
-    const { setTheme, setCustomPrimaryColor } = useTheme();
-    const css = document.documentElement.style;
-    setTheme("modern-blue");
-    setCustomPrimaryColor("#845411");
-    setTheme("deep-space");
-    await nextTick();
-    setTheme("standard");
-    await nextTick();
-    expect(localStorage.getItem("appTheme")).toBe("standard");
-    expect(document.body.dataset.theme).toBe("standard");
-    expect(document.body.classList.contains("theme-standard")).toBe(true);
-    expect(document.documentElement.classList.contains("dark")).toBe(false);
-    expect(document.body.classList.contains("theme-deep-space")).toBe(false);
-    expect(css.getPropertyValue("--primary-color")).toBe("#202020");
-    expect(css.getPropertyValue("--el-color-primary")).toBe("#202020");
-    expect(css.getPropertyValue("--sidebar-width")).toBe("240px");
-    setTheme("modern-blue");
-    await nextTick();
-    expect(document.body.classList.contains("theme-standard")).toBe(false);
-    expect(css.getPropertyValue("--primary-color")).toBe("#845411");
-    setCustomPrimaryColor(null);
-  });
-
   // ── Computed properties ──────────────────────────────────────────────────
-
-  it("以浅色自定义按钮替换日间主色时保留正文、背景、提示色和悬停对比", () => {
-    const { setTheme, setCustomPrimaryColor, currentColors } = useTheme();
-    setTheme("modern-blue");
-    const css = document.documentElement.style;
-    setCustomPrimaryColor("#FFF392");
-    expect(currentColors.value).toMatchObject({
-      primary: "#FFF392",
-      textPrimary: defaultTheme.colors.textPrimary,
-      bgPage: defaultTheme.colors.bgPage,
-      success: defaultTheme.colors.success,
-      textInverse: "#000000",
-    });
-    expect(css.getPropertyValue("--primary-ink")).toBe(
-      defaultTheme.colors.textPrimary
-    );
-    setTheme("cyber-tech");
-    expect(css.getPropertyValue("--primary-ink")).toBe("");
-    expect(currentColors.value).toEqual(getTheme("cyber-tech")!.colors);
-    setTheme("modern-blue");
-    setCustomPrimaryColor(null);
-    expect(currentColors.value).toEqual(defaultTheme.colors);
-    expect(css.getPropertyValue("--primary-ink")).toBe("");
-  });
 
   describe("computed properties", () => {
     it("currentTheme 返回默认主题", () => {

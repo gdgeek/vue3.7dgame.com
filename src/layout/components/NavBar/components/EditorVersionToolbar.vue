@@ -19,10 +19,8 @@ import { computed, defineAsyncComponent, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
-  faArrowUpFromBracket,
   faCode,
   faCube,
-  faFloppyDisk,
   faLayerGroup,
   faPlay,
   faClockRotateLeft,
@@ -33,7 +31,6 @@ import EditorActionGroup, {
 } from "@/components/EditorActionGroup.vue";
 import { useEditorVersionToolbar } from "@/composables/useEditorVersionToolbar";
 
-const props = defineProps<{ studioEmbedded?: boolean }>();
 const EntityInfoDialog = defineAsyncComponent(
   () => import("@/components/Meta/EntityInfoDialog.vue")
 );
@@ -61,8 +58,6 @@ const {
   runPreview,
   openScript,
   openPublications,
-  canRunStudioWrite,
-  runStudioWrite,
 } = useEditorVersionToolbar();
 const loadingState = computed(
   () =>
@@ -70,9 +65,6 @@ const loadingState = computed(
       loading: false,
       blocked: false,
     }
-);
-const preparingWebXR = computed(
-  () => editorVersionToolbarState.isPreparingWebXR?.() ?? false
 );
 const sceneInfoButtonClass = computed(() =>
   isSceneEditor.value && editorVersionToolbarState.status === "dirty"
@@ -85,32 +77,6 @@ const entityInfoButtonClass = computed(() =>
     : "toolbar-entry-btn toolbar-entry-btn--entity-info"
 );
 const actions = computed<EditorAction[]>(() => [
-  ...(props.studioEmbedded && editorVersionToolbarState.onSave
-    ? [
-        {
-          id: "studio-save",
-          label: t("common.button.save"),
-          icon: faFloppyDisk,
-          class: "toolbar-entry-btn",
-          onClick: () => runStudioWrite("save"),
-          loading: editorVersionToolbarState.pendingStudioWrite === "save",
-          disabled: !canRunStudioWrite(),
-        },
-      ]
-    : []),
-  ...(props.studioEmbedded && editorVersionToolbarState.onPublish
-    ? [
-        {
-          id: "studio-publish",
-          label: t("verse.view.sceneEditor.publishScene"),
-          icon: faArrowUpFromBracket,
-          class: "toolbar-entry-btn",
-          onClick: () => runStudioWrite("publish"),
-          loading: editorVersionToolbarState.pendingStudioWrite === "publish",
-          disabled: !canRunStudioWrite(),
-        },
-      ]
-    : []),
   ...(isSceneEditor.value
     ? [
         {
@@ -151,22 +117,18 @@ const actions = computed<EditorAction[]>(() => [
     ? [
         {
           id: "run",
-          label: editorVersionToolbarState.isPreparingWebXR
-            ? t("verse.toolbar.webxr")
-            : t(
-                isSceneEditor.value
-                  ? "verse.toolbar.run"
-                  : "common.unityPreview.entry"
-              ),
-          tooltip: editorVersionToolbarState.isPreparingWebXR
-            ? t("verse.toolbar.webxr")
-            : t("common.unityPreview.entry"),
+          label: t(
+            isSceneEditor.value
+              ? "verse.toolbar.run"
+              : "common.unityPreview.entry"
+          ),
+          tooltip: t("common.unityPreview.entry"),
           icon: faPlay,
           primary: true,
           class: "toolbar-entry-btn toolbar-entry-btn--run",
           onClick: runPreview,
-          loading: loadingState.value.loading || preparingWebXR.value,
-          disabled: loadingState.value.blocked || preparingWebXR.value,
+          loading: loadingState.value.loading,
+          disabled: loadingState.value.blocked,
         },
       ]
     : []),

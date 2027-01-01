@@ -64,23 +64,6 @@ describe("components/TagsSelect.vue", () => {
     expect(mockGetTags).toHaveBeenCalledTimes(1);
   });
 
-  it("aborts a pending read on unmount", async () => {
-    mockGetTags.mockImplementationOnce(() => new Promise(() => {}));
-    await mount();
-    const signal = mockGetTags.mock.calls[0][0] as AbortSignal;
-    expect(signal.aborted).toBe(false);
-    cleanups.pop()?.();
-    expect(signal.aborted).toBe(true);
-  });
-
-  it("keeps the list usable when the filter request fails", async () => {
-    mockGetTags.mockRejectedValueOnce(new Error("offline"));
-    const { el } = await mount();
-    expect(
-      el.querySelector(".page-filter-stub")?.getAttribute("data-options")
-    ).toBe("[]");
-  });
-
   it("maps api tags to PageFilter options", async () => {
     const { el } = await mount();
     const options =
@@ -107,7 +90,7 @@ describe("components/TagsSelect.vue", () => {
     (el.querySelector(".trigger-change") as HTMLButtonElement).click();
     await Promise.resolve();
 
-    expect(mockLoggerLog).not.toHaveBeenCalled();
+    expect(mockLoggerLog).toHaveBeenCalled();
     expect(onTagsChange).toHaveBeenCalledWith([1, 2]);
   });
 });

@@ -7,7 +7,6 @@ import type {
 import VerseScript from "@/views/verse/script.vue";
 
 const mocks = vi.hoisted(() => ({
-  sessionVersion: vi.fn(() => 1),
   getVerse: vi.fn(),
   putVerseCode: vi.fn(),
   takePhoto: vi.fn(),
@@ -25,9 +24,6 @@ const mocks = vi.hoisted(() => ({
   openPreview: vi.fn(),
 }));
 const route = reactive({ name: "Script", query: { id: "7" } });
-vi.mock("@/services/auth/authClient", () => ({
-  default: { getSessionVersion: mocks.sessionVersion },
-}));
 vi.mock("vue-router", () => ({
   useRoute: () => route,
   useRouter: () => ({ push: vi.fn() }),
@@ -176,8 +172,7 @@ function createBase(options: UseScriptEditorBaseOptions) {
     clearDraftHistory: vi.fn(),
     restoreDraftVersion: vi.fn(),
     reloadEditorFrame: vi.fn(),
-    editorTransportReady: ref(false),
-    editorInitFailed: ref(false),
+    handleEditorFrameLoad: vi.fn(),
     decompressBlockly: (value: string) => value,
     isReady: () => true,
     copyCode: vi.fn(),
@@ -192,17 +187,10 @@ function mountScript(
   const saved = vi.fn();
   const root = document.createElement("div");
   document.body.appendChild(root);
-  const drawerOpen = ref(true);
-  const editor = ref<InstanceType<typeof VerseScript>>();
-  const app = createApp({
-    render: () =>
-      h(VerseScript, {
-        ...props,
-        beforePublish,
-        onSaved: saved,
-        ref: editor,
-        drawerOpen: drawerOpen.value,
-      }),
+  const app = createApp(VerseScript, {
+    ...props,
+    beforePublish,
+    onSaved: saved,
   });
   app.config.globalProperties.$t = (key: string) => key;
   app.config.warnHandler = () => {};
@@ -225,8 +213,7 @@ function mountScript(
     "FontAwesomeIcon",
   ])
     app.component(name, passthrough);
-  app.mount(root);
-  const vm = editor.value as unknown as {
+  const vm = app.mount(root) as unknown as {
     save: () => Promise<void>;
     needsPersistence: boolean;
     ownerRevision: string | null;
@@ -239,11 +226,10 @@ function mountScript(
     root.remove();
   };
   cleanups.push(unmount);
-  return { root, vm, saved, unmount, drawerOpen, base: bases.at(-1)! };
+  return { vm, saved, unmount, base: bases.at(-1)! };
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.sessionVersion.mockReturnValue(1);
   route.query.id = "7";
   bases.length = 0;
   mocks.getVerse.mockImplementation(async (id: number) => ({
@@ -267,201 +253,6 @@ afterEach(() => {
     .splice(0)
     .reverse()
     .forEach((cleanup) => cleanup());
-});
-
-describe("scene script readiness", () => {
-  it("suspends tools and revalidates before reusing the same connected Blockly document", async () => {
-    const registration = new AbortController();
-    mocks.registerVerseTools.mockReturnValueOnce(registration);
-    const { root, base, drawerOpen } = mountScript(undefined, {
-      embedded: true,
-      verseId: 7,
-    });
-    await flushAsync();
-    base.editorContentReady.value = true;
-    await flushAsync();
-    const frame = root.querySelector("iframe")!;
-    expect(mocks.registerVerseTools).toHaveBeenCalledOnce();
-    drawerOpen.value = false;
-    await flushAsync();
-    expect(registration.signal.aborted).toBe(true);
-    expect(mocks.useBase.mock.calls[0][0].enabled()).toBe(false);
-    expect(mocks.getVerse).toHaveBeenCalledOnce();
-    const read = deferred<{ data: ReturnType<typeof savedVerse> }>();
-    mocks.getVerse.mockReturnValueOnce(read.promise);
-    drawerOpen.value = true;
-    await flushAsync();
-    expect(mocks.getVerse).toHaveBeenCalledTimes(2);
-    expect(frame.hasAttribute("inert")).toBe(true);
-    expect(root.querySelector(".editor-loading-overlay")).toBeNull();
-    expect(mocks.registerVerseTools).toHaveBeenCalledOnce();
-    read.resolve({ data: savedVerse() });
-    await flushAsync();
-    expect(root.querySelector("iframe")).toBe(frame);
-    expect(frame.hasAttribute("inert")).toBe(false);
-    expect(base.beginEditorSession).toHaveBeenCalledOnce();
-    expect(base.reloadEditorFrame).not.toHaveBeenCalled();
-    expect(mocks.registerVerseTools).toHaveBeenCalledTimes(2);
-  });
-  it.each(["session", "frame"])(
-    "discards a hidden workspace after a %s change",
-    async (change) => {
-      const { root, base, drawerOpen } = mountScript(undefined, {
-        embedded: true,
-        verseId: 7,
-      });
-      await flushAsync();
-      base.editorContentReady.value = true;
-      await flushAsync();
-      const frame = root.querySelector("iframe")!;
-      drawerOpen.value = false;
-      await flushAsync();
-      if (change === "frame") frame.dispatchEvent(new Event("load"));
-      else mocks.sessionVersion.mockReturnValue(2);
-      await flushAsync();
-      expect(mocks.getVerse).toHaveBeenCalledOnce();
-      drawerOpen.value = true;
-      await flushAsync();
-      expect(mocks.getVerse).toHaveBeenCalledTimes(2);
-      expect(base.beginEditorSession).toHaveBeenCalledTimes(2);
-    }
-  );
-  it.each([
-    { serverRevision: nextRevision },
-    { verseCode: { blockly: '{"fresh":true}', lua: "", js: "" } },
-    { editable: false },
-    { data: { children: { modules: [] } } },
-  ])("builds a fresh session on changed server inputs %o", async (change) => {
-    const { base, drawerOpen } = mountScript(undefined, {
-      embedded: true,
-      verseId: 7,
-    });
-    await flushAsync();
-    base.editorContentReady.value = true;
-    drawerOpen.value = false;
-    await flushAsync();
-    mocks.getVerse.mockResolvedValueOnce({
-      data: { ...savedVerse(), ...change },
-    });
-    drawerOpen.value = true;
-    await flushAsync();
-    expect(base.beginEditorSession).toHaveBeenCalledTimes(2);
-  });
-  it("removes the retained frame when the permission check fails and retries from server data", async () => {
-    const { root, base, drawerOpen } = mountScript(undefined, {
-      embedded: true,
-      verseId: 7,
-    });
-    await flushAsync();
-    base.editorContentReady.value = true;
-    drawerOpen.value = false;
-    await flushAsync();
-    mocks.getVerse.mockRejectedValueOnce(new Error("access revoked"));
-    drawerOpen.value = true;
-    await flushAsync();
-    expect(root.querySelector("iframe")).toBeNull();
-    expect(mocks.useBase.mock.calls[0][0].enabled()).toBe(false);
-    root
-      .querySelector<HTMLButtonElement>(".editor-loading-overlay button")!
-      .click();
-    await flushAsync();
-    expect(base.beginEditorSession).toHaveBeenCalledTimes(2);
-    expect(mocks.getVerse).toHaveBeenCalledTimes(3);
-  });
-  it("does not mount a blank editor before the correct script arrives", async () => {
-    const first = deferred<{ data: ReturnType<typeof savedVerse> }>();
-    mocks.getVerse.mockReturnValueOnce(first.promise);
-    const { root, base } = mountScript();
-    await flushAsync();
-    const signal = mocks.getVerse.mock.calls[0][3] as AbortSignal;
-    expect(root.querySelector("iframe")).toBeNull();
-    route.query.id = "8";
-    await flushAsync();
-    expect(signal.aborted).toBe(true);
-    expect(base.beginEditorSession).toHaveBeenCalledOnce();
-    expect(base.beginEditorSession).toHaveBeenCalledWith(
-      expect.anything(),
-      "verse:8"
-    );
-    first.resolve({ data: savedVerse(7) });
-    await flushAsync();
-    expect(base.beginEditorSession).toHaveBeenCalledOnce();
-    const frame = root.querySelector("iframe")!;
-    expect(frame.hasAttribute("inert")).toBe(true);
-    base.editorTransportReady.value = true;
-    await nextTick();
-    expect(frame.hasAttribute("inert")).toBe(true);
-    base.editorContentReady.value = true;
-    await nextTick();
-    expect(frame.hasAttribute("inert")).toBe(false);
-    expect(root.querySelector(".editor-loading-overlay")).toBeNull();
-  });
-
-  it("recovers from a failed data read and never starts a session with a wrong owner", async () => {
-    mocks.getVerse
-      .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({ data: savedVerse(99) });
-    const { root, base } = mountScript();
-    await flushAsync();
-    for (const attempt of [1, 2]) {
-      expect(mocks.getVerse).toHaveBeenCalledTimes(attempt);
-      expect(base.beginEditorSession).not.toHaveBeenCalled();
-      expect(root.querySelector("iframe")).toBeNull();
-      root
-        .querySelector<HTMLButtonElement>(".editor-loading-overlay button")!
-        .click();
-      await flushAsync();
-    }
-    expect(base.beginEditorSession).toHaveBeenCalledOnce();
-    expect(root.querySelector("iframe")).not.toBeNull();
-  });
-
-  it.each(["connecting", "initializing", "error"])(
-    "retries a %s frame without replacing the draft",
-    async (phase) => {
-      vi.useFakeTimers();
-      try {
-        const { root, base, unmount } = mountScript();
-        await flushAsync();
-        if (phase !== "connecting") base.editorTransportReady.value = true;
-        if (phase === "error") base.editorInitFailed.value = true;
-        await vi.advanceTimersByTimeAsync(
-          phase === "connecting" ? 15000 : phase === "initializing" ? 45000 : 0
-        );
-        await nextTick();
-        root
-          .querySelector<HTMLButtonElement>(".editor-loading-overlay button")!
-          .click();
-        expect(base.reloadEditorFrame).toHaveBeenCalledOnce();
-        expect(base.beginEditorSession).toHaveBeenCalledOnce();
-        expect(mocks.getVerse).toHaveBeenCalledOnce();
-        unmount();
-      } finally {
-        vi.useRealTimers();
-      }
-    }
-  );
-
-  it("aborts a timed out read and ignores its result after retry", async () => {
-    vi.useFakeTimers();
-    try {
-      const slow = deferred<{ data: ReturnType<typeof savedVerse> }>();
-      mocks.getVerse.mockReturnValueOnce(slow.promise);
-      const { root, base, unmount } = mountScript();
-      await vi.advanceTimersByTimeAsync(60000);
-      expect(mocks.getVerse.mock.calls[0][3].aborted).toBe(true);
-      root
-        .querySelector<HTMLButtonElement>(".editor-loading-overlay button")!
-        .click();
-      await flushAsync();
-      slow.resolve({ data: savedVerse() });
-      await flushAsync();
-      expect(base.beginEditorSession).toHaveBeenCalledOnce();
-      unmount();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
 
 describe("scene script save and publication ownership", () => {
@@ -574,8 +365,6 @@ describe("scene script save and publication ownership", () => {
   it("forwards editingBaseline and keeps the toolbar edit marker independent of persistence", async () => {
     const view = mountScript();
     await flushAsync();
-    expect(view.base.postMessage).not.toHaveBeenCalled();
-    mocks.useBase.mock.calls[0][0].onReady();
     expect(view.base.postMessage).toHaveBeenCalledWith(
       "INIT",
       expect.objectContaining({

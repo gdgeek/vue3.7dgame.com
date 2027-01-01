@@ -52,11 +52,7 @@
                     :class="{ 'newest-article': isNewest(article.date) }"
                     data-aos="fade-up"
                     :data-aos-delay="aIndex * 50"
-                    role="button"
-                    tabindex="0"
                     @click="openArticleDetails(article)"
-                    @keydown.enter="openArticleDetails(article)"
-                    @keydown.space.prevent="openArticleDetails(article)"
                   >
                     <div
                       class="card-content"

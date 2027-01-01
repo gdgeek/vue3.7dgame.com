@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { ArrowLeft } from "@element-plus/icons-vue";
 import { reactive, toRefs } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
@@ -31,7 +30,7 @@ function back() {
 
 <template>
   <div class="errPage-container">
-    <el-button :icon="ArrowLeft" class="pan-back-btn" @click="back">
+    <el-button icon="el-icon-arrow-left" class="pan-back-btn" @click="back">
       {{ t("errorPage.back") }}
     </el-button>
     <el-row>

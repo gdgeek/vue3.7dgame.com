@@ -41,8 +41,19 @@ describe("api/v1/wechat", () => {
     );
   });
 
-  it("does not expose registration using an official account token", () => {
-    expect(api).not.toHaveProperty("register");
+  it("register sends POST /v1/wechat/register", async () => {
+    const payload = { code: "register-code" } as Parameters<
+      typeof api.register
+    >[0];
+    await api.register(payload);
+
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/v1/wechat/register",
+        method: "post",
+        data: payload,
+      })
+    );
   });
 
   it("forwards the request resolved value from login", async () => {
@@ -65,7 +76,8 @@ describe("api/v1/wechat", () => {
   it("calls request exactly once per API call", async () => {
     await api.login({ code: "a" } as Parameters<typeof api.login>[0]);
     await api.link({ code: "b" } as Parameters<typeof api.link>[0]);
+    await api.register({ code: "c" } as Parameters<typeof api.register>[0]);
 
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(3);
   });
 });

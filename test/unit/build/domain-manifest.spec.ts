@@ -112,43 +112,6 @@ describe("domain manifest pure builder", () => {
     ).toHaveProperty("default_config.features.voxel", voxel);
   });
 
-  it.each([true, false])(
-    "preserves legacy compatibility flag: %s",
-    (legacyCompatibility) => {
-      const manifest = createDomainManifest([
-        {
-          fileName: "example.com.json",
-          source: configSource("example.com", {
-            default_config: { features: { legacyCompatibility } },
-          }),
-        },
-      ]);
-      expect(
-        JSON.parse(serializeWhiteLabelConfig(manifest.domains[0].config))
-      ).toHaveProperty(
-        "default_config.features.legacyCompatibility",
-        legacyCompatibility
-      );
-    }
-  );
-  it.each([null, [], {}, "true", 1, 0])(
-    "rejects invalid legacy flag: %j",
-    (legacyCompatibility) => {
-      expect(() =>
-        createDomainManifest([
-          {
-            fileName: "example.com.json",
-            source: configSource("example.com", {
-              default_config: { features: { legacyCompatibility } },
-            }),
-          },
-        ])
-      ).toThrow(
-        'field "default_config.features.legacyCompatibility" must be a boolean'
-      );
-    }
-  );
-
   it("keeps omitted feature flags absent", () => {
     const manifest = createDomainManifest([
       { fileName: "example.com.json", source: configSource("example.com") },
@@ -162,9 +125,6 @@ describe("domain manifest pure builder", () => {
 
     for (const { config } of manifest.domains) {
       expect(config.default_config.features?.voxel).toBeUndefined();
-      expect(
-        config.default_config.features?.legacyCompatibility
-      ).toBeUndefined();
     }
   });
 

@@ -1,10 +1,18 @@
 import { test, expect } from "@playwright/test";
-import { expectPageRoute } from "./navigation";
 
-test("does not mount a scene script editor before authentication", async ({
-  page,
-}) => {
+test("ScenePlayer Performance Monitor Test", async ({ page }) => {
+  // Navigate to ScenePlayer route (requires authentication)
   await page.goto("/verse/script");
-  await expectPageRoute(page, "/web/index", "/verse/script");
-  await expect(page.locator("iframe#editor")).toHaveCount(0);
+
+  // Wait for redirect to complete
+  await page.waitForLoadState("networkidle");
+
+  const currentUrl = page.url();
+
+  // Unauthenticated access should redirect away from /verse/script
+  // (either to a login page or root)
+  expect(currentUrl).not.toContain("/verse/script");
+
+  // Should land on the login page
+  expect(currentUrl).toMatch(/\/(login|auth|sign-in|$)/);
 });

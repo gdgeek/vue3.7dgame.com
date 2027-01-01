@@ -1,308 +1,451 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { usePluginRoute } from "./usePluginRoute";
-import { Warning } from "@element-plus/icons-vue";
-import { ElSkeletonItem } from "element-plus";
-import CollectionSkeleton from "@/components/StandardPage/CollectionSkeleton.vue";
-import { PHOTOTYPE_PLUGIN_ID } from "@/plugin-system/utils/phototype";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { usePluginSystemStore } from "@/store/modules/plugin-system";
+import { useAppStoreHook } from "@/store/modules/app";
+import { useTheme } from "@/composables/useTheme";
+import { pluginSystem } from "@/plugin-system";
+import { normalizePluginUrlQuery } from "@/plugin-system/utils/pluginUrl";
+import { resolvePluginHostAction } from "@/plugin-system/views/pluginHostActions";
+import type { PluginMessage } from "@/plugin-system/types";
+import { Loading } from "@element-plus/icons-vue";
 
-const {
+const route = useRoute();
+const router = useRouter();
+const store = usePluginSystemStore();
+const appStore = useAppStoreHook();
+const { currentThemeName } = useTheme();
+
+/** iframe 挂载容器 */
+const containerRef = ref<HTMLDivElement>();
+
+const pluginId = computed(() => route.params.pluginId as string | undefined);
+
+const loading = ref(false);
+const error = ref<string | null>(null);
+const accessState = ref<"idle" | "forbidden" | "degraded" | "unavailable">(
+  "idle"
+);
+const mountedPluginId = ref<string | null>(null);
+const activeFlowId = ref(0);
+let unsubscribePluginEvents: (() => void) | null = null;
+const pluginUrlsSyncedFromIframe = new Set<string>();
+let pendingPluginUrlReactivationFor: string | null = null;
+let activePluginUrlReactivationFor: string | null = null;
+let pluginUrlReactivationRunning = false;
+
+function getErrorStatus(error: unknown) {
+  return (error as { response?: { status?: number } })?.response?.status;
+}
+
+function beginFlow() {
+  activeFlowId.value += 1;
+  return activeFlowId.value;
+}
+
+function isFlowCurrent(flowId: number, expectedId?: string) {
+  return activeFlowId.value === flowId && pluginId.value === expectedId;
+}
+
+async function activatePluginForRoute(
+  targetPluginId: string,
+  flowId: number,
+  options: { forceAccess?: boolean } = {}
+) {
+  // 确保插件系统已初始化（幂等）
+  await store.init();
+  if (!isFlowCurrent(flowId, targetPluginId)) return;
+
+  // A stale or mistyped plugin route must not render an empty host shell.
+  // The runtime registry is authoritative after init; use one neutral state so
+  // callers cannot distinguish an unknown plugin from an unavailable one.
+  if (!store.plugins.has(targetPluginId)) {
+    accessState.value = "unavailable";
+    return;
+  }
+
+  const access = await store.ensurePluginAccess(
+    targetPluginId,
+    options.forceAccess ? { force: true } : {}
+  );
+  if (!isFlowCurrent(flowId, targetPluginId)) return;
+
+  if (access.status === "forbidden") {
+    accessState.value = "forbidden";
+    return;
+  }
+  if (access.status === "degraded") {
+    accessState.value = "degraded";
+    error.value = "插件暂时不可用，请稍后重试";
+    return;
+  }
+
+  // 等待 DOM 容器就绪
+  await nextTickContainer();
+  if (!isFlowCurrent(flowId, targetPluginId)) return;
+
+  if (!containerRef.value) {
+    throw new Error("Plugin container element not available");
+  }
+
+  // 委托给 core 层：创建 iframe + 注册 MessageBus + 状态机
+  await store.activatePlugin(targetPluginId, containerRef.value, {
+    lang: appStore.language,
+    theme: currentThemeName.value,
+    pluginUrl: normalizePluginUrlQuery(route.query.pluginUrl) ?? undefined,
+  });
+  if (!isFlowCurrent(flowId, targetPluginId)) {
+    await store.deactivatePlugin(targetPluginId);
+    return;
+  }
+
+  mountedPluginId.value = targetPluginId;
+
+  // 检查激活后的状态
+  const info = store.plugins.get(targetPluginId);
+  if (info?.state === "error") {
+    error.value = info.lastError || "插件加载失败";
+  }
+}
+
+async function reactivatePluginForRoute(
+  targetPluginId: string,
+  options: {
+    forceAccess?: boolean;
+    fallbackError: string;
+  }
+) {
+  const flowId = beginFlow();
+  loading.value = true;
+  accessState.value = "idle";
+  error.value = null;
+
+  await store.deactivatePlugin(targetPluginId);
+  if (!isFlowCurrent(flowId, targetPluginId)) {
+    return;
+  }
+  if (mountedPluginId.value === targetPluginId) {
+    mountedPluginId.value = null;
+  }
+
+  try {
+    await activatePluginForRoute(targetPluginId, flowId, {
+      forceAccess: options.forceAccess,
+    });
+  } catch (e: unknown) {
+    if (!isFlowCurrent(flowId, targetPluginId)) {
+      return;
+    }
+    if (getErrorStatus(e) === 401) {
+      return;
+    }
+    error.value = e instanceof Error ? e.message : options.fallbackError;
+  } finally {
+    if (isFlowCurrent(flowId, targetPluginId)) {
+      loading.value = false;
+    }
+  }
+}
+
+async function drainPluginUrlReactivations() {
+  if (pluginUrlReactivationRunning) {
+    return;
+  }
+
+  pluginUrlReactivationRunning = true;
+  try {
+    while (pendingPluginUrlReactivationFor) {
+      const targetPluginId = pendingPluginUrlReactivationFor;
+      pendingPluginUrlReactivationFor = null;
+      if (pluginId.value !== targetPluginId) {
+        continue;
+      }
+
+      activePluginUrlReactivationFor = targetPluginId;
+      try {
+        await reactivatePluginForRoute(targetPluginId, {
+          fallbackError: "加载插件失败",
+        });
+      } finally {
+        activePluginUrlReactivationFor = null;
+      }
+    }
+  } finally {
+    pluginUrlReactivationRunning = false;
+  }
+}
+
+function schedulePluginUrlReactivation(targetPluginId: string) {
+  pendingPluginUrlReactivationFor = targetPluginId;
+  // Supersede an in-flight activation immediately; the drain serializes teardown.
+  beginFlow();
+  void drainPluginUrlReactivations();
+}
+
+/**
+ * 当 pluginId 变化时：卸载旧插件 → 初始化系统 → 激活新插件。
+ * iframe 创建、PLUGIN_READY/INIT 握手、Token 注入全部由 PluginSystem core 层处理。
+ */
+watch(
   pluginId,
-  containerRef,
-  onFrameLoad,
-  phase,
-  rootRequired,
-  loading,
-  retryable,
-  retry,
-} = usePluginRoute();
+  async (newId, oldId) => {
+    const flowId = beginFlow();
+    accessState.value = "idle";
+    error.value = null;
 
-const isPrefab = computed(() => pluginId.value === PHOTOTYPE_PLUGIN_ID);
+    // 卸载旧插件
+    if (oldId) {
+      await store.deactivatePlugin(oldId);
+      if (mountedPluginId.value === oldId) {
+        mountedPluginId.value = null;
+      }
+    }
+
+    if (!isFlowCurrent(flowId, newId)) return;
+    if (!newId) {
+      loading.value = false;
+      return;
+    }
+
+    loading.value = true;
+    try {
+      await activatePluginForRoute(newId, flowId);
+    } catch (e: unknown) {
+      if (!isFlowCurrent(flowId, newId)) return;
+      if (getErrorStatus(e) === 401) return;
+      error.value = e instanceof Error ? e.message : "加载插件失败";
+    } finally {
+      if (isFlowCurrent(flowId, newId)) {
+        loading.value = false;
+      }
+    }
+  },
+  { immediate: true }
+);
+
+/** 主题变更时广播 THEME_CHANGE 到所有活跃插件 */
+watch(currentThemeName, (newTheme) => {
+  const DARK_THEMES = ["deep-space", "cyber-tech"];
+  pluginSystem.broadcastThemeChange(newTheme, DARK_THEMES.includes(newTheme));
+});
+
+/** 语言变更时广播 LANG_CHANGE 到所有活跃插件 */
+watch(
+  () => appStore.language,
+  (newLang) => {
+    pluginSystem.broadcastLangChange(newLang);
+  }
+);
+
+watch(
+  () => normalizePluginUrlQuery(route.query.pluginUrl),
+  (newPluginUrl, oldPluginUrl) => {
+    if (newPluginUrl === oldPluginUrl) {
+      return;
+    }
+
+    if (newPluginUrl && pluginUrlsSyncedFromIframe.delete(newPluginUrl)) {
+      return;
+    }
+
+    const targetPluginId = pluginId.value;
+    if (
+      !targetPluginId ||
+      (mountedPluginId.value !== targetPluginId &&
+        activePluginUrlReactivationFor !== targetPluginId &&
+        pendingPluginUrlReactivationFor !== targetPluginId)
+    ) {
+      return;
+    }
+
+    schedulePluginUrlReactivation(targetPluginId);
+  }
+);
+
+/** 等待下一 tick 确保 containerRef 已挂载 */
+function nextTickContainer(): Promise<void> {
+  return new Promise((resolve) => {
+    if (containerRef.value) {
+      resolve();
+    } else {
+      requestAnimationFrame(() => resolve());
+    }
+  });
+}
+
+function handlePluginEvent(sourcePluginId: string, message: PluginMessage) {
+  const currentRoutePluginId = pluginId.value;
+  const mountedId = mountedPluginId.value;
+  if (!currentRoutePluginId || !mountedId) {
+    return;
+  }
+  if (sourcePluginId !== currentRoutePluginId || sourcePluginId !== mountedId) {
+    return;
+  }
+
+  if (message?.type !== "EVENT") {
+    return;
+  }
+
+  const payload = message.payload ?? {};
+  const action = resolvePluginHostAction(payload);
+  if (!action) {
+    return;
+  }
+
+  if (action.type === "reload-host") {
+    window.location.reload();
+    return;
+  }
+
+  if (action.type === "sync-plugin-url") {
+    if (route.query.pluginUrl === action.pluginUrl) {
+      return;
+    }
+
+    pluginUrlsSyncedFromIframe.add(action.pluginUrl);
+    void Promise.resolve(
+      router.replace({
+        path: route.path,
+        query: {
+          ...route.query,
+          pluginUrl: action.pluginUrl,
+        },
+      })
+    ).then(
+      async () => {
+        await nextTick();
+        pluginUrlsSyncedFromIframe.delete(action.pluginUrl);
+      },
+      () => {
+        pluginUrlsSyncedFromIframe.delete(action.pluginUrl);
+      }
+    );
+    return;
+  }
+
+  router.push({
+    path: action.path,
+    query: action.query,
+  });
+}
+
+async function handleRetry() {
+  if (!pluginId.value) return;
+  await reactivatePluginForRoute(pluginId.value, {
+    forceAccess: true,
+    fallbackError: "重试失败",
+  });
+}
+
+onMounted(() => {
+  unsubscribePluginEvents = pluginSystem.onPluginEvent(handlePluginEvent);
+});
+
+onBeforeUnmount(() => {
+  activeFlowId.value += 1;
+  pendingPluginUrlReactivationFor = null;
+  unsubscribePluginEvents?.();
+  unsubscribePluginEvents = null;
+  pluginUrlsSyncedFromIframe.clear();
+  const idToDeactivate = mountedPluginId.value ?? pluginId.value;
+  if (idToDeactivate) {
+    store.deactivatePlugin(idToDeactivate);
+    mountedPluginId.value = null;
+  }
+});
 </script>
 
 <template>
-  <div class="plugin-page" :aria-busy="loading">
-    <div
-      ref="containerRef"
-      @load.capture="onFrameLoad"
-      class="plugin-page__iframe"
-      :class="{ 'content-reveal': phase === 'ready' }"
-      :inert="phase !== 'ready' ? true : undefined"
-      :aria-hidden="phase !== 'ready'"
-    ></div>
-    <div
-      v-if="loading"
-      class="plugin-page__loading"
-      :class="{ 'is-prefab': isPrefab }"
-      role="status"
-    >
-      <div class="plugin-loading-heading">
-        <div>
-          <span v-if="isPrefab" class="workspace-skeleton" aria-hidden="true">
-            <ElSkeletonItem variant="h3"></ElSkeletonItem>
-          </span>
-          <p>{{ $t("tools." + phase) }}</p>
-        </div>
-        <span class="workspace-skeleton" aria-hidden="true">
-          <ElSkeletonItem variant="button"></ElSkeletonItem>
-        </span>
-      </div>
-      <div
-        v-if="isPrefab"
-        class="prefab-controls workspace-skeleton"
-        aria-hidden="true"
-      >
-        <ElSkeletonItem variant="rect"></ElSkeletonItem>
-        <ElSkeletonItem variant="button"></ElSkeletonItem>
-        <ElSkeletonItem variant="button"></ElSkeletonItem>
-        <ElSkeletonItem class="selection-line"></ElSkeletonItem>
-      </div>
-      <div
-        v-else-if="pluginId === 'ai-3d-generator-v3'"
-        class="generator-placeholder workspace-skeleton"
-        aria-hidden="true"
-      >
-        <ElSkeletonItem></ElSkeletonItem>
-        <ElSkeletonItem variant="rect"></ElSkeletonItem>
-        <ElSkeletonItem variant="button"></ElSkeletonItem>
-      </div>
-      <CollectionSkeleton
-        :mode="isPrefab ? 'grid' : 'table'"
-        :card-width="232"
-      ></CollectionSkeleton>
+  <div class="plugin-page">
+    <!-- 加载状态 -->
+    <div v-if="loading" class="plugin-page__loading">
+      <el-icon class="is-loading" :size="32">
+        <Loading></Loading>
+      </el-icon>
+      <p>插件加载中...</p>
     </div>
-    <div
-      v-else-if="phase === 'select'"
-      class="plugin-page__status"
-      role="status"
-    >
-      <p>{{ $t("tools.select") }}</p>
+
+    <div v-else-if="accessState === 'forbidden'" class="plugin-page__error">
+      <el-result
+        icon="warning"
+        title="无权限访问插件"
+        sub-title="当前账号没有该插件的访问权限"
+      ></el-result>
     </div>
-    <div
-      v-else-if="phase !== 'ready'"
-      class="plugin-page__status plugin-page__error content-reveal"
-      role="alert"
-    >
-      <span aria-hidden="true" class="plugin-page__indicator"
-        ><Warning></Warning
-      ></span>
-      <h2>{{ $t("tools." + phase) }}</h2>
-      <p
-        v-if="
-          phase === 'partial' ||
-          phase === 'timeout' ||
-          phase === 'unavailable' ||
-          phase === 'forbidden'
-        "
-      >
-        {{
-          $t(
-            phase === "forbidden" && rootRequired
-              ? "tools.rootOnly"
-              : "tools." + phase + "Hint"
-          )
-        }}
-      </p>
-      <el-button v-if="retryable" type="primary" @click="retry">{{
-        $t("tools.retry")
-      }}</el-button>
+
+    <div v-else-if="accessState === 'unavailable'" class="plugin-page__error">
+      <el-result
+        icon="info"
+        title="插件不可用"
+        sub-title="该插件不存在或当前环境未注册"
+      ></el-result>
     </div>
+
+    <!-- 错误状态 -->
+    <div v-else-if="error" class="plugin-page__error">
+      <el-result icon="error" title="插件加载失败" :sub-title="error">
+        <template #extra>
+          <el-button type="primary" @click="handleRetry">重试</el-button>
+        </template>
+      </el-result>
+    </div>
+
+    <!-- 空状态 -->
+    <div v-else-if="!pluginId" class="plugin-page__empty">
+      <el-empty description="请从左侧菜单选择一个工具"></el-empty>
+    </div>
+
+    <!-- iframe 容器：由 PluginLoader 动态创建 iframe 并 append 到此 div -->
+    <div ref="containerRef" class="plugin-page__iframe"></div>
   </div>
 </template>
 
 <style scoped>
 .plugin-page {
-  container: plugin-surface / inline-size;
   position: relative;
-  width: 100%;
-  height: calc(100vh - var(--app-navbar-height, 60px));
-  height: calc(100dvh - var(--app-navbar-height, 60px));
-  overflow: hidden;
-  background: var(--bg-card, var(--el-bg-color));
-}
-
-.plugin-page__iframe,
-.plugin-page__loading,
-.plugin-page__status {
-  position: absolute;
-  inset: 0;
-}
-
-.plugin-page__iframe[inert] {
-  visibility: hidden;
-}
-
-.plugin-page__status {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  width: 100%;
+  height: calc(100vh - 60px);
+  overflow: hidden;
+}
+
+.plugin-page__iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.plugin-page__loading,
+.plugin-page__error,
+.plugin-page__empty {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px;
-  overflow: auto;
-  color: var(--text-secondary, var(--el-text-color-regular));
-  text-align: center;
-}
-
-.plugin-page__status h2 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text-primary, var(--el-text-color-primary));
-}
-
-.plugin-page__status p {
-  max-width: 32em;
-  margin: 0;
-  line-height: 1.6;
-}
-
-.plugin-page__status .el-button {
-  margin-top: 6px;
-}
-
-.plugin-page__indicator {
-  width: 26px;
-  height: 26px;
+  width: 100%;
+  height: 100%;
+  background: var(--el-bg-color);
 }
 
 .plugin-page__loading {
-  padding: clamp(16px, 2vw, 28px);
-  overflow: hidden;
   pointer-events: none;
 }
-
-.plugin-loading-heading {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 36px;
-  margin-bottom: 20px;
-}
-
-.plugin-loading-heading p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--text-secondary, var(--el-text-color-regular));
-}
-
-.plugin-loading-heading .el-skeleton__button {
-  width: clamp(64px, 10vw, 96px);
-  height: 32px;
-  border-radius: var(--radius-md, 8px);
-}
-
-/* The prefab iframe uses a 232px minimum tile and a landscape preview. */
-.plugin-page__loading.is-prefab {
-  --placeholder-cover-ratio: 16 / 10;
-  --placeholder-caption-height: 121px;
-
-  max-width: 1440px;
-  padding: clamp(16px, 3cqi, 32px);
-  margin-inline: auto;
-}
-
-.is-prefab .plugin-loading-heading {
-  min-height: 54px;
-  margin-bottom: 22px;
-}
-
-.plugin-loading-heading .el-skeleton__h3 {
-  width: 110px;
-  height: 20px;
-  margin-bottom: 9px;
-}
-
-.is-prefab .el-skeleton__button {
-  width: min(34cqi, 122px);
-}
-
-.prefab-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 174px 116px;
-  gap: 24px 10px;
-  margin-bottom: 24px;
-}
-
-.prefab-controls .el-skeleton__item {
-  width: 100%;
-  max-width: 436px;
-  height: 32px;
-  background: var(--skeleton-soft);
-}
-
-.prefab-controls .selection-line {
-  grid-column: 1 / -1;
-  width: 86px;
-  height: 12px;
-  background: var(--el-skeleton-color);
-}
-
-@container plugin-surface (width <= 580px) {
-  .is-prefab .plugin-loading-heading {
-    flex-wrap: wrap;
-    min-height: 50px;
-    margin-bottom: 16px;
-  }
-
-  .is-prefab .plugin-loading-heading > div {
-    width: min(100%, 208px);
-  }
-
-  .is-prefab .plugin-loading-heading .el-skeleton__h3 {
-    height: 18px;
-  }
-
-  .is-prefab .plugin-loading-heading .el-skeleton__button {
-    width: 122px;
-  }
-
-  .prefab-controls {
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 10px;
-  }
-
-  .prefab-controls .el-skeleton__rect {
-    grid-column: 1 / -1;
-    max-width: none;
-  }
-
-  .prefab-controls .el-skeleton__button:nth-child(3) {
-    width: 116px;
-  }
-
-  .prefab-controls .selection-line {
-    margin-top: 14px;
-  }
-}
-
-@container plugin-surface (width <= 380px) {
-  .prefab-controls {
-    grid-template-columns: 1fr;
-  }
-}
-
-.generator-placeholder {
-  display: grid;
-  gap: 20px;
-  padding: 24px;
-  margin-bottom: 24px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-}
-
-.generator-placeholder .el-skeleton__text {
-  width: 32%;
-}
-
-.generator-placeholder .el-skeleton__rect {
-  height: min(22dvh, 180px);
-  background: var(--skeleton-soft);
-}
 </style>
+
 <style lang="scss">
+/* 隐藏插件页面的 footer */
 .main-container:has(.plugin-page) > footer {
   display: none !important;
 }

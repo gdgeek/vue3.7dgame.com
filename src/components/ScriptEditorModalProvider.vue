@@ -1,7 +1,6 @@
 <template>
   <ScriptEditorModal
-    v-if="isModalOpen && currentType === 'verse'"
-    :key="currentVerseId"
+    v-if="currentType === 'verse'"
     v-model="isModalOpen"
     :verse-id="currentVerseId"
     :title="currentTitle"
@@ -11,8 +10,7 @@
     @switch-rejected="rejectPendingScriptEditor"
   ></ScriptEditorModal>
   <MetaScriptEditorModal
-    v-if="isModalOpen && currentType === 'meta'"
-    :key="currentMetaId"
+    v-if="currentType === 'meta'"
     v-model="isModalOpen"
     :meta-id="currentMetaId"
     :title="currentTitle"

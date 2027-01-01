@@ -4,7 +4,10 @@
       <div class="hero-header">
         <div class="toolbar-main">
           <div class="hero-search-box">
-            <ThemeIcon name="search" class="search-icon"></ThemeIcon>
+            <font-awesome-icon
+              :icon="['fas', 'search']"
+              class="search-icon"
+            ></font-awesome-icon>
             <input
               v-model="searchValue"
               type="text"
@@ -23,11 +26,17 @@
           <div class="category-filter">
             <el-dropdown trigger="click">
               <button class="filter-btn" type="button">
-                <ThemeIcon name="filter" class="filter-icon"></ThemeIcon>
+                <font-awesome-icon
+                  :icon="['fas', 'filter']"
+                  class="filter-icon"
+                ></font-awesome-icon>
                 <span class="filter-label"
                   >{{ t("ui.filter") }} · {{ currentCategoryName }}</span
                 >
-                <ThemeIcon name="chevron-down" class="filter-arrow"></ThemeIcon>
+                <font-awesome-icon
+                  :icon="['fas', 'chevron-down']"
+                  class="filter-arrow"
+                ></font-awesome-icon>
               </button>
               <template #dropdown>
                 <el-dropdown-menu>
@@ -60,9 +69,6 @@
         :items="items"
         :view-mode="viewMode"
         :loading="loading"
-        :load-failed="loadFailed"
-        :filtered="filtered"
-        @retry="refresh"
         :card-gutter="denseResourceCardGutter"
         :long-press-enabled="!isOrganization"
         @row-click="openDetail"
@@ -103,16 +109,16 @@
           <div class="col-checkbox"></div>
           <div class="col-name">
             <div class="item-thumb">
-              <ThumbnailImage
-                :src="item.image?.url && toHttps(item.image.url)"
+              <img
+                v-if="item.image?.url"
+                :src="toHttps(item.image.url)"
                 :alt="item.name"
-              >
-                <div class="thumb-placeholder">
-                  <font-awesome-icon
-                    :icon="['fas', 'layer-group']"
-                  ></font-awesome-icon>
-                </div>
-              </ThumbnailImage>
+              />
+              <div v-else class="thumb-placeholder">
+                <font-awesome-icon
+                  :icon="['fas', 'layer-group']"
+                ></font-awesome-icon>
+              </div>
             </div>
             <span class="item-name">
               <SceneTitle :name="item.name || '—'"></SceneTitle>
@@ -217,8 +223,6 @@
 </template>
 
 <script setup lang="ts">
-import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
-import ThemeIcon from "@/components/ThemeIcon.vue";
 import SceneTitle from "@/components/SceneTitle.vue";
 import { vLongPress } from "@/directive/longPress";
 import { logger } from "@/utils/logger";
@@ -240,7 +244,6 @@ import {
 } from "@/api/v1/verse";
 import type { VerseData } from "@/api/v1/verse";
 import { getTags } from "@/api/v1/tags";
-import { usePageRead } from "@/composables/usePageRead";
 import { usePageData } from "@/composables/usePageData";
 import { convertToLocalTime } from "@/utils/utilityFunctions";
 import { ElMessage } from "element-plus";
@@ -290,8 +293,6 @@ onMounted(async () => {
 const {
   items,
   loading,
-  loadFailed,
-  filtered,
   pagination,
   viewMode,
   totalPages,
@@ -302,19 +303,15 @@ const {
   handleViewChange: _handleViewChange,
   handleTagsChange,
 } = usePageData({
-  fetchFn: usePageRead((params, signal) =>
-    (isOrganization.value ? getOrganizationVerses : getPublic)(
-      {
-        sort: params.sort,
-        search: params.search,
-        page: params.page,
-        perPage: Number(params.pageSize) || 24,
-        tags: params.tags,
-        expand: "image,author,tags",
-      },
-      signal
-    )
-  ),
+  fetchFn: async (params) =>
+    await (isOrganization.value ? getOrganizationVerses : getPublic)({
+      sort: params.sort,
+      search: params.search,
+      page: params.page,
+      perPage: Number(params.pageSize) || 24,
+      tags: params.tags,
+      expand: "image,author,tags",
+    }),
   pageSize: 24,
 });
 
@@ -390,10 +387,7 @@ const openDetail = async (item: VerseData) => {
     if (request !== detailRequest) return;
     currentVerse.value = response.data;
   } catch (err) {
-    if (request === detailRequest) {
-      handlePanelClose();
-      ElMessage.error(String(err));
-    }
+    if (request === detailRequest) ElMessage.error(String(err));
   } finally {
     if (request === detailRequest) detailLoading.value = false;
   }

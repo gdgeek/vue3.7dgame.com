@@ -1,4 +1,3 @@
-import { isDshStudio, fixedPreference } from "@/utils/dshStudio";
 import defaultSettings from "@/settings";
 import { ThemeEnum } from "@/enums/ThemeEnum";
 import Color from "color";
@@ -23,13 +22,12 @@ export const useSettingsStore = defineStore("setting", () => {
   // 布局模式：left-左侧模式(默认) top-顶部模式 mix-混合模式
   const layout = useStorage<string>("layout", defaultSettings.layout);
   // 主题颜色
-  const themeColor = isDshStudio
-    ? fixedPreference(defaultSettings.themeColor)
-    : useStorage<string>("themeColor", defaultSettings.themeColor);
+  const themeColor = useStorage<string>(
+    "themeColor",
+    defaultSettings.themeColor
+  );
   // 主题：light-亮色(默认) dark-暗色
-  const theme = isDshStudio
-    ? fixedPreference(ThemeEnum.LIGHT)
-    : useStorage<string>("theme", defaultSettings.theme);
+  const theme = useStorage<string>("theme", defaultSettings.theme);
   // 是否开启水印
   const watermarkEnabled = useStorage<boolean>(
     "watermarkEnabled",
@@ -39,7 +37,6 @@ export const useSettingsStore = defineStore("setting", () => {
   watch(
     [theme, themeColor],
     ([newTheme, newThemeColor], [oldTheme, oldThemeColor]) => {
-      if (isDshStudio) return;
       if (newTheme !== oldTheme) {
         if (newTheme === ThemeEnum.DARK) {
           document.documentElement.classList.add("dark");

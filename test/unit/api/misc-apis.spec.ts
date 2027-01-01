@@ -35,40 +35,43 @@ describe("Upload API", () => {
     uploadFile = (await import("@/api/v1/upload")).uploadFile;
   });
 
-  function makePayload() {
-    const form = new FormData();
-    form.append("file", new File(["contents"], "photo.png"));
-    return form;
-  }
-
-  it("posts multipart data to the file endpoint without cloning the form", async () => {
-    const data = makePayload();
-    await uploadFile(data);
-    expect(request).toHaveBeenCalledWith({
-      url: "/v1/upload/file",
-      method: "post",
-      headers: { "Content-Type": "multipart/form-data" },
-      data,
-    });
-    expect(request.mock.calls[0][0].data).toBe(data);
+  it("calls POST /v1/upload/file", async () => {
+    await uploadFile({ name: "file.png" });
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "/v1/upload/file", method: "post" })
+    );
   });
 
-  it("returns the response without logging file data", async () => {
-    const { logger } = await import("@/utils/logger");
-    const result = { data: { id: 99, url: "https://cdn/file.png" } };
-    request.mockResolvedValue(result);
-    await expect(uploadFile(makePayload())).resolves.toBe(result);
-    for (const log of Object.values(logger)) expect(log).not.toHaveBeenCalled();
+  it("forwards data payload", async () => {
+    const payload = { name: "photo.jpg", size: 1024 };
+    await uploadFile(payload);
+    expect(request.mock.calls[0][0].data).toEqual(payload);
   });
 
-  it("propagates failures without logging the request body", async () => {
+  it("calls logger.error with 'uploadFile' label", async () => {
     const { logger } = await import("@/utils/logger");
-    const data = makePayload();
-    const error = { config: { data }, response: { status: 413 } };
-    request.mockRejectedValueOnce(error);
-    await expect(uploadFile(data)).rejects.toBe(error);
-    expect(request).toHaveBeenCalledTimes(1);
-    for (const log of Object.values(logger)) expect(log).not.toHaveBeenCalled();
+    await uploadFile("test-data");
+    expect(logger.error).toHaveBeenCalledWith("uploadFile");
+  });
+
+  it("calls logger.error with the actual data", async () => {
+    const { logger } = await import("@/utils/logger");
+    const payload = { key: "value" };
+    await uploadFile(payload);
+    expect(logger.error).toHaveBeenCalledWith(payload);
+  });
+
+  it("returns the request result", async () => {
+    const mockResp = { data: { id: 99, url: "https://cdn/file.png" } };
+    request.mockResolvedValue(mockResp);
+    const result = await uploadFile({ name: "file.png" });
+    expect(result).toEqual(mockResp);
+  });
+
+  it("logger.error is called twice per invocation", async () => {
+    const { logger } = await import("@/utils/logger");
+    await uploadFile({ name: "x.glb" });
+    expect(logger.error).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -132,6 +135,37 @@ describe("Person API", () => {
     personApi = await import("@/api/v1/person");
   });
 
+  describe("postPerson()", () => {
+    it("calls POST /v1/people", async () => {
+      await personApi.postPerson({ username: "alice" });
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({ url: "/v1/people", method: "post" })
+      );
+    });
+  });
+
+  describe("deletePerson()", () => {
+    it("calls DELETE /v1/people/{id}", async () => {
+      await personApi.deletePerson(7);
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({ url: "/v1/people/7", method: "delete" })
+      );
+    });
+  });
+
+  describe("putPerson()", () => {
+    it("calls PUT /v1/people/auth with id and auth", async () => {
+      await personApi.putPerson({ id: 3, auth: "oauth2" });
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "/v1/people/auth",
+          method: "put",
+          data: { id: 3, auth: "oauth2" },
+        })
+      );
+    });
+  });
+
   describe("getPerson()", () => {
     it("calls GET /v1/people", async () => {
       await personApi.getPerson();
@@ -173,6 +207,22 @@ describe("Person API", () => {
       await personApi.getPerson("-created_at", "", 1, "roles");
       const url: string = request.mock.calls[0][0].url;
       expect(url).toContain("expand=roles");
+    });
+  });
+
+  describe("postPerson() — return value", () => {
+    it("returns the request result", async () => {
+      const mockResp = { data: { id: 5, username: "bob" } };
+      request.mockResolvedValue(mockResp);
+      const result = await personApi.postPerson({ username: "bob" });
+      expect(result).toEqual(mockResp);
+    });
+  });
+
+  describe("deletePerson() — different IDs", () => {
+    it("uses the correct id in the URL", async () => {
+      await personApi.deletePerson(42);
+      expect(request.mock.calls[0][0].url).toBe("/v1/people/42");
     });
   });
 });

@@ -1125,6 +1125,147 @@
   box-shadow: 0 0 0 4px var(--primary-light) !important;
 }
 
+// 深色主题导航栏
+.theme-deep-space {
+  .navbar-container,
+  .header-glass {
+    background-color: rgb(11 14 20 / 85%) !important;
+    border-bottom-color: #21262d !important;
+  }
+
+  .breadcrumb-text {
+    color: #63676d !important;
+  }
+
+  .icon-btn {
+    color: #b0b3b8 !important;
+
+    &:hover {
+      color: #2d68ff !important;
+      background: #1c2128 !important;
+    }
+  }
+
+  .user-avatar {
+    border-color: #2d68ff !important;
+    box-shadow: 0 0 0 4px rgb(45 104 255 / 15%) !important;
+  }
+}
+
+// 赛博科技主题导航栏
+.theme-cyber-tech {
+  .navbar-container,
+  .header-glass {
+    background-color: rgb(11 14 20 / 90%) !important;
+    backdrop-filter: blur(20px) !important;
+    backdrop-filter: blur(20px) !important;
+    border-bottom: 1px solid rgb(0 242 255 / 15%) !important;
+  }
+
+  .breadcrumb-text {
+    color: #5a7078 !important;
+  }
+
+  .icon-btn {
+    color: #8ba3ad !important;
+
+    &:hover {
+      color: #00f2ff !important;
+      background: rgb(0 242 255 / 10%) !important;
+    }
+  }
+
+  .user-avatar {
+    border-color: #00f2ff !important;
+    box-shadow:
+      0 0 0 4px rgb(0 242 255 / 12%),
+      0 0 15px rgb(0 242 255 / 20%) !important;
+  }
+}
+
+// 暖阳橙韵主题导航栏
+.theme-edu-friendly {
+  .navbar-container,
+  .header-glass {
+    background-color: rgb(255 248 245 / 85%) !important;
+    border-bottom: 2px solid #ffe4db !important;
+  }
+
+  .breadcrumb-text {
+    color: #999 !important;
+  }
+
+  .icon-btn {
+    color: #666 !important;
+
+    &:hover {
+      color: #ff6b35 !important;
+      background: #fff0eb !important;
+    }
+  }
+
+  .user-avatar {
+    border-color: #ff6b35 !important;
+    box-shadow: 0 0 0 4px rgb(255 107 53 / 12%) !important;
+  }
+}
+
+// 极简纯净主题导航栏
+.theme-minimal-pure {
+  .navbar-container,
+  .header-glass {
+    background-color: rgb(255 255 255 / 95%) !important;
+    backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-bottom: 1px solid #e0e0e0 !important;
+  }
+
+  .icon-btn {
+    border-radius: 0 !important;
+
+    &:hover {
+      color: #000 !important;
+      background: #f5f5f5 !important;
+    }
+  }
+
+  .user-avatar {
+    border-color: #000 !important;
+    box-shadow: none !important;
+  }
+}
+
+// 新粗犷主义主题导航栏
+.theme-neo-brutalism {
+  .navbar-container,
+  .header-glass {
+    background-color: #fff !important;
+    backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-bottom: 3px solid #000 !important;
+  }
+
+  .breadcrumb-text {
+    font-weight: 900 !important;
+    color: #333 !important;
+  }
+
+  .icon-btn {
+    border-radius: 4px !important;
+
+    &:hover {
+      color: #000 !important;
+      background: #fff000 !important;
+      box-shadow: 3px 3px 0 #000 !important;
+    }
+  }
+
+  .user-avatar {
+    border: 3px solid #000 !important;
+    box-shadow: 4px 4px 0 #000 !important;
+  }
+}
+
 // ============================================
 // 底部信息栏主题适配
 // ============================================
@@ -1149,5 +1290,100 @@
 
   .divider {
     color: var(--border-color) !important;
+  }
+}
+
+// 深色主题底部信息栏
+.theme-deep-space .app-footer {
+  background: #080a0f !important;
+  border-top: 1px solid #21262d !important;
+
+  .footer-link {
+    color: #63676d !important;
+
+    &:hover {
+      color: #2d68ff !important;
+    }
+  }
+
+  .divider {
+    color: #21262d !important;
+  }
+}
+
+// 赛博科技主题底部信息栏
+.theme-cyber-tech .app-footer {
+  background: rgb(8 10 15 / 95%) !important;
+  backdrop-filter: blur(20px) !important;
+  backdrop-filter: blur(20px) !important;
+  border-top: 1px solid rgb(0 242 255 / 12%) !important;
+
+  .footer-link {
+    color: #5a7078 !important;
+
+    &:hover {
+      color: #00f2ff !important;
+      text-shadow: 0 0 10px rgb(0 242 255 / 50%) !important;
+    }
+  }
+
+  .divider {
+    color: rgb(0 242 255 / 20%) !important;
+  }
+}
+
+// 暖阳橙韵主题底部信息栏
+.theme-edu-friendly .app-footer {
+  background: linear-gradient(180deg, #fff 0%, #fff8f5 100%) !important;
+  border-top: 2px solid #ffe4db !important;
+
+  .footer-link {
+    color: #999 !important;
+
+    &:hover {
+      color: #ff6b35 !important;
+    }
+  }
+
+  .divider {
+    color: #ffe4db !important;
+  }
+}
+
+// 极简纯净主题底部信息栏
+.theme-minimal-pure .app-footer {
+  background: #fafafa !important;
+  border-top: 1px solid #e0e0e0 !important;
+
+  .footer-link {
+    color: #999 !important;
+
+    &:hover {
+      color: #000 !important;
+    }
+  }
+
+  .divider {
+    color: #e0e0e0 !important;
+  }
+}
+
+// 新粗犷主义主题底部信息栏
+.theme-neo-brutalism .app-footer {
+  background: #fff !important;
+  border-top: 3px solid #000 !important;
+
+  .footer-link {
+    font-weight: 600 !important;
+    color: #333 !important;
+
+    &:hover {
+      color: #ff007a !important;
+    }
+  }
+
+  .divider {
+    font-weight: 900 !important;
+    color: #000 !important;
   }
 }

@@ -10,13 +10,7 @@ const mockReplace = vi.fn();
 const mockRouteQuery: Record<string, string> = {};
 const mockLoadLanguageAsync = vi.fn().mockResolvedValue(undefined);
 const mockGetUserInfo = vi.fn().mockResolvedValue(undefined);
-let sessionVersion = 0;
-async function acceptSsoSession() {
-  sessionVersion++;
-  return { token: "new-token" };
-}
-const mockRefresh = vi.fn(acceptSsoSession);
-const mockLogError = vi.fn();
+const mockRefresh = vi.fn().mockResolvedValue({ token: "new-token" });
 
 vi.mock("vue-router", () => ({
   useRoute: vi.fn(() => ({ query: mockRouteQuery })),
@@ -28,7 +22,7 @@ vi.mock("@/store/modules/user", () => ({
 }));
 
 vi.mock("@/services/auth/authClient", () => ({
-  default: { refresh: mockRefresh, getSessionVersion: () => sessionVersion },
+  default: { refresh: mockRefresh },
 }));
 
 vi.mock("@/lang", () => ({
@@ -37,7 +31,7 @@ vi.mock("@/lang", () => ({
 }));
 
 vi.mock("@/utils/logger", () => ({
-  logger: { error: mockLogError, log: vi.fn() },
+  logger: { error: vi.fn(), log: vi.fn() },
 }));
 
 const cleanups: (() => void)[] = [];
@@ -50,9 +44,8 @@ afterEach(() => {
   mockReplace.mockClear();
   mockLoadLanguageAsync.mockClear();
   mockGetUserInfo.mockClear();
-  mockRefresh.mockReset().mockImplementation(acceptSsoSession);
-  mockLogError.mockClear();
-  sessionVersion = 0;
+  mockRefresh.mockReset();
+  mockRefresh.mockResolvedValue({ token: "new-token" });
   // Reset query
   for (const k of Object.keys(mockRouteQuery)) delete mockRouteQuery[k];
 });
@@ -123,84 +116,6 @@ describe("views/sso/index.vue", () => {
     expect(mockRefresh).toHaveBeenCalledWith("fragment-token");
     expect(mockGetUserInfo).toHaveBeenCalled();
     expect(window.location.hash).toBe("");
-    expect(mockReplace).toHaveBeenCalledWith("/home/index");
-  });
-
-  it.each(["refresh", "profile"])(
-    "leaves navigation to the active session when %s is canceled",
-    async (stage) => {
-      mockRouteQuery.refreshToken = "old-session";
-      mockRouteQuery.redirect = "/verse/index";
-      mockRouteQuery.lang = "en";
-      if (stage === "refresh") {
-        mockRefresh.mockRejectedValueOnce({ code: "ERR_CANCELED" });
-      } else {
-        mockGetUserInfo.mockRejectedValueOnce(
-          new DOMException("canceled", "AbortError")
-        );
-      }
-      await mount();
-      await nextTick();
-      expect(mockReplace).not.toHaveBeenCalled();
-      expect(mockLogError).not.toHaveBeenCalled();
-      expect(mockLoadLanguageAsync).not.toHaveBeenCalled();
-    }
-  );
-
-  it.each(["profile", "language"])(
-    "does not apply a stale redirect after changing sessions during %s",
-    async (stage) => {
-      mockRouteQuery.refreshToken = "old-session";
-      mockRouteQuery.lang = "en";
-      const operation =
-        stage === "profile" ? mockGetUserInfo : mockLoadLanguageAsync;
-      operation.mockImplementationOnce(async () => {
-        sessionVersion++;
-      });
-      await mount();
-      await nextTick();
-      expect(operation).toHaveBeenCalledOnce();
-      expect(mockReplace).not.toHaveBeenCalled();
-      expect(mockLogError).not.toHaveBeenCalled();
-      if (stage === "profile")
-        expect(mockLoadLanguageAsync).not.toHaveBeenCalled();
-    }
-  );
-
-  it("does not load the new account when SSO was replaced before refresh resumed", async () => {
-    mockRouteQuery.refreshToken = "old-session";
-    mockRefresh.mockImplementationOnce(async () => {
-      sessionVersion += 2;
-      return { token: "old-token" };
-    });
-    await mount();
-    await nextTick();
-    expect(mockGetUserInfo).not.toHaveBeenCalled();
-    expect(mockReplace).not.toHaveBeenCalled();
-  });
-
-  it("does not redirect after leaving the callback while the profile is pending", async () => {
-    mockRouteQuery.refreshToken = "old-session";
-    let finish!: () => void;
-    mockGetUserInfo.mockImplementationOnce(
-      () => new Promise<void>((resolve) => (finish = resolve))
-    );
-    await mount();
-    expect(mockGetUserInfo).toHaveBeenCalledOnce();
-    cleanups.pop()?.();
-    finish();
-    await nextTick();
-    expect(mockReplace).not.toHaveBeenCalled();
-  });
-
-  it("keeps the regular redirect if profile loading fails in the same session", async () => {
-    mockRouteQuery.refreshToken = "valid";
-    mockRouteQuery.redirect = "/verse/index";
-    mockGetUserInfo.mockRejectedValueOnce(new Error("unavailable"));
-    await mount();
-    await nextTick();
-    expect(mockReplace).toHaveBeenCalledWith("/verse/index");
-    expect(mockLogError).toHaveBeenCalledOnce();
   });
 
   it("falls back to default redirect for external redirect params", async () => {
@@ -213,9 +128,7 @@ describe("views/sso/index.vue", () => {
   it("stops redirect flow when refresh fails", async () => {
     mockRouteQuery.refreshToken = "bad-token";
     mockRouteQuery.redirect = "/verse/index";
-    mockRefresh.mockRejectedValueOnce({
-      config: { data: { refreshToken: "bad-token" } },
-    });
+    mockRefresh.mockRejectedValueOnce(new Error("invalid refresh token"));
 
     await mount();
     await nextTick();
@@ -224,6 +137,5 @@ describe("views/sso/index.vue", () => {
     expect(mockReplace).toHaveBeenCalledWith("/login");
     expect(mockReplace).not.toHaveBeenCalledWith("/verse/index");
     expect(mockLoadLanguageAsync).not.toHaveBeenCalled();
-    expect(JSON.stringify(mockLogError.mock.calls)).not.toContain("bad-token");
   });
 });

@@ -120,7 +120,6 @@ export default {
       list: "List",
       generation: "Generation",
     },
-    space: { title: "Spaces" },
     project: {
       title: "Project",
       selfGenerated: "Owned",

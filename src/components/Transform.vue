@@ -79,7 +79,7 @@
       </el-form-item>
     </el-form>
     <el-button
-      :icon="Check"
+      icon="check"
       @click="handleSave"
       size="small"
       style="width: 100%"
@@ -90,7 +90,6 @@
 </template>
 
 <script setup lang="ts">
-import { Check } from "@element-plus/icons-vue";
 import { onMounted, reactive, watch } from "vue";
 import { useI18n } from "vue-i18n";
 

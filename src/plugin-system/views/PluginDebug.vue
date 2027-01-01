@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import NamedIcon from "@/components/NamedIcon.vue";
 import { ref, computed, onMounted, type Ref } from "vue";
 import { usePluginSystemStore } from "@/store/modules/plugin-system";
 import { useAppStoreHook } from "@/store/modules/app";
@@ -490,7 +489,7 @@ onMounted(() => {
           <el-table-column prop="icon" label="图标" width="120">
             <template #default="{ row }">
               <el-icon>
-                <NamedIcon :name="row.icon"></NamedIcon>
+                <component :is="row.icon"></component>
               </el-icon>
               <span style="margin-left: 8px">{{ row.icon }}</span>
             </template>

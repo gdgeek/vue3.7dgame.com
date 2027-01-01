@@ -20,14 +20,16 @@
 
         <!-- Search - Hide in selection mode -->
         <div v-if="showSearch && selectionCount === 0" class="search-box">
-          <ThemeIcon name="search" class="search-icon"></ThemeIcon>
+          <font-awesome-icon
+            :icon="['fas', 'search']"
+            class="search-icon"
+          ></font-awesome-icon>
           <input
             v-model="searchValue"
-            type="search"
-            :aria-label="searchPlaceholder || t('ui.search')"
+            type="text"
             class="search-input"
             :placeholder="searchPlaceholder || t('ui.search')"
-            @keydown.enter="handleSearch"
+            @keyup.enter="handleSearch"
           />
         </div>
 
@@ -77,39 +79,39 @@
         <!-- Normal actions - Hide in selection mode -->
         <template v-else>
           <!-- Sort buttons -->
+          <!-- Sort buttons -->
           <template v-if="showSort">
             <div class="sort-control">
               <button
-                type="button"
                 class="sort-btn"
                 :class="{ active: isSortedByTime }"
-                :aria-pressed="isSortedByTime"
                 @click="toggleSort(sortByTime)"
               >
-                <ThemeIcon name="clock" class="sort-icon"></ThemeIcon>
+                <font-awesome-icon
+                  :icon="['fas', 'clock']"
+                  class="sort-icon"
+                ></font-awesome-icon>
                 {{ t("ui.time") }}
-                <ThemeIcon
+                <font-awesome-icon
                   v-if="isSortedByTime"
-                  :name="sortAscending ? 'chevron-down' : 'chevron-up'"
+                  :icon="['fas', sortAscending ? 'chevron-down' : 'chevron-up']"
                   class="sort-arrow"
-                ></ThemeIcon>
+                ></font-awesome-icon>
               </button>
 
               <button
                 v-if="showNameSort"
-                type="button"
                 class="sort-btn"
                 :class="{ active: isSortedByName }"
-                :aria-pressed="isSortedByName"
                 @click="toggleSort(sortByNameField)"
               >
                 <span class="sort-az">A<small>Z</small></span>
                 {{ t("common.name") }}
-                <ThemeIcon
+                <font-awesome-icon
                   v-if="isSortedByName"
-                  :name="sortAscending ? 'chevron-down' : 'chevron-up'"
+                  :icon="['fas', sortAscending ? 'chevron-down' : 'chevron-up']"
                   class="sort-arrow"
-                ></ThemeIcon>
+                ></font-awesome-icon>
               </button>
             </div>
           </template>
@@ -121,24 +123,20 @@
           <div v-if="showViewToggle" class="view-toggle">
             <div class="segment-control">
               <button
-                type="button"
                 class="segment-btn"
                 :class="{ active: currentView === 'grid' }"
                 :title="t('ui.gridView')"
-                :aria-pressed="currentView === 'grid'"
                 @click="setView('grid')"
               >
-                <ThemeIcon name="grip"></ThemeIcon>
+                <font-awesome-icon :icon="['fas', 'grip']"></font-awesome-icon>
               </button>
               <button
-                type="button"
                 class="segment-btn"
                 :class="{ active: currentView === 'list' }"
                 :title="t('ui.listView')"
-                :aria-pressed="currentView === 'list'"
                 @click="setView('list')"
               >
-                <ThemeIcon name="list"></ThemeIcon>
+                <font-awesome-icon :icon="['fas', 'list']"></font-awesome-icon>
               </button>
             </div>
           </div>
@@ -156,8 +154,7 @@
 </template>
 
 <script setup lang="ts">
-import ThemeIcon from "@/components/ThemeIcon.vue";
-import { ref, computed, watch, onBeforeUnmount, onDeactivated } from "vue";
+import { ref, computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { PageActionBarProps, ViewMode } from "./types";
 
@@ -210,34 +207,24 @@ const isSortedByName = computed(() =>
 );
 const sortAscending = computed(() => !currentSort.value.startsWith("-"));
 
-const cancelSearch = () => {
-  if (searchTimer !== null) clearTimeout(searchTimer);
-  searchTimer = null;
-};
-
-const handleSearch = (event: KeyboardEvent) => {
-  if (event.isComposing) return;
-  cancelSearch();
+const handleSearch = () => {
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
   emit("search", searchValue.value);
 };
 
-watch(
-  searchValue,
-  (value) => {
-    cancelSearch();
-    if (value === "") {
-      emit("search", value);
-      return;
-    }
-    searchTimer = setTimeout(() => {
-      searchTimer = null;
-      emit("search", value);
-    }, 300);
-  },
-  { flush: "sync" }
-);
-onBeforeUnmount(cancelSearch);
-onDeactivated(cancelSearch);
+const scheduleSearch = (value: string) => {
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+  }
+
+  searchTimer = setTimeout(() => {
+    emit("search", value);
+    searchTimer = null;
+  }, 300);
+};
 
 const toggleSort = (field: string) => {
   if (currentSort.value === field) {
@@ -254,6 +241,22 @@ const setView = (mode: ViewMode) => {
   currentView.value = mode;
   emit("view-change", mode);
 };
+
+watch(
+  () => searchValue.value,
+  (val) => {
+    if (val === "") {
+      if (searchTimer) {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+      }
+      emit("search", "");
+      return;
+    }
+
+    scheduleSearch(val);
+  }
+);
 
 defineExpose({
   searchValue,
@@ -562,8 +565,7 @@ defineExpose({
   }
 
   .search-box {
-    flex: 1 1 160px;
-    min-width: 0;
+    width: 100%;
   }
 
   .controls-left :deep(.resource-scope-filter) {

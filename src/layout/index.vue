@@ -1,11 +1,5 @@
 <template>
-  <div v-if="studioEditorEmbedded" class="studio-editor-layout">
-    <header class="studio-editor-toolbar">
-      <EditorVersionToolbar studio-embedded></EditorVersionToolbar>
-    </header>
-    <router-view :key="getPageTransitionKey(route)"></router-view>
-  </div>
-  <div v-else class="wh-full" :class="classObj">
+  <div class="wh-full" :class="classObj">
     <!-- 遮罩层 -->
     <div
       v-if="isMobile && isOpenSidebar"
@@ -31,11 +25,7 @@
         </div>
       </div>
 
-      <div
-        ref="mainPane"
-        :class="{ hasTagsView: showTagsView }"
-        class="main-container"
-      >
+      <div :class="{ hasTagsView: showTagsView }" class="main-container">
         <div :class="{ 'fixed-header': fixedHeader }">
           <TagsView v-if="showTagsView"></TagsView>
         </div>
@@ -50,12 +40,7 @@
     </div>
 
     <!-- 左侧和顶部布局 -->
-    <div
-      v-else
-      ref="mainPane"
-      :class="{ hasTagsView: showTagsView }"
-      class="main-container"
-    >
+    <div v-else :class="{ hasTagsView: showTagsView }" class="main-container">
       <div :class="{ 'fixed-header': fixedHeader }">
         <NavBar v-if="layout === 'left'"></NavBar>
         <TagsView v-if="showTagsView"></TagsView>
@@ -75,12 +60,9 @@
 import { useAppStore, useSettingsStore, usePermissionStore } from "@/store";
 import defaultSettings from "@/settings";
 import Footer from "./components/NavBar/components/Footer.vue";
-import EditorVersionToolbar from "./components/NavBar/components/EditorVersionToolbar.vue";
-import { isStudioEditorEmbedRoute } from "@/composables/useStudioEditorBridge";
 import { DeviceEnum } from "@/enums/DeviceEnum";
 import { LayoutEnum } from "@/enums/LayoutEnum";
 import type { RouteRecordRaw } from "vue-router";
-import { getPageTransitionKey } from "@/router/pageTransitionKey";
 
 const appStore = useAppStore();
 const settingsStore = useSettingsStore();
@@ -116,12 +98,16 @@ const classObj = computed(() => ({
   [`layout-${settingsStore.layout}`]: true,
 }));
 
-watch(
-  () => width.value < WIDTH_DESKTOP,
-  (narrow) =>
-    appStore.toggleDevice(narrow ? DeviceEnum.MOBILE : DeviceEnum.DESKTOP),
-  { immediate: true }
-);
+watchEffect(() => {
+  appStore.toggleDevice(
+    width.value < WIDTH_DESKTOP ? DeviceEnum.MOBILE : DeviceEnum.DESKTOP
+  );
+  if (width.value >= WIDTH_DESKTOP) {
+    appStore.openSideBar();
+  } else {
+    appStore.closeSideBar();
+  }
+});
 
 function handleOutsideClick() {
   appStore.closeSideBar();
@@ -132,15 +118,6 @@ function toggleSidebar() {
 }
 
 const route = useRoute();
-const mainPane = ref<HTMLElement>();
-watch(
-  () => getPageTransitionKey(route),
-  () => {
-    if (mainPane.value) mainPane.value.scrollTop = 0;
-  },
-  { flush: "post" }
-);
-const studioEditorEmbedded = computed(() => isStudioEditorEmbedRoute(route));
 watch(
   () => route.fullPath,
   () => {
@@ -152,22 +129,6 @@ watch(
 </script>
 
 <style lang="scss" scoped>
-.studio-editor-layout {
-  height: 100vh;
-  overflow: hidden;
-  background: var(--el-bg-color-page);
-}
-
-.studio-editor-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: safe flex-end;
-  height: 60px;
-  padding: 0 12px;
-  overflow-x: auto;
-  background: var(--el-bg-color);
-}
-
 .sidebar-container {
   position: fixed;
   top: 0;

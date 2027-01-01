@@ -215,7 +215,6 @@ export default {
         resource: "素材アップロード",
         entity: "エンティティ編集",
         scene: "シーン編集",
-        publishInEditor: "シーンエディターで公開",
         publish: "シーン公開",
       },
       rule: "シーンにはエンティティのみ追加でき、素材は直接追加できません。",

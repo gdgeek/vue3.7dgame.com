@@ -1,53 +1,10 @@
 // common translations for ja-JP
 export default {
-  tools: {
-    partialAnimations:
-      "一部のモデルのアニメーションを読み込めませんでした。他のブロックは使用できます。",
-    catalog: "ツールを読み込み中…",
-    access: "アクセス権を確認中…",
-    connecting: "プラグインに接続中…",
-    partial: "ツール一覧が不完全です",
-    partialHint: "一部のツールを読み込めませんでした。もう一度お試しください。",
-    refresh: "プラグイン一覧を更新",
-    refreshed: "プラグイン一覧を更新しました",
-    menuRetry: "ツールを再読み込み",
-    degraded:
-      "プラグインを一時的に利用できません。後でもう一度お試しください。",
-    failed: "プラグインの読み込みに失敗しました",
-    timeout: "プラグインが応答しません",
-    timeoutHint:
-      "ネットワークまたはプラグインのサービスを確認して再試行してください。",
-    forbidden: "アクセス権がありません",
-    rootOnly: "このプラグインはルートアカウント（root）専用です。",
-    forbiddenHint: "このアカウントではこのプラグインを利用できません。",
-    unavailable: "プラグインを利用できません",
-    unavailableHint: "この環境に登録されていないプラグインです。",
-    select: "左側のメニューからツールを選択してください。",
-    retry: "再試行",
-    filterScene: "シーンで絞り込む",
-    filterEntity: "エンティティで絞り込む",
-    listFailed: "一覧を読み込めません",
-    listHint: "データを取得できませんでした。再試行してください。",
-    loading: "読み込み中…",
-    noResults: "一致する項目はありません",
-    noResultsHint: "キーワードまたは絞り込み条件を変更してください。",
-  },
   common: {
-    routeLoadFailed:
-      "ページを読み込めませんでした。接続を確認して、もう一度お試しください。",
     editorLoading: {
-      preparing: {
-        scene: "シーンを準備しています",
-        entity: "エンティティを準備しています",
-        script: "スクリプトを準備しています",
-      },
-      layoutReady: "配置を調整できます",
-      previewRecoveryFailed:
-        "直前の変更を読み取れませんでした。現在の画面は保持されています。もう一度お試しください。",
-      transformHint: "読み込みが終わると保存できます",
       progressLabel: "リソースの読み込み状況",
       count: "{total} 件中 {completed} 件完了",
-      workFailed: "もう一度試すか、接続をご確認ください。",
+      workFailed: "読み込みが完了しませんでした。再読み込みしてください。",
       stages: {
         connecting: "エディターに接続中",
         data: "シーン／エンティティのデータを取得中",
@@ -63,7 +20,7 @@ export default {
       },
       message: "エディターを読み込み中…",
       hint: "読み込み完了後に編集、保存、実行、スクリプトを利用できます。",
-      failed: "エディターを開けませんでした",
+      failed: "読み込みが完了しませんでした。再試行してください。",
       retry: "再読み込み",
     },
     confirm: "確認",
@@ -188,7 +145,6 @@ export default {
     adminCenter: "管理センター",
     userManagement: "ユーザー管理",
     prefabManagement: "プレハブ管理",
-    rootOnly: "root のみ",
     tools: "ユーティリティ",
     logout: "ログアウト",
     logoutConfirmTitle: "ログアウト",
@@ -207,7 +163,6 @@ export default {
   },
   ui: {
     moreActions: "その他の操作",
-    toggleSidebar: "サイドバーの切り替え",
     personalSettings: "個人設定",
     user: "ユーザー",
     adminAccount: "管理者アカウント",
@@ -224,10 +179,6 @@ export default {
     selectAllPage: "このページを全選択",
     paginationPrev: "前のページ",
     paginationNext: "次のページ",
-    paginationPage: "ページ番号",
-    clearFilters: "絞り込みを解除",
-    chooseCover: "カバーを選択",
-    selectItem: "「{name}」を選択",
     paginationPrefix: "第",
     paginationSuffix: "ページ / 全 {total} ページ",
     batchDownload: "一括ダウンロード",
@@ -291,8 +242,6 @@ export default {
     position: "位置",
   },
   request: {
-    profileWriteUnknown:
-      "保存結果を確認できません。再送する前に再読み込みしてプロフィールを確認してください。",
     loginExpired: "ログインの有効期限が切れました。再度ログインしてください",
     networkError: "ネットワークエラーです。ネットワーク接続を確認してください",
     serverError: "サーバー内部エラーです。しばらくしてから再度お試しください",

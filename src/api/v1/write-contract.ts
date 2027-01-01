@@ -16,8 +16,6 @@ export type WriteReceipt = WriteTarget & {
 export type WriteOptions = {
   operationId: string;
   expectedRevision: string;
-  // A confirmed scene plan may reference an asset, never modify it.
-  skipResourceRepair?: boolean;
   onSubmitting?: () => void;
   onAcknowledged?: (receipt: WriteReceipt) => void;
 };

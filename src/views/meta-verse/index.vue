@@ -86,9 +86,6 @@
         :items="items"
         :view-mode="viewMode"
         :loading="loading"
-        :load-failed="loadFailed"
-        :filtered="filtered || !!authorSearch || globalPropertyId !== undefined"
-        @retry="refresh"
         :card-gutter="denseResourceCardGutter"
         :long-press-enabled="canEditScene"
         @row-click="openDetail"
@@ -135,21 +132,20 @@
           <div class="col-checkbox"></div>
           <div class="col-name">
             <div class="item-thumb">
-              <ThumbnailImage :src="item.image?.url" :alt="item.name">
-                <div class="thumb-placeholder">
-                  <font-awesome-icon
-                    :icon="['fas', 'layer-group']"
-                  ></font-awesome-icon>
-                </div>
-              </ThumbnailImage>
+              <img
+                v-if="item.image?.url"
+                :src="item.image.url"
+                :alt="item.name"
+              />
+              <div v-else class="thumb-placeholder">
+                <font-awesome-icon
+                  :icon="['fas', 'layer-group']"
+                ></font-awesome-icon>
+              </div>
             </div>
-            <button
-              type="button"
-              class="item-name"
-              :aria-label="item.name || t('ui.unnamed')"
-            >
+            <span class="item-name">
               <SceneTitle :name="item.name || '—'"></SceneTitle>
-            </button>
+            </span>
           </div>
           <div class="col-author">
             {{ item.author?.nickname || item.author?.username || "—" }}
@@ -157,17 +153,10 @@
           <div class="col-date">{{ formatItemDate(item.created_at) }}</div>
           <div class="col-actions" @click.stop>
             <el-dropdown trigger="click">
-              <button
-                type="button"
+              <font-awesome-icon
+                :icon="['fas', 'ellipsis']"
                 class="actions-icon"
-                :aria-label="
-                  t('ui.moreActions') + ' ' + (item.name || t('ui.unnamed'))
-                "
-              >
-                <font-awesome-icon
-                  :icon="['fas', 'ellipsis']"
-                ></font-awesome-icon>
-              </button>
+              ></font-awesome-icon>
               <template #dropdown>
                 <el-dropdown-menu>
                   <el-dropdown-item @click="openDetail(item)">{{
@@ -212,7 +201,6 @@
       <!-- Create Dialog -->
       <create
         ref="createdDialog"
-        :submitting="creating"
         :dialog-title="$t('verse.page.dialogTitle')"
         :dialog-submit="$t('verse.page.dialogSubmit')"
         @submit="submitCreate"
@@ -225,7 +213,6 @@
         :title="t('verse.listPage.detailTitle')"
         :name="currentVerse?.name || ''"
         :loading="detailLoading"
-        :has-content="!!currentVerse"
         :properties="detailProperties"
         :placeholder-icon="['fas', 'image']"
         width="560px"
@@ -273,15 +260,24 @@
           </div>
         </template>
         <template #preview>
-          <CoverPicker
-            :key="currentVerse?.id"
-            preview-class="verse-preview"
-            :image="currentVerse?.image?.url"
-            :name="currentVerse?.name || ''"
-            :editable="canEditCurrentMetadata"
-            @upload="handleCoverUpload"
-            @selected="onResourceSelected"
-          ></CoverPicker>
+          <div class="verse-preview" @click="triggerFileSelect">
+            <img
+              v-if="currentVerse?.image?.url"
+              :src="currentVerse.image.url"
+              :alt="currentVerse.name"
+            />
+            <div v-else class="preview-placeholder">
+              <font-awesome-icon :icon="['fas', 'image']"></font-awesome-icon>
+            </div>
+
+            <input
+              ref="fileInput"
+              type="file"
+              accept="image/png,image/jpeg,image/jpg"
+              class="hidden-input"
+              @change="handleCoverUpload"
+            />
+          </div>
         </template>
         <template #info>
           <div class="verse-detail-info">
@@ -396,19 +392,65 @@
       </DetailPanel>
     </div>
     <el-empty v-else :description="t('errorPage.noPermission')"></el-empty>
-    <ImportDialog
-      v-if="!isAllScenes"
-      v-model="importDialogVisible"
-      @success="handleImportSuccess"
-    ></ImportDialog>
   </TransitionWrapper>
+
+  <!-- Selection Method Dialog -->
+  <el-dialog
+    v-model="imageSelectDialogVisible"
+    :title="$t('meta.metaEdit.selectImageMethod')"
+    width="500px"
+    align-center
+    :close-on-click-modal="false"
+    append-to-body
+  >
+    <div class="selection-container">
+      <div class="selection-card" @click="openResourceDialog">
+        <div class="card-icon">
+          <el-icon :size="32">
+            <FolderOpened></FolderOpened>
+          </el-icon>
+        </div>
+        <div class="card-title">
+          {{ $t("meta.metaEdit.selectFromResource") }}
+        </div>
+        <div class="card-description">
+          {{ $t("imageSelector.selectFromResourceDesc") }}
+        </div>
+      </div>
+
+      <div class="selection-card" @click="openLocalUpload">
+        <div class="card-icon">
+          <el-icon :size="32">
+            <Upload></Upload>
+          </el-icon>
+        </div>
+        <div class="card-title">{{ $t("meta.metaEdit.uploadLocal") }}</div>
+        <div class="card-description">
+          {{ $t("imageSelector.uploadLocalDesc") }}
+        </div>
+      </div>
+    </div>
+  </el-dialog>
+
+  <!-- Resource Dialog -->
+  <ResourceDialog
+    :multiple="false"
+    @selected="onResourceSelected"
+    ref="resourceDialogRef"
+  ></ResourceDialog>
+
+  <!-- Import Dialog -->
+  <ImportDialog
+    v-model="importDialogVisible"
+    @success="handleImportSuccess"
+  ></ImportDialog>
 </template>
 
 <script setup lang="ts">
-import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 import SceneTitle from "@/components/SceneTitle.vue";
 import { formatClonedSceneName } from "@/utils/sceneName";
 import { vLongPress } from "@/directive/longPress";
+import { FolderOpened, Upload } from "@element-plus/icons-vue";
 import { logger } from "@/utils/logger";
 import { ref, computed, watch, onBeforeUnmount } from "vue";
 import { useRouter } from "vue-router";
@@ -432,7 +474,7 @@ import {
 } from "@/api/v1/scene-properties";
 import ImportDialog from "@/components/ScenePackage/ImportDialog.vue";
 import TransitionWrapper from "@/components/TransitionWrapper.vue";
-import CoverPicker from "@/components/StandardPage/CoverPicker.vue";
+import ResourceDialog from "@/components/MrPP/ResourceDialog.vue";
 import {
   getVerses,
   getVerse,
@@ -444,6 +486,7 @@ import {
   addTag,
   removeTag,
 } from "@/api/v1/verse";
+import { exportScene } from "@/services/scene-package/export-service";
 import { getPicture } from "@/api/v1/resources/index";
 import { useFileStore } from "@/store/modules/config";
 import { postFile } from "@/api/v1/files";
@@ -451,7 +494,6 @@ import type { UploadFileType } from "@/api/user/model";
 import { getTags } from "@/api/v1/tags";
 import type { PostVerseData, VerseData } from "@/api/v1/verse";
 import type { CardInfo } from "@/utils/types";
-import { usePageRead } from "@/composables/usePageRead";
 import { usePageData } from "@/composables/usePageData";
 import { convertToLocalTime } from "@/utils/utilityFunctions";
 import { useAbility } from "@casl/vue";
@@ -506,8 +548,6 @@ async function loadGlobalProperties() {
 const {
   items,
   loading,
-  loadFailed,
-  filtered,
   pagination,
   viewMode,
   totalPages,
@@ -518,7 +558,7 @@ const {
   handleViewChange,
   handleTagsChange,
 } = usePageData({
-  fetchFn: usePageRead(async (params, signal) => {
+  fetchFn: async (params) => {
     if (isAllScenes.value && !isRoot.value) return { data: [], headers: {} };
     const query = {
       sort: params.sort,
@@ -529,16 +569,13 @@ const {
       expand: "image,author,public",
     };
     return isAllScenes.value
-      ? getAllVerses(
-          {
-            ...query,
-            authorSearch: authorSearch.value || undefined,
-            propertyId: globalPropertyId.value,
-          },
-          signal
-        )
-      : getVerses(query, signal);
-  }),
+      ? getAllVerses({
+          ...query,
+          authorSearch: authorSearch.value || undefined,
+          propertyId: globalPropertyId.value,
+        })
+      : getVerses(query);
+  },
   pageSize: 24,
 });
 
@@ -596,6 +633,10 @@ const fileStore = useFileStore();
 const allTags = ref<{ label: string; value: number }[]>([]);
 const selectedTag = ref<number | undefined>(undefined);
 
+// Image selection state
+const imageSelectDialogVisible = ref(false);
+const resourceDialogRef = ref<InstanceType<typeof ResourceDialog> | null>(null);
+const fileInput = ref<HTMLInputElement | null>(null);
 // Import dialog state
 const importDialogVisible = ref(false);
 
@@ -704,6 +745,21 @@ const detailProperties = computed(() => {
     },
   ];
 });
+
+const triggerFileSelect = () => {
+  if (!canEditCurrentMetadata.value) return;
+  imageSelectDialogVisible.value = true;
+};
+
+const openLocalUpload = () => {
+  imageSelectDialogVisible.value = false;
+  fileInput.value?.click();
+};
+
+const openResourceDialog = () => {
+  imageSelectDialogVisible.value = false;
+  resourceDialogRef.value?.openIt({ type: "picture" });
+};
 
 const onResourceSelected = async (data: CardInfo) => {
   const scene = currentVerse.value;
@@ -869,11 +925,7 @@ const loadDetail = async (item: VerseData, preserveCurrent = false) => {
       }));
     }
   } catch (err) {
-    if (currentRequest()) {
-      // Keep the scene and any edits if only the secondary tag read failed.
-      if (!currentVerse.value) handlePanelClose();
-      Message.error(String(err));
-    }
+    if (currentRequest()) Message.error(String(err));
   } finally {
     if (currentRequest()) detailLoading.value = false;
   }
@@ -1123,14 +1175,9 @@ const _handleCopy = async () => {
 };
 
 const handleExport = async () => {
-  const id = currentVerse.value?.id;
-  if (!id) return;
+  if (!currentVerse.value) return;
   try {
-    const { exportScene } = await import(
-      "@/services/scene-package/export-service"
-    );
-    if (currentVerse.value?.id !== id || !detailVisible.value) return;
-    await exportScene(id);
+    await exportScene(currentVerse.value.id);
     Message.success(t("ui.exportSuccess"));
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : t("ui.unknownError");
@@ -1176,7 +1223,6 @@ const handleDelete = async () => {
   }
 };
 
-const creating = ref(false);
 const createWindow = () => {
   createdDialog.value?.show();
 };
@@ -1185,30 +1231,23 @@ const submitCreate = async (
   form: Record<string, string>,
   imageId: number | null
 ) => {
-  if (creating.value || isAllScenes.value) return;
   const data: PostVerseData = {
     name: form.name,
     description: form.description,
     uuid: uuidv4(),
   };
   if (imageId !== null) data.image_id = imageId;
-  creating.value = true;
-  const dialog = createdDialog.value;
   try {
     const response = await postVerse(data);
-    if (!dialog || createdDialog.value !== dialog) return;
-    dialog.hide();
     const title = encodeURIComponent(
       t("verse.listPage.editorTitle", { name: form.name })
     );
-    await router.push({
+    router.push({
       path: "/verse/scene",
       query: { id: response.data.id, title },
     });
   } catch (error) {
     logger.error(error);
-  } finally {
-    creating.value = false;
   }
 };
 
@@ -1388,17 +1427,12 @@ const formatItemDate = (dateStr?: string) => {
 }
 
 .item-name {
-  padding: 0;
   overflow: hidden;
   font-size: var(--font-size-md, 14px);
   font-weight: var(--font-weight-medium, 500);
   color: var(--text-primary, #1e293b);
-  text-align: start;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
 }
 
 .actions-icon {
@@ -1406,8 +1440,6 @@ const formatItemDate = (dateStr?: string) => {
   font-size: 22px;
   color: var(--text-secondary, #64748b);
   cursor: pointer;
-  background: transparent;
-  border: 0;
   border-radius: var(--radius-sm, 12px);
   opacity: 0.6;
   transition: all var(--transition-fast, 0.15s ease);
@@ -1417,6 +1449,66 @@ const formatItemDate = (dateStr?: string) => {
     background: var(--bg-active, #e2e8f0);
     opacity: 1;
   }
+}
+
+.verse-preview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  cursor: pointer;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: var(--radius-lg, 16px);
+    transition: filter 0.3s;
+  }
+
+  .upload-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    color: white;
+    background: rgb(0 0 0 / 40%);
+    border-radius: var(--radius-lg, 16px);
+    opacity: 0;
+    transition: opacity 0.3s;
+
+    .svg-inline--fa {
+      margin-bottom: 8px;
+      font-size: 48px;
+    }
+
+    .overlay-text {
+      font-size: 14px;
+      font-weight: 500;
+    }
+  }
+
+  &:hover {
+    .upload-overlay {
+      opacity: 1;
+    }
+
+    img {
+      filter: blur(2px);
+    }
+  }
+}
+
+.hidden-input {
+  display: none;
 }
 
 .loaded-entities-value {
@@ -1511,6 +1603,69 @@ const formatItemDate = (dateStr?: string) => {
   font-weight: 500 !important;
   color: var(--primary-color, #03a9f4) !important;
   background: transparent !important;
+}
+
+.preview-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: var(--text-muted, #94a3b8);
+  background: #f1f5f9;
+  border-radius: var(--radius-lg, 16px);
+
+  .svg-inline--fa {
+    font-size: 64px;
+  }
+}
+
+.selection-container {
+  display: flex;
+  gap: 15px;
+  padding: 5px;
+}
+
+.selection-card {
+  flex: 1;
+  padding: 20px 15px;
+  text-align: center;
+  cursor: pointer;
+  background: var(--bg-card, #fff);
+  border: 2px solid var(--border-color, #e4e7ed);
+  border-radius: 12px;
+  transition: all 0.3s ease;
+
+  &:hover {
+    background: var(--bg-hover, #f8fafc);
+    border-color: var(--primary-color, #0ea5e9);
+    box-shadow: 0 8px 16px rgb(14 165 233 / 20%);
+    transform: translateY(-5px);
+
+    .card-icon {
+      color: var(--primary-color, #0ea5e9);
+      transform: scale(1.1);
+    }
+  }
+}
+
+.card-icon {
+  margin-bottom: 15px;
+  color: var(--primary-color, #409eff);
+  transition: transform 0.3s ease;
+}
+
+.card-title {
+  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary, #303133);
+}
+
+.card-description {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary, #909399);
 }
 
 .verse-detail-info {

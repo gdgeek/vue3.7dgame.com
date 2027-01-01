@@ -21,7 +21,7 @@
       <el-form-item :label="$t('verse.view.form.label2')" prop="name">
         <el-input
           :placeholder="$t('verse.view.form.placeholder2')"
-          :suffix-icon="More"
+          suffix-icon="el-icon-more-outline"
           v-model="form.name"
         >
         </el-input>
@@ -52,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { Check, Delete, More } from "@element-plus/icons-vue";
+import { Check, Delete } from "@element-plus/icons-vue";
 import { logger } from "@/utils/logger";
 import { getVerse } from "@/api/v1/verse";
 import {

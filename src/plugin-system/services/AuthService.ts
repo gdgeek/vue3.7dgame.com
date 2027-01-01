@@ -41,16 +41,15 @@ export class AuthService {
     await authClient.refresh();
   }
 
-  /** A new principal must never be broadcast to the previous user's frame. */
-  onTokenChange(
-    callback: TokenChangeCallback,
-    onSessionChange?: () => void
-  ): Unsubscribe {
-    const unsubscribe = authClient.onTokenChanged((token, context) => {
-      if (onSessionChange && context?.reason !== "refresh") {
-        onSessionChange();
-        return;
-      }
+  /**
+   * 监听 Token 变化
+   *
+   * 当 accessToken 发生变化时，回调会收到新的 token 值。
+   * 返回一个取消订阅函数。首个订阅者注册时启动轮询，
+   * 最后一个订阅者取消时停止轮询。
+   */
+  onTokenChange(callback: TokenChangeCallback): Unsubscribe {
+    const unsubscribe = authClient.onTokenChanged((token) => {
       const accessToken = token?.accessToken ?? token?.token ?? null;
       if (accessToken) {
         logger.info("Token changed");
@@ -73,7 +72,7 @@ export class AuthService {
     return Boolean(authClient.getAccessToken());
   }
 
-  /** 销毁服务并清理订阅者 */
+  /** 销毁服务，停止轮询并清理订阅者 */
   destroy(): void {
     for (const unsubscribe of this.unsubscribers) {
       unsubscribe();

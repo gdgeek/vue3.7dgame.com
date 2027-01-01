@@ -42,7 +42,7 @@ web 主前端
 普通插件负责：
 
 - 启动后发送 `PLUGIN_READY`
-- 从 URL 读取初始主题和语言，收到 `INIT` 后使用 token 和额外配置
+- 收到 `INIT` 后保存 token、主题和额外配置
 - 用 `/api/v1/plugin/verify-token` 获取当前用户角色
 - 在插件本地做能力判断
 - 内部路由变化后发送 `plugin-url-changed` 事件，把当前插件相对路径同步给宿主
@@ -110,7 +110,7 @@ web 主前端
 |----|----------|
 | `auth-only` | 已登录用户 |
 | `admin-only` | `root` 或 `admin` |
-| `manager-only` | `root`、`admin` 或 `manager` |
+| `manager-only` | `root` 或 `manager` |
 | `root-only` | `root` |
 
 ## 握手协议
@@ -143,15 +143,13 @@ interface PluginMessage {
 | type | 方向 | 说明 |
 |------|------|------|
 | `PLUGIN_READY` | 插件 -> 主系统 | 插件已注册监听器，请求 INIT |
-| `INIT` | 主系统 -> 插件 | 携带 `payload.token`、可选的 `handshakeSession` 和 `config`，其中 `config.hostContext` 包含插件 ID 和分组 |
+| `INIT` | 主系统 -> 插件 | 携带 token、主题、语言和 `extraConfig` |
 | `TOKEN_UPDATE` | 主系统 -> 插件 | 主系统 token 刷新 |
 | `TOKEN_REFRESH_REQUEST` | 插件 -> 主系统 | 插件遇到 401，请求主系统刷新 token |
 | `THEME_CHANGE` | 主系统 -> 插件 | 主题切换 |
 | `LANG_CHANGE` | 主系统 -> 插件 | 语言切换 |
 | `DESTROY` | 主系统 -> 插件 | iframe 即将卸载 |
 | `REQUEST` / `RESPONSE` / `EVENT` | 双向 | 扩展通信 |
-
-宿主等待 `PLUGIN_READY` 的上限为 15 秒。初始语言和主题见 iframe URL，后续更改由对应消息通知。令牌刷新期间需要等待当前会话校验通过。重载后应由新文档发起握手。配置单次读取上限为 8 秒，失败后支持自动重试一次和手动刷新。详见[本地验收记录](./frontend-plugin-readiness.md)。
 
 ## 插件 URL 刷新恢复
 

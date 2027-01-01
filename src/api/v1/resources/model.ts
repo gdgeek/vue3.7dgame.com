@@ -20,7 +20,6 @@ export type ResourceInfo = {
   updated_at?: string;
   info: string;
   author?: Author;
-  hasSubtitle?: boolean;
 };
 
 // 体素信息

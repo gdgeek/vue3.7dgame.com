@@ -1,14 +1,10 @@
 <template>
-  <div
-    v-if="safeTotalPages > 1 || currentPage > 1"
-    class="page-pagination"
-    :class="{ sticky: props.sticky }"
-  >
+  <div class="page-pagination" :class="{ sticky: props.sticky }">
     <el-button
       round
       class="page-btn"
       :disabled="currentPage <= 1"
-      @click="changePage(Math.min(currentPage - 1, safeTotalPages))"
+      @click="changePage(currentPage - 1)"
     >
       <font-awesome-icon
         :icon="['fas', 'chevron-left']"
@@ -22,20 +18,18 @@
       {{ t("ui.paginationPrefix") }}
       <el-input
         v-model="targetPageInput"
-        v-bind="{ inputmode: 'numeric', 'aria-label': t('ui.paginationPage') }"
-        @input="dirty = true"
         class="page-input"
         size="small"
-        @keydown.enter.prevent="jumpToPage"
+        @keyup.enter="jumpToPage"
         @blur="jumpToPage"
       ></el-input>
-      {{ t("ui.paginationSuffix", { total: safeTotalPages }) }}
+      {{ t("ui.paginationSuffix", { total: totalPages }) }}
     </span>
 
     <el-button
       round
       class="page-btn"
-      :disabled="currentPage >= safeTotalPages"
+      :disabled="currentPage >= totalPages"
       @click="changePage(currentPage + 1)"
     >
       {{ t("ui.paginationNext") }}
@@ -49,7 +43,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { PagePaginationProps } from "./types";
 
@@ -63,12 +57,11 @@ const { t } = useI18n();
 
 const safeTotalPages = computed(() => Math.max(1, props.totalPages || 1));
 const targetPageInput = ref(String(props.currentPage));
-let dirty = false;
+let autoJumpTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(
   () => props.currentPage,
   (page) => {
-    dirty = false;
     targetPageInput.value = String(page);
   }
 );
@@ -79,19 +72,37 @@ const changePage = (page: number) => {
   emit("page-change", page);
 };
 
-// 仅在回车或失焦时提交，输入两位数时不提前翻页。
-const jumpToPage = (event: Event) => {
-  if (!dirty || (event instanceof KeyboardEvent && event.isComposing)) return;
-  dirty = false;
-  const value = targetPageInput.value.trim();
-  if (!/^\d+$/.test(value)) {
+const jumpToPage = () => {
+  const parsedPage = Number.parseInt(targetPageInput.value, 10);
+  if (Number.isNaN(parsedPage)) {
     targetPageInput.value = String(props.currentPage);
     return;
   }
-  const page = Math.min(Math.max(Number(value), 1), safeTotalPages.value);
+
+  const page = Math.min(Math.max(parsedPage, 1), safeTotalPages.value);
   targetPageInput.value = String(page);
   changePage(page);
 };
+
+watch(targetPageInput, (value) => {
+  if (autoJumpTimer) {
+    clearTimeout(autoJumpTimer);
+  }
+
+  const parsedPage = Number.parseInt(value, 10);
+  if (Number.isNaN(parsedPage)) return;
+  if (String(parsedPage) !== value.trim()) return;
+
+  autoJumpTimer = setTimeout(() => {
+    jumpToPage();
+  }, 200);
+});
+
+onBeforeUnmount(() => {
+  if (autoJumpTimer) {
+    clearTimeout(autoJumpTimer);
+  }
+});
 </script>
 
 <style scoped lang="scss">

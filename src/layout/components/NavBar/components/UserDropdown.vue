@@ -1,32 +1,18 @@
 <template>
-  <div
-    class="user-profile"
-    ref="profileRef"
-    @focusout="handleFocusOut"
-    @keydown.esc="dismissMenu"
-  >
-    <button
-      ref="trigger"
-      type="button"
-      class="profile-trigger"
-      :aria-expanded="isMenuOpen"
-      :aria-controls="isMenuOpen ? menuId : undefined"
-      :aria-label="`${userName} · ${accountType}`"
-      @click="toggleMenu"
-      @keydown.down.prevent="focusFirstItem"
-    >
-      <span class="profile-info">
-        <span class="profile-name">{{ userName }}</span>
-        <span class="account-badge">{{ accountType }}</span>
-      </span>
-      <span class="user-avatar">
-        <ProfileAvatar></ProfileAvatar>
-      </span>
+  <div class="user-profile" ref="profileRef">
+    <button class="profile-trigger" @click="toggleMenu">
+      <div class="profile-info">
+        <div class="profile-name">{{ userName }}</div>
+        <div class="account-badge">{{ accountType }}</div>
+      </div>
+      <div class="user-avatar">
+        <img :src="avatarUrl" alt="User Profile" />
+      </div>
     </button>
 
     <!-- Dropdown Menu -->
     <Transition name="dropdown">
-      <div v-if="isMenuOpen" :id="menuId" class="dropdown-menu">
+      <div v-if="isMenuOpen" class="dropdown-menu">
         <router-link
           to="/settings/edit"
           class="dropdown-item"
@@ -38,19 +24,6 @@
           ></font-awesome-icon>
           <span>{{ t("ui.personalSettings") }}</span>
         </router-link>
-        <button
-          type="button"
-          class="dropdown-item refresh-plugins"
-          :disabled="refreshing || plugins.catalogLoading"
-          :aria-busy="refreshing || plugins.catalogLoading"
-          @click="refreshPlugins"
-        >
-          <font-awesome-icon
-            :icon="['fas', 'arrows-rotate']"
-            class="dropdown-icon"
-          ></font-awesome-icon>
-          <span>{{ t(refreshing ? "tools.catalog" : "tools.refresh") }}</span>
-        </button>
         <button
           v-if="webMcpDevEnabled"
           type="button"
@@ -64,17 +37,13 @@
           <span>{{ webMcpDevLabel(locale) }}</span>
         </button>
         <div class="dropdown-divider"></div>
-        <button
-          type="button"
-          class="dropdown-item danger"
-          @click="handleLogout"
-        >
+        <div class="dropdown-item danger" @click="handleLogout">
           <font-awesome-icon
             :icon="['fas', 'right-from-bracket']"
             class="dropdown-icon"
           ></font-awesome-icon>
           <span>{{ t("sidebar.logout") }}</span>
-        </button>
+        </div>
       </div>
     </Transition>
 
@@ -101,17 +70,14 @@ import {
   ref,
   computed,
   defineAsyncComponent,
-  useId,
-  watch,
-  nextTick,
+  onMounted,
+  onUnmounted,
 } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import ConfirmDialog from "@/components/Dialog/ConfirmDialog.vue";
 import { useUserStore } from "@/store";
-import { usePluginSystemStore } from "@/store/modules/plugin-system";
-import { Message } from "@/components/Dialog";
-import ProfileAvatar from "./ProfileAvatar.vue";
+import { getUserAvatarUrl } from "@/utils/avatar";
 import {
   webMcpDevEnabled,
   webMcpDevLabel,
@@ -123,17 +89,13 @@ const WebMcpDevDialog = defineAsyncComponent(
 );
 const showAiConnection = ref(false);
 const openAiConnection = () => {
-  dismissMenu();
+  isMenuOpen.value = false;
   showAiConnection.value = true;
 };
 
 const router = useRouter();
 const userStore = useUserStore();
-const plugins = usePluginSystemStore();
-const refreshing = ref(false);
 const profileRef = ref<HTMLElement | null>(null);
-const trigger = ref<HTMLButtonElement>();
-const menuId = useId();
 const isMenuOpen = ref(false);
 const showLogoutDialog = ref(false);
 
@@ -166,6 +128,12 @@ const accountType = computed(() => {
   }
 });
 
+// 从用户数据中获取头像URL
+const avatarUrl = computed(() => {
+  const username = userStore.userInfo?.userData?.username ?? "user";
+  return getUserAvatarUrl(userStore.userInfo?.userInfo?.avatar?.url, username);
+});
+
 const toggleMenu = () => {
   isMenuOpen.value = !isMenuOpen.value;
 };
@@ -174,48 +142,7 @@ const closeMenu = () => {
   isMenuOpen.value = false;
 };
 
-const focusFirstItem = async () => {
-  isMenuOpen.value = true;
-  await nextTick();
-  profileRef.value?.querySelector<HTMLElement>(".dropdown-item")?.focus();
-};
-
-const dismissMenu = () => {
-  if (!isMenuOpen.value) return;
-  closeMenu();
-  trigger.value?.focus({ preventScroll: true });
-};
-
-const handleFocusOut = (event: FocusEvent) => {
-  if (
-    event.relatedTarget instanceof Node &&
-    !profileRef.value?.contains(event.relatedTarget)
-  ) {
-    closeMenu();
-  }
-};
-
-const refreshPlugins = async () => {
-  if (refreshing.value || plugins.catalogLoading) return;
-  dismissMenu();
-  refreshing.value = true;
-  const revision = plugins.catalogRevision;
-  try {
-    await plugins.refreshRemoteConfig(true);
-    if (revision !== plugins.catalogRevision) return;
-    if (plugins.incompleteConfig || plugins.accessDegraded)
-      Message.warning(t("tools.partialHint"));
-    else Message.success(t("tools.refreshed"));
-  } catch {
-    if (revision === plugins.catalogRevision)
-      Message.warning(t("tools.partialHint"));
-  } finally {
-    refreshing.value = false;
-  }
-};
-
 const handleLogout = () => {
-  dismissMenu();
   showLogoutDialog.value = true;
 };
 
@@ -232,10 +159,12 @@ const handleClickOutside = (event: MouseEvent) => {
   }
 };
 
-watch(isMenuOpen, (open, _, onCleanup) => {
-  if (!open) return;
+onMounted(() => {
   document.addEventListener("click", handleClickOutside);
-  onCleanup(() => document.removeEventListener("click", handleClickOutside));
+});
+
+onUnmounted(() => {
+  document.removeEventListener("click", handleClickOutside);
 });
 </script>
 
@@ -264,24 +193,11 @@ watch(isMenuOpen, (open, _, onCleanup) => {
 }
 
 .profile-name {
-  display: block;
   margin-bottom: 4px;
   font-size: 14px;
   font-weight: 700;
   line-height: 1;
   color: var(--ar-text-primary);
-}
-
-.dropdown-menu {
-  max-width: calc(100vw - 24px);
-  max-height: calc(100dvh - 80px);
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}
-
-.dropdown-item:focus-visible {
-  outline: 2px solid currentcolor;
-  outline-offset: -2px;
 }
 
 /* Dropdown transition */

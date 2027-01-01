@@ -10,7 +10,7 @@
               v-if="sorted_name"
               size="small"
               type="success"
-              :icon="ChatDotSquare"
+              icon="ChatDotSquare"
               @click="sort(sortByName)"
             >
               <span class="hidden-sm-and-down">{{
@@ -27,7 +27,7 @@
               v-else
               size="small"
               type="info"
-              :icon="ChatDotSquare"
+              icon="ChatDotSquare"
               @click="sort(sortByName)"
             >
               <span class="hidden-sm-and-down">{{
@@ -38,7 +38,7 @@
               v-if="sorted_created_at"
               size="small"
               type="success"
-              :icon="Clock"
+              icon="Clock"
               @click="sort(sortByTime)"
             >
               <span class="hidden-sm-and-down">{{
@@ -55,7 +55,7 @@
               v-else
               size="small"
               type="info"
-              :icon="Clock"
+              icon="Clock"
               @click="sort(sortByTime)"
             >
               <span class="hidden-sm-and-down">{{
@@ -82,7 +82,7 @@
             <!-- <template #append> -->
             <template #append>
               <el-button
-                :icon="Search"
+                icon="Search"
                 size="small"
                 class="search"
                 @click="search"
@@ -96,13 +96,6 @@
 </template>
 
 <script setup lang="ts">
-import {
-  ArrowUp,
-  ArrowDown,
-  ChatDotSquare,
-  Clock,
-  Search,
-} from "@element-plus/icons-vue";
 import TagsSelect from "@/components/TagsSelect.vue";
 import { logger } from "@/utils/logger";
 import { ref, computed, watch } from "vue";

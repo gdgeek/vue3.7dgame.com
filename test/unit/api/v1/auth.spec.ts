@@ -48,8 +48,16 @@ describe("api/v1/auth", () => {
     });
   });
 
-  it("does not expose standalone password registration", () => {
-    expect(api).not.toHaveProperty("register");
+  it("register posts registration payload", async () => {
+    const data = { username: "name", password: "pwd" } as Parameters<
+      typeof api.register
+    >[0];
+    await api.register(data);
+    expect(request).toHaveBeenCalledWith({
+      url: "/v1/auth/register",
+      method: "post",
+      data,
+    });
   });
 
   it("logout resolves true", async () => {
@@ -66,6 +74,14 @@ describe("api/v1/auth", () => {
     request.mockResolvedValue(payload);
     await expect(
       api.login({} as Parameters<typeof api.login>[0])
+    ).resolves.toEqual(payload);
+  });
+
+  it("register returns raw request promise result", async () => {
+    const payload = { data: { id: 1 } };
+    request.mockResolvedValue(payload);
+    await expect(
+      api.register({} as Parameters<typeof api.register>[0])
     ).resolves.toEqual(payload);
   });
 });

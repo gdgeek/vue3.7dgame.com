@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import { useSceneSaveGuard } from "@/composables/useSceneSaveGuard";
 
-const setup = (ready = true) => {
+const setup = () => {
   let sequence = 0;
   const pendingRequests = new Map<
     string,
@@ -23,8 +23,6 @@ const setup = (ready = true) => {
     isSavingVersion: ref(false),
     confirmDialog,
     confirmManualSaveDialog,
-    isEditorReady: () => ready,
-    canCheckPreviewEdits: () => true,
   });
   const respond = (requestId: string, changed: boolean) => {
     const resolver = pendingRequests.get(requestId);
@@ -53,25 +51,6 @@ const setup = (ready = true) => {
 describe("useSceneSaveGuard persistence state", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
-
-  it("protects an edit arriving during a preview leave check without saving partial content", async () => {
-    const { guard, sendRequest, respond, latestRequest, confirmDialog } =
-      setup(false);
-    await guard.syncUnsavedChangesForBeforeUnload();
-    expect(sendRequest).not.toHaveBeenCalled();
-    const leaving = guard.resolveUnsavedBeforeLeave();
-    expect(sendRequest).toHaveBeenCalledWith("check-unsaved-changes");
-    guard.hasUnsavedChangesBeforeUnload.value = true;
-    respond(latestRequest(), false);
-    expect(await leaving).toBe(false);
-    expect(confirmDialog).toHaveBeenCalledOnce();
-    const unloading = new Event("beforeunload", { cancelable: true });
-    guard.handleBeforeUnload(unloading as BeforeUnloadEvent);
-    expect(unloading.defaultPrevented).toBe(true);
-    expect(await guard.requestManualSceneSave()).toBe(false);
-    expect(await guard.requestSceneSave("auto")).toBe(false);
-    expect(sendRequest).not.toHaveBeenCalledWith("save-before-leave");
-  });
 
   it("preserves known dirty state when the iframe query times out", async () => {
     const { guard, poll, pendingRequests } = setup();

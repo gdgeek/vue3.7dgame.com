@@ -7,20 +7,6 @@ import {
 } from "@/views/sso/ssoCallback";
 
 describe("ssoCallback", () => {
-  it.each([
-    "/session/retry",
-    "/site/logout",
-    "/path/../sso",
-    "/path/..//other",
-    "/\\other",
-  ])("does not send a recovered user to %s", (url) => {
-    expect(sanitizeSsoRedirect(url)).toBe("/home/index");
-  });
-  it("preserves the encoded route of a recovered plugin", () => {
-    const target =
-      "/plugins/phototype?pluginUrl=%2Fprefabs%3Fpage%3D3%26type%3D1#top";
-    expect(sanitizeSsoRedirect(target)).toBe(target);
-  });
   it("prefers fragment params over query params", () => {
     const result = readSsoCallbackParams(
       { refreshToken: "query-token", lang: "zh-CN" },

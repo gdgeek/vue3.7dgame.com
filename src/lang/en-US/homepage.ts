@@ -217,7 +217,6 @@ export default {
         resource: "Resource Upload",
         entity: "Entity Editing",
         scene: "Scene Editing",
-        publishInEditor: "Publish in the scene editor",
         publish: "Scene Publish",
       },
       rule: "A scene can add entities only, not resources directly.",

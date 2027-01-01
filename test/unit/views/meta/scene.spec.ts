@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, defineComponent, nextTick, reactive, ref } from "vue";
-import parityScene from "../../../fixtures/webxr/parity.json";
 
 const mockRoute = reactive({
   query: {
@@ -11,7 +10,6 @@ const mockRoute = reactive({
 });
 
 const mockPush = vi.fn();
-let leaveCurrentScene: () => Promise<boolean>;
 const mockPostStandardMessage = vi.fn();
 const mockSendRequest = vi.fn();
 let mockHostSession = "test-session";
@@ -31,7 +29,6 @@ vi.mock("@/utils/confirmEditorSave", () => ({
   confirmEditorSave: mockConfirmEditorSave,
 }));
 const mockAppStore = reactive({ language: "zh-CN" });
-const mockActor = reactive({ id: 7 });
 const mockGetVerses = vi.fn();
 const mockRegisterToolbar = vi.fn();
 const mockUpdateToolbarStatus = vi.fn();
@@ -60,9 +57,7 @@ vi.mock("vue-router", () => ({
   createWebHistory: vi.fn(() => ({})),
   useRoute: vi.fn(() => mockRoute),
   useRouter: vi.fn(() => ({ push: mockPush, getRoutes: () => [] })),
-  onBeforeRouteLeave: (guard: () => Promise<boolean>) => {
-    leaveCurrentScene = guard;
-  },
+  onBeforeRouteLeave: vi.fn(),
   onBeforeRouteUpdate: vi.fn(),
 }));
 
@@ -131,7 +126,7 @@ vi.mock("@/store/modules/app", () => ({
 
 vi.mock("@/store/modules/user", () => ({
   useUserStore: () => ({
-    userInfo: mockActor,
+    userInfo: { id: 7 },
     getRole: () => "editor",
   }),
 }));
@@ -202,9 +197,6 @@ vi.mock("@/composables/useIframeMessaging", () => ({
     sendRequest: mockSendRequest,
     pendingRequests: new Map(),
     getHostSessionId: () => mockHostSession,
-    resumeHostSession: (session: string) => {
-      mockHostSession = session;
-    },
   }),
 }));
 
@@ -244,15 +236,6 @@ vi.mock("@/composables/useSceneSaveGuard", async (importOriginal) => {
   };
 });
 
-vi.mock("@/store/modules/domain", () => ({
-  useDomainStore: () => ({ legacyCompatibilityEnabled: false }),
-}));
-vi.mock("@/components/MrPP/PrefabDialog.vue", () => ({
-  default: defineComponent({ template: "<div />" }),
-}));
-vi.mock("@/components/MrPP/KnightDataDialog.vue", () => ({
-  default: defineComponent({ template: "<div />" }),
-}));
 vi.mock("@/components/MrPP/ResourceDialog.vue", () => ({
   default: defineComponent({
     name: "ResourceDialogStub",
@@ -369,23 +352,7 @@ vi.mock("@/components/MrPP/KnightDataDialog.vue", () => ({
 vi.mock("@/components/UnityPreviewDialog.vue", () => ({
   default: defineComponent({ template: "<div />" }),
 }));
-const mockUnityOpen = vi.fn();
-const mockUnityClose = vi.fn();
-const mockWebXRPayload = vi.fn();
-const openPopup = vi.fn();
-const previewMessage = (
-  source: Window,
-  type: string,
-  origin = location.origin,
-  documentId = "first"
-) =>
-  window.dispatchEvent(
-    new MessageEvent("message", { source, origin, data: { type, documentId } })
-  );
-vi.mock("@/composables/useUnityPreviewBridge", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("@/composables/useUnityPreviewBridge")
-  >()),
+vi.mock("@/composables/useUnityPreviewBridge", () => ({
   useUnityPreviewBridge: () => ({
     dialogRef: ref(null),
     visible: ref(false),
@@ -395,9 +362,8 @@ vi.mock("@/composables/useUnityPreviewBridge", async (importOriginal) => ({
     ready: ref(false),
     status: ref("closed"),
     failure: ref(null),
-    runtimeState: ref({ stage: "closed" }),
-    close: mockUnityClose,
-    open: mockUnityOpen,
+    close: vi.fn(),
+    open: vi.fn(),
     handleLoad: vi.fn(),
     handleClosed: vi.fn(),
   }),
@@ -421,12 +387,8 @@ const sendReady = (
   );
 };
 // Confirm the content probe separately from the PLUGIN_READY / INIT handshake.
-const replyToLoadProbe = async (
-  loading: boolean,
-  loadProgress?: Record<string, unknown>,
-  delay = 0
-) => {
-  await vi.advanceTimersByTimeAsync(delay);
+const finishEditorLoading = async () => {
+  await vi.advanceTimersByTimeAsync(0);
   window.dispatchEvent(
     new MessageEvent("message", {
       source: document.querySelector("iframe")?.contentWindow,
@@ -437,15 +399,13 @@ const replyToLoadProbe = async (
         payload: {
           hostSessionId: mockHostSession,
           ok: true,
-          loading,
-          loadProgress,
+          loading: false,
         },
       },
     })
   );
   await flushAsync();
 };
-const finishEditorLoading = () => replyToLoadProbe(false);
 const initCalls = () =>
   mockPostStandardMessage.mock.calls.filter(([type]) => type === "INIT");
 const registerTools = () => {
@@ -576,14 +536,6 @@ async function mountSceneView(kind: "meta" | "verse" = "meta") {
       ).saveMeta(...args),
     refresh: () =>
       (app._instance!.setupState as { refresh: () => Promise<void> }).refresh(),
-    restoreDraft: (blocklyData: object) => {
-      const state = app._instance!.setupState as {
-        draftVersions: object[];
-        restoreDraftVersion: (id: string) => void | Promise<void>;
-      };
-      state.draftVersions = [{ id: "draft", blocklyData }];
-      return state.restoreDraftVersion("draft");
-    },
   };
 }
 
@@ -605,7 +557,6 @@ describe("views/meta/scene.vue", () => {
     mockUnconfirmedPersistence.value = false;
     mockUseActualSaveGuard = false;
     mockAppStore.language = "zh-CN";
-    mockActor.id = 7;
     mockDirty.value = false;
     mockGetVerse.mockImplementation(async (id: number) => makeMetaResponse(id));
     mockSendRequest.mockReset();
@@ -650,674 +601,7 @@ describe("views/meta/scene.vue", () => {
     vi.runOnlyPendingTimers();
     vi.useRealTimers();
     delete (document as Document & { modelContext?: unknown }).modelContext;
-    vi.unstubAllEnvs();
     vi.resetModules();
-  });
-
-  describe("returning to a loaded scene", () => {
-    const sameScene = () => ({
-      data: { ...makeMetaResponse(1).data, viewable: true },
-    });
-    const prototype = HTMLElement.prototype;
-    const nativeMove = Object.getOwnPropertyDescriptor(prototype, "moveBefore");
-    beforeEach(() => {
-      // jsdom does not implement an atomic iframe move. Preserve the window
-      // identity here; the engine's native operation is exercised in Chromium.
-      Object.defineProperty(prototype, "moveBefore", {
-        configurable: true,
-        value(this: HTMLElement, frame: HTMLIFrameElement) {
-          const contentWindow = frame.contentWindow;
-          this.append(frame);
-          Object.defineProperty(frame, "contentWindow", {
-            value: contentWindow,
-            configurable: true,
-          });
-        },
-      });
-      mockGetVerse.mockImplementation(async () => sameScene());
-    });
-    afterEach(() => {
-      if (nativeMove)
-        Object.defineProperty(prototype, "moveBefore", nativeMove);
-      else Reflect.deleteProperty(prototype, "moveBefore");
-      window.dispatchEvent(new Event("pagehide"));
-    });
-    const closeScene = async (dirty = false) => {
-      const first = await mountSceneView("verse");
-      const frame = first.el.querySelector("iframe")!;
-      sendReady("scene-document");
-      await flushAsync();
-      await finishEditorLoading();
-      expect(frame.hasAttribute("inert")).toBe(false);
-      mockDirty.value = dirty;
-      expect(await leaveCurrentScene()).toBe(true);
-      // The router changes the current query before unmounting the old view.
-      mockRoute.query.id = "";
-      cleanups.pop()!();
-      mockRoute.query.id = "1";
-      return frame;
-    };
-    const answerProbe = async (changed = false) => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          source: document.querySelector("iframe")?.contentWindow,
-          origin: "https://editor.example.test",
-          data: {
-            type: "RESPONSE",
-            requestId: "webmcp-request",
-            payload: {
-              hostSessionId: "test-session",
-              ok: true,
-              loading: false,
-              changed,
-            },
-          },
-        })
-      );
-      await flushAsync();
-    };
-    it("preserves the actual editor and sends no second INIT after both checks", async () => {
-      const frame = await closeScene();
-      expect(frame.isConnected).toBe(true);
-      expect(frame.id).toBe("");
-      expect(
-        mockPostStandardMessage.mock.calls.some(([type]) => type === "DESTROY")
-      ).toBe(false);
-      mockHostSession = "new-route";
-      const next = await mountSceneView("verse");
-      expect(next.el.querySelector("#editor")).toBe(frame);
-      expect(frame.style.visibility).toBe("hidden");
-      await answerProbe();
-      await finishEditorLoading();
-      expect(mockGetVerse).toHaveBeenCalledTimes(2);
-      expect(initCalls()).toHaveLength(1);
-      expect(mockHostSession).toBe("test-session");
-      expect(next.el.querySelector("#editor")).toBe(frame);
-      expect(frame.style.visibility).toBe("");
-      expect(frame.tabIndex).toBe(0);
-      expect(frame.inert).toBe(false);
-      expect(await leaveCurrentScene()).toBe(true);
-      cleanups.pop()!();
-      expect(frame.isConnected).toBe(true);
-    });
-    it.each([
-      "dirty",
-      "actor",
-      "different-scene",
-      "expired",
-      "document-reloaded",
-      "resource",
-      "timeout",
-      "live-change",
-      "denied",
-    ])("does a cold start on %s", async (reason) => {
-      const frame = await closeScene(reason === "dirty");
-      if (reason === "dirty") expect(frame.isConnected).toBe(false);
-      if (reason === "actor") mockActor.id++;
-      if (reason === "different-scene") mockRoute.query.id = "2";
-      if (reason === "expired") await vi.advanceTimersByTimeAsync(90001);
-      if (reason === "document-reloaded")
-        frame.dispatchEvent(new Event("load"));
-      if (reason === "resource")
-        mockGetVerse.mockResolvedValueOnce({
-          data: { ...sameScene().data, resources: [{ id: 3 }] },
-        });
-      if (reason === "denied")
-        mockGetVerse.mockRejectedValueOnce(new Error("denied"));
-      const next = await mountSceneView("verse");
-      if (reason === "timeout") await vi.advanceTimersByTimeAsync(901);
-      else if (["resource", "live-change"].includes(reason))
-        await answerProbe(reason === "live-change");
-      await flushAsync();
-      expect(frame.isConnected).toBe(false);
-      expect(next.el.querySelectorAll("iframe")).toHaveLength(1);
-      expect(next.el.querySelector("#editor")).not.toBe(frame);
-      expect(next.el.querySelector("#editor")?.hasAttribute("inert")).toBe(
-        true
-      );
-    });
-  });
-
-  describe("verse preview entry points", () => {
-    const error = vi.fn();
-    const stored = {
-      ...makeMetaResponse(1).data,
-      ...parityScene.scene,
-      viewable: true,
-      metas: parityScene.metas,
-      code: parityScene.script.lua,
-    };
-    const mountPreview = async (
-      viewable = true,
-      scene: object = stored,
-      develop = true
-    ) => {
-      vi.stubEnv("VITE_WEBXR_PREVIEW", String(develop));
-      vi.stubGlobal("open", openPopup);
-      openPopup.mockClear();
-      // jsdom has iframes but no native dialog methods or player document.
-      const proto = HTMLDialogElement.prototype;
-      const original = { showModal: proto.showModal, close: proto.close };
-      proto.showModal = function () {
-        this.open = true;
-        const player = this.querySelector("iframe")!.contentWindow!;
-        player.postMessage = ({ payload }: { payload: unknown }) =>
-          mockWebXRPayload(payload);
-        previewMessage(player, "WEBXR_READY");
-      };
-      proto.close = function () {
-        this.open = false;
-      };
-      error.mockReset();
-      mockUnityOpen.mockReset();
-      mockUnityClose.mockReset();
-      mockWebXRPayload.mockReset();
-      vi.stubGlobal("ElMessage", { error, info: vi.fn() });
-      cleanups.push(() => vi.unstubAllGlobals());
-      mockGetVerse.mockResolvedValue({ data: { ...scene, viewable } });
-      const view = await mountSceneView("verse");
-      cleanups.push(() => Object.assign(proto, original));
-      sendReady("preview-document");
-      await flushAsync();
-      await finishEditorLoading();
-      const toolbar = mockRegisterToolbar.mock.calls.at(-1)![1];
-      const respond = async (changed = false, live: unknown = stored.data) => {
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            source: view.el.querySelector("iframe")?.contentWindow,
-            origin: "https://editor.example.test",
-            data: {
-              type: "RESPONSE",
-              requestId: "webmcp-request",
-              payload: {
-                action: "webmcp-get-scene-state",
-                hostSessionId: mockHostSession,
-                ok: true,
-                loading: false,
-                changed,
-                sceneVersion: "v1",
-                verse: live,
-              },
-            },
-          })
-        );
-        await flushAsync();
-        await vi.advanceTimersByTimeAsync(0);
-        await flushAsync();
-      };
-      return { el: view.el, toolbar, respond };
-    };
-
-    const legacyInstance = (id: number, suffix = 1) => {
-      const { meta_id: _previous, ...parameters } =
-        parityScene.scene.data.children.modules[0].parameters;
-      return {
-        type: "Meta",
-        parameters: { ...parameters, id, uuid: "legacy-" + suffix },
-      };
-    };
-    const legacySave = (ids = [7]) => ({
-      ...stored,
-      data: {
-        children: { metas: ids.map((id, i) => legacyInstance(id, i + 1)) },
-      },
-      metas: [],
-      resources: [],
-    });
-    const emptyEditor = { children: { modules: [] } };
-    const hash = "a".repeat(32);
-    const oldAsset = {
-      id: 45,
-      type: "polygen",
-      image: { url: "https://untrusted.invalid/unused-cover.jpg" },
-      file: {
-        md5: hash,
-        url:
-          "http://mrpp-1257979353.cos.ap-chengdu.myqcloud.com/" + hash + ".glb",
-      },
-    };
-    const originalEntity = (id: number) => ({
-      ...parityScene.metas[0],
-      id,
-      viewable: true,
-      resources: [oldAsset],
-    });
-
-    it("resolves each missing historical definition once and previews an empty iframe projection without modifying the save", async () => {
-      const saved = legacySave([7, 7, 8]);
-      const original = structuredClone(saved);
-      const { toolbar, respond } = await mountPreview(true, saved);
-      mockGetMeta.mockImplementation(async (id: number) => ({
-        data: originalEntity(id),
-      }));
-      toolbar.onRunPreview();
-      await respond(false, emptyEditor);
-      expect(error).not.toHaveBeenCalled();
-      expect(mockGetMeta.mock.calls.map(([id]) => id)).toEqual([7, 8]);
-      expect(mockGetMeta).toHaveBeenCalledWith(
-        7,
-        { expand: "resources,metaCode" },
-        expect.any(AbortSignal),
-        { skipErrorMessage: true }
-      );
-      const payload = mockWebXRPayload.mock.calls[0][0];
-      expect(payload.scene.data.children.modules).toMatchObject(
-        [7, 7, 8].map((meta_id) => ({
-          type: "Module",
-          parameters: { meta_id },
-        }))
-      );
-      expect(payload.metas).toMatchObject([{ id: 7 }, { id: 8 }]);
-      expect(payload.metas[0].resources[0]).not.toHaveProperty("image");
-      expect(payload.resources[0]).not.toHaveProperty("image");
-      expect(oldAsset.image.url).toContain("unused-cover");
-      expect(payload.resources).toHaveLength(1);
-      expect(payload.resources[0].file.url).toBe(
-        oldAsset.file.url.replace("http:", "https:")
-      );
-      expect(oldAsset.file.url.startsWith("http:")).toBe(true);
-      expect(saved).toEqual(original);
-      expect(mockPutMeta).not.toHaveBeenCalled();
-      expect(mockPutVerse).not.toHaveBeenCalled();
-    });
-
-    it("keeps the legacy reference in modules and resolves the runtime save, never the live iframe ID", async () => {
-      const saved = {
-        ...legacySave(),
-        data: { children: { modules: [legacyInstance(7)] } },
-      };
-      const { toolbar, respond } = await mountPreview(true, saved);
-      mockGetMeta.mockResolvedValue({ data: originalEntity(7) });
-      toolbar.onRunPreview();
-      await respond(false, legacySave([99]).data);
-      expect(mockGetMeta.mock.calls.map(([id]) => id)).toEqual([7]);
-      expect(error).toHaveBeenCalledWith(
-        expect.stringContaining("场景校验失败")
-      );
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-    });
-
-    it("handles eligible historic file URLs in both linked copies without an extra lookup", async () => {
-      const saved = {
-        ...stored,
-        metas: stored.metas.map((m) => ({ ...m, resources: [oldAsset] })),
-        resources: [oldAsset],
-      };
-      const { toolbar, respond } = await mountPreview(true, saved);
-      toolbar.onRunPreview();
-      await respond();
-      expect(error).not.toHaveBeenCalled();
-      const payload = mockWebXRPayload.mock.calls[0][0];
-      expect(payload.metas[0].resources[0].file.url).toBe(
-        oldAsset.file.url.replace("http:", "https:")
-      );
-      expect(payload.resources[0].file.url).toBe(
-        payload.metas[0].resources[0].file.url
-      );
-      expect(mockGetMeta).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ["denied", { viewable: false }],
-      ["missing access flag", { viewable: undefined }],
-      ["wrong id", { id: 8 }],
-      ["no entity tree", { data: { children: {} } }],
-      ["no resource list", { resources: null }],
-      ["no file URL", { resources: [{ id: 45, file: {} }] }],
-      ["invalid entity node", { data: { children: { entities: [{}] } } }],
-    ])(
-      "rejects incomplete or inaccessible legacy definitions (%s)",
-      async (_, override) => {
-        const { toolbar, respond } = await mountPreview(true, legacySave());
-        mockGetMeta.mockResolvedValue({
-          data: { ...originalEntity(7), ...override },
-        });
-        toolbar.onRunPreview();
-        await respond(false, emptyEditor);
-        expect(error).toHaveBeenCalledWith("verse.toolbar.webxrLoadFailed");
-        expect(mockWebXRPayload).not.toHaveBeenCalled();
-      }
-    );
-
-    it("cancels the remaining legacy requests after a rejected detail response", async () => {
-      const { toolbar, respond } = await mountPreview(true, legacySave([7, 8]));
-      const pending = Promise.withResolvers<{
-        data: ReturnType<typeof originalEntity>;
-      }>();
-      mockGetMeta
-        .mockRejectedValueOnce(Error("private error"))
-        .mockReturnValueOnce(pending.promise);
-      toolbar.onRunPreview();
-      await respond(false, emptyEditor);
-      expect(mockGetMeta.mock.calls[1][2].aborted).toBe(true);
-      pending.resolve({ data: originalEntity(8) });
-      await flushAsync();
-      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrLoadFailed");
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-    });
-
-    it("rejects untrusted file URLs in nested legacy duplicates even when the top-level resource is trusted", async () => {
-      const { toolbar, respond } = await mountPreview(true, {
-        ...legacySave(),
-        resources: [oldAsset],
-      });
-      const invalid = {
-        ...oldAsset,
-        file: { ...oldAsset.file, url: "https://untrusted.invalid/model.glb" },
-      };
-      mockGetMeta.mockResolvedValue({
-        data: { ...originalEntity(7), resources: [invalid] },
-      });
-      toolbar.onRunPreview();
-      await respond(false, emptyEditor);
-      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrAssetDenied");
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-    });
-
-    it("checks the runtime save permission again before recovering any legacy definitions", async () => {
-      const saved = legacySave();
-      const { toolbar, respond } = await mountPreview(true, saved);
-      mockGetVerse.mockResolvedValue({ data: { ...saved, viewable: false } });
-      toolbar.onRunPreview();
-      await respond(false, emptyEditor);
-      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrLoadFailed");
-      expect(mockGetMeta).not.toHaveBeenCalled();
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-    });
-
-    it("never falls back from an explicit empty modules array to stale metas", async () => {
-      const saved = legacySave();
-      const data = { children: { ...saved.data.children, modules: [] } };
-      const { toolbar, respond } = await mountPreview(true, { ...saved, data });
-      toolbar.onRunPreview();
-      await respond(false, data);
-      expect(error).toHaveBeenCalledWith("空场景不能启动运行预览");
-      expect(mockGetMeta).not.toHaveBeenCalled();
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-    });
-
-    it("does not interpret the id of a modern Module as an entity definition", async () => {
-      const data = {
-        children: { modules: [{ ...legacyInstance(7), type: "Module" }] },
-      };
-      const { toolbar, respond } = await mountPreview(true, {
-        ...legacySave(),
-        data,
-      });
-      toolbar.onRunPreview();
-      await respond(false, data);
-      expect(error).toHaveBeenCalledWith(expect.stringContaining("meta_id"));
-      expect(mockGetMeta).not.toHaveBeenCalled();
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-    });
-
-    it("keeps production on Unity with no WebXR window", async () => {
-      const { toolbar, respond } = await mountPreview(true, stored, false);
-      expect(toolbar.isPreparingWebXR).toBeNull();
-      toolbar.onRunPreview();
-      await respond();
-      expect(mockUnityOpen).toHaveBeenCalledOnce();
-      expect(openPopup).not.toHaveBeenCalled();
-    });
-    it("keeps Unity validation unchanged for a legacy save", async () => {
-      const { toolbar, respond } = await mountPreview(
-        true,
-        legacySave(),
-        false
-      );
-      toolbar.onRunPreview();
-      await respond(false, emptyEditor);
-      expect(mockUnityOpen).not.toHaveBeenCalled();
-      expect(error).toHaveBeenCalledWith("空场景不能启动运行预览");
-    });
-    it("never fills a dirty WebXR projection", async () => {
-      const { toolbar, respond } = await mountPreview(true, legacySave());
-      toolbar.onRunPreview();
-      await respond(true, emptyEditor);
-      expect(error).toHaveBeenCalledWith(
-        "运行预览读取已保存版本，请先保存当前场景修改"
-      );
-      expect(mockGetMeta).not.toHaveBeenCalled();
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-    });
-
-    it.each(["user", "scene", "close", "dirty"] as const)(
-      "does not mount a delayed legacy response after %s changes",
-      async (change) => {
-        const { toolbar, respond } = await mountPreview(
-          true,
-          legacySave([7, 8, 9, 10, 11])
-        );
-        const pending = Promise.withResolvers<void>();
-        mockGetMeta.mockImplementation(async (id: number) => {
-          await pending.promise;
-          return { data: originalEntity(id) };
-        });
-        toolbar.onRunPreview();
-        await respond(false, emptyEditor);
-        expect(mockGetMeta).toHaveBeenCalledTimes(4);
-        const signal = mockGetMeta.mock.calls[0][2] as AbortSignal;
-        if (change === "user") mockActor.id = 8;
-        if (change === "scene") mockRoute.query.id = "2";
-        if (change === "close") window.dispatchEvent(new Event("pagehide"));
-        if (change === "dirty") mockDirty.value = true;
-        expect(signal.aborted).toBe(change !== "dirty");
-        pending.resolve();
-        await flushAsync();
-        await vi.advanceTimersByTimeAsync(0);
-        await flushAsync();
-        expect(mockGetMeta).toHaveBeenCalledTimes(4);
-        expect(mockWebXRPayload).not.toHaveBeenCalled();
-        expect(toolbar.isPreparingWebXR()).toBe(false);
-        if (change === "dirty")
-          expect(error).toHaveBeenCalledWith(
-            "运行预览读取已保存版本，请先保存当前场景修改"
-          );
-      }
-    );
-
-    it("runs WebXR in one modal and preserves the editor iframe", async () => {
-      const { toolbar, respond, el } = await mountPreview();
-      const frame = el.querySelector("#editor");
-      toolbar.onRunPreview();
-      expect(toolbar.isPreparingWebXR()).toBe(true);
-      toolbar.onRunPreview();
-      await respond();
-      expect(error).not.toHaveBeenCalled();
-      expect(toolbar.isPreparingWebXR()).toBe(false);
-      expect(openPopup).not.toHaveBeenCalled();
-      expect(mockWebXRPayload).toHaveBeenCalledOnce();
-      expect(mockUnityOpen).not.toHaveBeenCalled();
-      expect(mockGetVerse.mock.calls.slice(1).map((call) => call[2])).toEqual([
-        "lua",
-        "js",
-      ]);
-      expect(mockWebXRPayload).toHaveBeenCalledWith(
-        expect.objectContaining({
-          scene: parityScene.scene,
-          metas: parityScene.metas,
-          script: expect.objectContaining({ lua: parityScene.script.lua }),
-        })
-      );
-      expect(frame).toBeTruthy();
-      expect(el.querySelector("#editor")).toBe(frame);
-      const players = el.querySelectorAll<HTMLIFrameElement>(
-        'dialog[open] iframe[src="/webxr.html"]'
-      );
-      expect(players).toHaveLength(1);
-      const player = players[0].contentWindow!;
-      previewMessage(window, "WEBXR_CLOSE");
-      previewMessage(player, "WEBXR_CLOSE", "https://other.invalid");
-      await nextTick();
-      expect(el.querySelector("dialog iframe")).toBe(players[0]);
-      previewMessage(player, "WEBXR_CLOSE");
-      await nextTick();
-      expect(el.querySelector("dialog")).toBeNull();
-      expect(el.querySelector("#editor")).toBe(frame);
-    });
-    it("replays one checked snapshot on runner reload and ignores late close messages", async () => {
-      const { toolbar, respond, el } = await mountPreview();
-      toolbar.onRunPreview();
-      await respond();
-      const frame = el.querySelector<HTMLIFrameElement>("dialog iframe")!;
-      const player = frame.contentWindow!;
-      const reads = mockGetVerse.mock.calls.length;
-      previewMessage(player, "WEBXR_READY");
-      previewMessage(player, "WEBXR_READY", "https://other.invalid", "second");
-      expect(mockWebXRPayload).toHaveBeenCalledOnce();
-      previewMessage(player, "WEBXR_READY", location.origin, "second");
-      previewMessage(player, "WEBXR_READY", location.origin, "second");
-      expect(mockWebXRPayload).toHaveBeenCalledTimes(2);
-      expect(mockWebXRPayload.mock.calls[1][0]).toBe(
-        mockWebXRPayload.mock.calls[0][0]
-      );
-      expect(mockGetVerse).toHaveBeenCalledTimes(reads);
-      previewMessage(player, "WEBXR_CLOSE");
-      await nextTick();
-      expect(el.querySelector("dialog[open] iframe")).toBe(frame);
-      previewMessage(player, "WEBXR_CLOSE", location.origin, "second");
-      await nextTick();
-      expect(el.querySelector("dialog")).toBeNull();
-      previewMessage(player, "WEBXR_READY", location.origin, "third");
-      expect(mockWebXRPayload).toHaveBeenCalledTimes(2);
-    });
-    it("dismisses the modal and reports a runner that never connects", async () => {
-      const { toolbar, respond, el } = await mountPreview();
-      HTMLDialogElement.prototype.showModal = function () {
-        this.open = true;
-      };
-      toolbar.onRunPreview();
-      await respond();
-      expect(el.querySelector("dialog[open]")).toBeTruthy();
-      await vi.advanceTimersByTimeAsync(60000);
-      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrLoadFailed");
-      expect(el.querySelector("dialog")).toBeNull();
-      expect(toolbar.isPreparingWebXR()).toBe(false);
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-    });
-    it("cancels preparation and ignores a late response when the modal is closed", async () => {
-      const { toolbar, respond, el } = await mountPreview();
-      const pending = Promise.withResolvers<{ data: typeof stored }>();
-      mockGetVerse.mockReturnValue(pending.promise);
-      toolbar.onRunPreview();
-      await respond();
-      const signal = mockGetVerse.mock.calls.at(-1)![3] as AbortSignal;
-      el.querySelector<HTMLButtonElement>("dialog button")!.click();
-      expect(signal.aborted).toBe(true);
-      pending.resolve({ data: stored });
-      await flushAsync();
-      expect(el.querySelector("dialog")).toBeNull();
-      expect(toolbar.isPreparingWebXR()).toBe(false);
-      expect(error).not.toHaveBeenCalled();
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-      expect(mockUnityOpen).not.toHaveBeenCalled();
-    });
-
-    it("passes both saved Blockly workspaces to WebXR when Lua is missing", async () => {
-      const { toolbar, respond } = await mountPreview();
-      const blockly = JSON.stringify({
-        blocks: {
-          blocks: [{ type: "input_signal", fields: { Event: "test" } }],
-        },
-      });
-      const metaBlocks = JSON.stringify({
-        blocks: { blocks: [{ type: "init_trigger" }] },
-      });
-      mockGetVerse.mockResolvedValue({
-        data: {
-          ...stored,
-          code: "",
-          verseCode: { lua: "", blockly },
-          metas: stored.metas.map((meta) => ({
-            ...meta,
-            code: "",
-            metaCode: { lua: "", blockly: metaBlocks },
-          })),
-        },
-      });
-      toolbar.onRunPreview();
-      await respond();
-      expect(error).not.toHaveBeenCalled();
-      expect(mockWebXRPayload).toHaveBeenCalledWith(
-        expect.objectContaining({
-          script: expect.objectContaining({ blockly }),
-          metas: expect.arrayContaining([
-            expect.objectContaining({
-              metaCode: expect.objectContaining({ blockly: metaBlocks }),
-            }),
-          ]),
-        })
-      );
-    });
-
-    it.each([true, false])(
-      "requires viewable permission for %s",
-      async (develop) => {
-        const { toolbar } = await mountPreview(false, stored, develop);
-        toolbar.onRunPreview();
-        await flushAsync();
-        expect(error).toHaveBeenCalledWith("当前账号没有预览此场景的权限");
-        expect(mockGetVerse).toHaveBeenCalledOnce();
-        expect(mockUnityOpen).not.toHaveBeenCalled();
-        expect(mockWebXRPayload).not.toHaveBeenCalled();
-      }
-    );
-
-    it("disposes the current WebXR preview on account changes", async () => {
-      const { toolbar, respond, el } = await mountPreview();
-      toolbar.onRunPreview();
-      await respond();
-      expect(el.querySelector("dialog[open]")).toBeTruthy();
-      mockActor.id = 8;
-      await nextTick();
-      expect(el.querySelector("dialog")).toBeNull();
-      expect(error).not.toHaveBeenCalled();
-    });
-
-    it("rejects unsaved WebXR changes before downloading scripts", async () => {
-      const { toolbar, respond } = await mountPreview();
-      toolbar.onRunPreview();
-      await respond(true);
-      expect(error).toHaveBeenCalledWith(
-        "运行预览读取已保存版本，请先保存当前场景修改"
-      );
-      expect(mockGetVerse).toHaveBeenCalledOnce();
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-    });
-
-    it("enforces the Unity origin allowlist before mounting WebXR", async () => {
-      const { toolbar, respond } = await mountPreview();
-      mockGetVerse.mockResolvedValue({
-        data: {
-          ...stored,
-          resources: [{ url: "https://untrusted.invalid/model.glb?secret=1" }],
-        },
-      });
-      toolbar.onRunPreview();
-      await respond();
-      expect(error).toHaveBeenCalledWith("verse.toolbar.webxrAssetDenied");
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-      expect(toolbar.isPreparingWebXR()).toBe(false);
-    });
-
-    it("cancels stale WebXR downloads on page exit", async () => {
-      const { toolbar, respond } = await mountPreview();
-      const pending = Promise.withResolvers<{ data: typeof stored }>();
-      mockGetVerse.mockReturnValue(pending.promise);
-      toolbar.onRunPreview();
-      await respond();
-      const signal = mockGetVerse.mock.calls.at(-1)![3] as AbortSignal;
-      expect(signal.aborted).toBe(false);
-      window.dispatchEvent(new Event("pagehide"));
-      expect(signal.aborted).toBe(true);
-      await respond();
-      pending.resolve({ data: stored });
-      await flushAsync();
-      expect(error).not.toHaveBeenCalled();
-      expect(mockUnityOpen).not.toHaveBeenCalled();
-      expect(mockWebXRPayload).not.toHaveBeenCalled();
-      expect(toolbar.isPreparingWebXR()).toBe(false);
-    });
   });
 
   describe.each(["meta", "verse"] as const)(
@@ -1407,11 +691,6 @@ describe("views/meta/scene.vue", () => {
           const confirmation = vi.fn();
           vi.stubGlobal("ElMessage", { error: failure, info: vi.fn() });
           vi.stubGlobal("ElMessageBox", { confirm: confirmation });
-          mockRegisterToolbar.mock.calls.at(-1)![1].onRunPreview();
-          await flushAsync();
-          expect(failure).toHaveBeenCalledWith(
-            expect.stringContaining("请先保存当前 Blockly 工作区")
-          );
           await page.releaseScene({
             verse: {
               children: { modules: [{ parameters: { title: "live" } }] },
@@ -1958,13 +1237,10 @@ describe("views/meta/scene.vue", () => {
         origin: "https://editor.example.test",
       })
     );
-    await flushAsync();
-    expect(mockGetMeta).toHaveBeenNthCalledWith(
-      1,
-      1,
-      { expand: "verseMetas" },
-      expect.any(AbortSignal)
-    );
+    await nextTick();
+    await Promise.resolve();
+
+    expect(mockGetMeta).toHaveBeenNthCalledWith(1, 1, { expand: "verseMetas" });
     expect(mockPostStandardMessage).toHaveBeenLastCalledWith(
       "INIT",
       expect.objectContaining({
@@ -1984,13 +1260,10 @@ describe("views/meta/scene.vue", () => {
         origin: "https://editor.example.test",
       })
     );
-    await flushAsync();
-    expect(mockGetMeta).toHaveBeenNthCalledWith(
-      2,
-      2,
-      { expand: "verseMetas" },
-      expect.any(AbortSignal)
-    );
+    await nextTick();
+    await Promise.resolve();
+
+    expect(mockGetMeta).toHaveBeenNthCalledWith(2, 2, { expand: "verseMetas" });
     expect(mockPostStandardMessage).toHaveBeenLastCalledWith(
       "INIT",
       expect.objectContaining({
@@ -2064,7 +1337,6 @@ describe("views/meta/scene.vue", () => {
       const view = await mountSceneView(kind);
       sendReady("conflict-document");
       await flushAsync();
-      await finishEditorLoading();
       const put = kind === "meta" ? mockPutMeta : mockPutVerse;
       put.mockRejectedValueOnce({
         isAxiosError: true,
@@ -2121,7 +1393,6 @@ describe("views/meta/scene.vue", () => {
           const view = await mountSceneView(kind);
           sendReady("read-dirty-document");
           await flushAsync();
-          await finishEditorLoading();
           const put = kind === "meta" ? mockPutMeta : mockPutVerse;
           put.mockResolvedValue({
             data: { serverRevision: `sha256:${"b".repeat(64)}` },
@@ -2315,110 +1586,6 @@ describe("views/meta/scene.vue", () => {
     }
   );
 
-  it.each([409, "lost response"] as const)(
-    "never saves a cancelled voice snapshot after newer pinyin fails with %s",
-    async (failure) => {
-      mockUseActualSaveGuard = true;
-      mockRoute.query.id = "1101";
-      const errorMessage = vi.fn();
-      vi.stubGlobal("ElMessage", { error: errorMessage, info: vi.fn() });
-      const voiceSnapshot = (pinyin: string) => ({
-        meta: {
-          ...makeMetaResponse(1101).data.data,
-          children: {
-            entities: [
-              {
-                type: "Entity",
-                parameters: { uuid: "voice-node", name: "Model" },
-                children: {
-                  commands: [
-                    {
-                      type: "Voice",
-                      parameters: {
-                        uuid: "voice-command",
-                        phrase: "测试一下吧",
-                        pinyin,
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        },
-        events: null,
-      });
-      const cancelled = voiceSnapshot("da kai mo xing");
-      const current = voiceSnapshot("ce shi yi xia ba");
-      await mountSceneView();
-      sendReady("voice-save-retry");
-      await flushAsync();
-      await finishEditorLoading();
-      const { Message } = await import("@/components/Dialog");
-      vi.mocked(Message.success).mockClear();
-      const respond = (payload: object) =>
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            source: document.querySelector("iframe")?.contentWindow,
-            origin: "https://editor.example.test",
-            data: { type: "RESPONSE", payload },
-          })
-        );
-      const saveFromToolbar = () =>
-        mockRegisterToolbar.mock.calls.at(-1)![1].onSave();
-
-      // The iframe menu advances its baseline and sends A before the host asks
-      // for confirmation. Cancelling leaves A pending, without an HTTP write.
-      mockConfirmEditorSave.mockRejectedValueOnce("cancel");
-      respond({ action: "save", ...cancelled });
-      await flushAsync();
-      expect(mockPutMeta).not.toHaveBeenCalled();
-
-      // The user confirms the corrected pinyin B, then saves from the toolbar.
-      saveFromToolbar();
-      await flushAsync();
-      expect(mockSendRequest).toHaveBeenLastCalledWith("save-before-leave");
-      mockPutMeta.mockRejectedValueOnce(
-        failure === 409
-          ? { isAxiosError: true, response: { status: 409 } }
-          : new Error("connection lost")
-      );
-      respond({ action: "save-before-leave", ...current });
-      await flushAsync();
-      expect(mockPutMeta).toHaveBeenCalledOnce();
-      expect(mockPutMeta).toHaveBeenLastCalledWith(
-        1101,
-        { data: current.meta, events: null },
-        expect.objectContaining({
-          expectedRevision: `sha256:${"a".repeat(64)}`,
-        })
-      );
-
-      // The iframe has already moved its baseline to B. Retrying must keep
-      // the rejected/unverified state, never write the cancelled A snapshot.
-      saveFromToolbar();
-      await flushAsync();
-      respond({ action: "save-before-leave", noChange: true });
-      await flushAsync();
-      expect
-        .soft(
-          mockPutMeta.mock.calls.map(
-            ([, body]) =>
-              body.data.children.entities[0].children.commands[0].parameters
-                .pinyin
-          )
-        )
-        .toEqual(["ce shi yi xia ba"]);
-      expect.soft(Message.success).not.toHaveBeenCalled();
-      expect
-        .soft(errorMessage)
-        .toHaveBeenLastCalledWith("common.editorSave.pending");
-      expect
-        .soft(mockUpdateToolbarStatus)
-        .toHaveBeenLastCalledWith(expect.anything(), "dirty");
-    }
-  );
-
   describe.each(["meta", "verse"] as const)(
     "%s manual save failures",
     (kind) => {
@@ -2430,7 +1597,6 @@ describe("views/meta/scene.vue", () => {
           await mountSceneView(kind);
           sendReady("manual-conflict");
           await flushAsync();
-          await finishEditorLoading();
           const put = kind === "meta" ? mockPutMeta : mockPutVerse;
           put.mockRejectedValueOnce({
             isAxiosError: true,
@@ -2679,7 +1845,8 @@ describe("views/meta/scene.vue", () => {
         data: { type: "PLUGIN_READY" },
       })
     );
-    await flushAsync();
+    await nextTick();
+    await Promise.resolve();
     const tool = registry.get("xrugc_get_entity_tree")!;
     expect(tool).toBeDefined();
     await finishEditorLoading();
@@ -2747,9 +1914,6 @@ describe("views/meta/scene.vue", () => {
         })
     );
     await mountSceneView();
-    await flushAsync();
-    expect(mockGetVerses).toHaveBeenCalledOnce();
-    expect(initCalls()).toHaveLength(0);
     sendReady("document-one");
     await flushAsync();
     expect(mockGetVerses).toHaveBeenCalledOnce();
@@ -2776,297 +1940,6 @@ describe("views/meta/scene.vue", () => {
           ? "xrugc_get_editor_context"
           : "xrugc_get_scene_editor_context";
       const fetchData = () => (kind === "meta" ? mockGetMeta : mockGetVerse);
-      const previewProgress = {
-        phase: "assets",
-        previewReady: true,
-        previewEditable: true,
-      };
-      const sendFrameMessage = (type: string, payload: object) =>
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            source: document.querySelector("iframe")?.contentWindow,
-            origin: "https://editor.example.test",
-            data: {
-              type,
-              requestId: "webmcp-request",
-              payload: { hostSessionId: mockHostSession, ...payload },
-            },
-          })
-        );
-      const blocksUnload = () =>
-        !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-
-      it("tracks preview edits and undo for the current session without saving unfinished data", async () => {
-        mockUseActualSaveGuard = true;
-        await mountSceneView(kind);
-        sendReady("preview-edits");
-        await flushAsync();
-        await replyToLoadProbe(true, previewProgress);
-        const edit = { event: "preview-edited", changed: true };
-        sendFrameMessage("EVENT", { ...edit, hostSessionId: "stale" });
-        expect(blocksUnload()).toBe(false);
-        sendFrameMessage("EVENT", edit);
-        expect(blocksUnload()).toBe(true);
-        mockConfirmEditorSave.mockRejectedValueOnce("close");
-        expect(await leaveCurrentScene()).toBe(false);
-        expect(mockConfirmEditorSave).toHaveBeenCalledOnce();
-        sendFrameMessage("RESPONSE", {
-          action: "save-before-leave",
-          [kind]: makeMetaResponse(1).data.data,
-        });
-        await flushAsync();
-        expect(mockPutMeta).not.toHaveBeenCalled();
-        expect(mockPutVerse).not.toHaveBeenCalled();
-        sendFrameMessage("EVENT", { ...edit, changed: false });
-        expect(blocksUnload()).toBe(false);
-      });
-
-      it("keeps the failed frame until its edited transforms can be restored without losing metadata", async () => {
-        mockUseActualSaveGuard = true;
-        const error = vi.fn();
-        vi.stubGlobal("ElMessage", { error, success: vi.fn() });
-        const key = kind === "meta" ? "entities" : "modules";
-        const node = (uuid: string, x: number) => ({
-          parameters: {
-            uuid,
-            transform: {
-              position: { x, y: 1, z: 2 },
-              rotate: { x: 0, y: 90, z: 0 },
-              scale: { x: 2, y: 2, z: 2 },
-            },
-          },
-        });
-        const tree = (x: number) => ({
-          children: {
-            [key]: [
-              {
-                ...node("parent", 0),
-                children: {
-                  entities: kind === "meta" ? [node("nested", x)] : [],
-                },
-              },
-              node("second", x),
-            ],
-          },
-        });
-        const original = { ...tree(0), description: "preserve this" };
-        const events = { inputs: [{ name: "input" }], outputs: [] };
-        fetchData().mockResolvedValueOnce({
-          data: { ...makeMetaResponse(1).data, data: original, events },
-        });
-        const { el } = await mountSceneView(kind);
-        sendReady("edit-before-error");
-        await flushAsync();
-        await replyToLoadProbe(true, previewProgress);
-        sendFrameMessage("EVENT", { event: "preview-edited", changed: true });
-        await replyToLoadProbe(
-          true,
-          { ...previewProgress, phase: "error" },
-          500
-        );
-        const frame = el.querySelector("iframe");
-        const retry = el.querySelector<HTMLButtonElement>(
-          ".editor-loading-overlay button"
-        )!;
-        const action =
-          kind === "meta"
-            ? "webmcp-get-entity-state"
-            : "webmcp-get-scene-state";
-        const response = { action, ok: true, entityId: 1, changed: true };
-        expect(mockSendRequest).toHaveBeenCalledWith(action, {
-          progressOnly: true,
-        });
-        retry.click();
-        expect(mockSendRequest).toHaveBeenLastCalledWith(action, {});
-        sendFrameMessage("RESPONSE", { ...response, [kind]: { children: {} } });
-        await flushAsync();
-        expect(error).toHaveBeenCalledWith(
-          "common.editorLoading.previewRecoveryFailed"
-        );
-        expect(el.querySelector("iframe")).toBe(frame);
-        expect(blocksUnload()).toBe(true);
-        retry.click();
-        const snapshot = tree(7);
-        snapshot.children[key].reverse();
-        sendFrameMessage("RESPONSE", { ...response, [kind]: snapshot });
-        await flushAsync();
-        expect(el.querySelector("iframe")).not.toBe(frame);
-        // A second failure before READY must not discard the recovered draft.
-        await vi.advanceTimersByTimeAsync(15000);
-        el.querySelector<HTMLButtonElement>(
-          ".editor-loading-overlay button"
-        )!.click();
-        await flushAsync();
-        sendReady("recovered-edits");
-        await flushAsync();
-        expect(fetchData()).toHaveBeenCalledOnce();
-        expect(initCalls()[1][1].config.data).toMatchObject({
-          data: { ...tree(7), description: "preserve this" },
-          events,
-        });
-        expect(original).toEqual({ ...tree(0), description: "preserve this" });
-        await finishEditorLoading();
-        expect(blocksUnload()).toBe(true);
-        expect(mockPutMeta).not.toHaveBeenCalled();
-        expect(mockPutVerse).not.toHaveBeenCalled();
-      });
-
-      it("shows placeholders without enabling edits, save or live reads until ready", async () => {
-        const registry = registerTools();
-        const { el } = await mountSceneView(kind);
-        const frame = el.querySelector("iframe")!;
-        const preview = () =>
-          el.querySelector(".editor-loading-overlay.is-preview");
-        sendReady("with-models");
-        await flushAsync();
-        const progress = {
-          phase: "assets",
-          completed: 1,
-          total: 4,
-          currentKind: "model",
-          currentItem: "展台",
-        };
-        await replyToLoadProbe(true, { ...progress, previewReady: "true" });
-        expect(preview()).toBeNull();
-        expect(el.querySelector(".editor-loading-spinner")).not.toBeNull();
-        await replyToLoadProbe(true, { ...progress, previewReady: true }, 500);
-        expect(preview()?.textContent).toContain("展台");
-        expect(preview()?.querySelector("progress")?.value).toBe(25);
-        expect(el.querySelector(".editor-loading-spinner")).toBeNull();
-        expect(frame.hasAttribute("inert")).toBe(true);
-        expect(frame.tabIndex).toBe(-1);
-        const toolbar = mockRegisterToolbar.mock.calls.at(-1)![1];
-        expect(toolbar.getLoadingState()).toMatchObject({
-          ready: false,
-          blocked: true,
-          loading: true,
-        });
-        mockSendRequest.mockClear();
-        toolbar.onSave();
-        await expect(
-          registry.get(contextTool)!.execute({})
-        ).resolves.toMatchObject({
-          ready: false,
-        });
-        expect(mockSendRequest).not.toHaveBeenCalled();
-        await replyToLoadProbe(false, { phase: "ready" }, 500);
-        expect(el.querySelector(".editor-loading-overlay")).toBeNull();
-        expect(frame.hasAttribute("inert")).toBe(false);
-      });
-
-      it("allows transforms with an explicit editable layout while keeping the save toolbar blocked", async () => {
-        const { el } = await mountSceneView(kind);
-        const frame = el.querySelector("iframe")!;
-        sendReady("editable-layout");
-        await flushAsync();
-        const layout = { phase: "assets", previewReady: true };
-        await replyToLoadProbe(true, { ...layout, previewEditable: "true" });
-        expect(frame.hasAttribute("inert")).toBe(true);
-        await replyToLoadProbe(true, { ...layout, previewEditable: true }, 500);
-        expect(frame.hasAttribute("inert")).toBe(false);
-        expect(frame.tabIndex).toBe(0);
-        const toolbar = mockRegisterToolbar.mock.calls.at(-1)![1];
-        expect(toolbar.getLoadingState()).toMatchObject({
-          ready: false,
-          blocked: true,
-        });
-        mockSendRequest.mockClear();
-        toolbar.onSave();
-        expect(mockSendRequest).not.toHaveBeenCalled();
-        await replyToLoadProbe(
-          false,
-          { ...layout, phase: "error", previewEditable: true },
-          500
-        );
-        expect(frame.hasAttribute("inert")).toBe(true);
-      });
-
-      it("returns to the full overlay on failure and when retrying a preview", async () => {
-        const { el } = await mountSceneView(kind);
-        sendReady("failed-model");
-        await flushAsync();
-        await replyToLoadProbe(true, { phase: "assets", previewReady: true });
-        const overlay = el.querySelector(".editor-loading-overlay")!;
-        expect(overlay.classList.contains("is-preview")).toBe(true);
-        await replyToLoadProbe(
-          false,
-          { phase: "error", previewReady: true },
-          500
-        );
-        expect(overlay.classList.contains("is-preview")).toBe(false);
-        overlay.querySelector("button")!.click();
-        await flushAsync();
-        expect(el.querySelector(".editor-loading-spinner")).not.toBeNull();
-        expect(
-          el.querySelector(".editor-loading-overlay.is-preview")
-        ).toBeNull();
-        expect(el.querySelector("iframe")?.hasAttribute("inert")).toBe(true);
-      });
-
-      it("shows one recovery control and creates a new frame when READY is missing", async () => {
-        await mountSceneView(kind);
-        await flushAsync();
-        const firstRead = fetchData().mock.calls[0].at(-1) as AbortSignal;
-        const frame = document.querySelector("iframe")!;
-        expect(
-          document.querySelectorAll(".editor-loading-overlay")
-        ).toHaveLength(1);
-        expect(frame.hasAttribute("inert")).toBe(true);
-        await vi.advanceTimersByTimeAsync(15000);
-        await nextTick();
-        expect(firstRead.aborted).toBe(true);
-        const retry = document.querySelectorAll<HTMLButtonElement>(
-          ".editor-loading-overlay button"
-        );
-        expect(retry).toHaveLength(1);
-        retry[0].click();
-        await flushAsync();
-        const next = document.querySelector("iframe")!;
-        expect(next).not.toBe(frame);
-        sendReady("replacement");
-        await flushAsync();
-        expect(fetchData()).toHaveBeenCalledTimes(2);
-        expect(initCalls()).toHaveLength(1);
-        expect(next.hasAttribute("inert")).toBe(true);
-        await finishEditorLoading();
-        expect(next.hasAttribute("inert")).toBe(false);
-        expect(document.querySelector(".editor-loading-overlay")).toBeNull();
-      });
-
-      it("aborts timed out data and never unlocks from its late response", async () => {
-        let resolve!: (value: ReturnType<typeof makeMetaResponse>) => void;
-        fetchData().mockImplementationOnce(
-          () =>
-            new Promise((done) => {
-              resolve = done;
-            })
-        );
-        await mountSceneView(kind);
-        sendReady("waiting");
-        await flushAsync();
-        const signal = fetchData().mock.calls[0].at(-1) as AbortSignal;
-        await vi.advanceTimersByTimeAsync(15000);
-        expect(signal.aborted).toBe(false);
-        await vi.advanceTimersByTimeAsync(45000);
-        expect(signal.aborted).toBe(true);
-        resolve(makeMetaResponse(1));
-        await flushAsync();
-        expect(initCalls()).toHaveLength(0);
-        expect(
-          document.querySelector(".editor-loading-overlay button")
-        ).not.toBeNull();
-      });
-
-      it("rejects a response for another owner without posting it to the editor", async () => {
-        fetchData().mockResolvedValueOnce(makeMetaResponse(99));
-        await mountSceneView(kind);
-        sendReady("document-one");
-        await flushAsync();
-        expect(initCalls()).toHaveLength(0);
-        expect(
-          document.querySelector(".editor-loading-overlay button")
-        ).not.toBeNull();
-      });
 
       it("does not issue live RPC while scene data is waiting for INIT", async () => {
         const registry = registerTools();
@@ -3161,11 +2034,8 @@ describe("views/meta/scene.vue", () => {
         await mountSceneView(kind);
         sendReady("document-one");
         await flushAsync();
-        const originalSignal = fetchData().mock.calls[0].at(-1) as AbortSignal;
-        expect(originalSignal.aborted).toBe(false);
         sendReady("document-two");
         await flushAsync();
-        expect(originalSignal.aborted).toBe(true);
         release(makeMetaResponse(99));
         await flushAsync();
         expect(initCalls()).toHaveLength(1);
@@ -3214,92 +2084,16 @@ describe("views/meta/scene.vue", () => {
         expect(initCalls()).toHaveLength(1);
       });
 
-      it("starts the data read at mount but waits for READY from this window and origin", async () => {
+      it("does not initialize from another origin or window", async () => {
         await mountSceneView(kind);
-        await flushAsync();
-        expect(fetchData()).toHaveBeenCalledOnce();
-        expect(initCalls()).toHaveLength(0);
         sendReady("foreign", "https://wrong.example");
         sendReady("foreign", "https://editor.example.test", window);
         await flushAsync();
-        expect(fetchData()).toHaveBeenCalledOnce();
+        expect(fetchData()).not.toHaveBeenCalled();
         expect(initCalls()).toHaveLength(0);
         sendReady("document-one");
         await flushAsync();
-        expect(fetchData()).toHaveBeenCalledOnce();
         expect(initCalls()).toHaveLength(1);
-      });
-
-      it("never reuses prefetched data across account changes", async () => {
-        await mountSceneView(kind);
-        await flushAsync();
-        const signal = fetchData().mock.calls[0].at(-1) as AbortSignal;
-        mockActor.id = 8;
-        expect(signal.aborted).toBe(true);
-        fetchData().mockResolvedValueOnce({
-          data: { ...makeMetaResponse(1).data, editable: false },
-        });
-        sendReady("document-one");
-        await flushAsync();
-        expect(fetchData()).toHaveBeenCalledTimes(2);
-        expect(initCalls()).toHaveLength(1);
-        expect(initCalls()[0][1].config).toMatchObject({
-          user: { id: 8 },
-          data: { editable: false },
-        });
-      });
-
-      it("rejects a claimed read that finishes after the account changes", async () => {
-        let release!: (value: ReturnType<typeof makeMetaResponse>) => void;
-        fetchData().mockReturnValueOnce(
-          new Promise((resolve) => {
-            release = resolve;
-          })
-        );
-        await mountSceneView(kind);
-        sendReady("document-one");
-        await flushAsync();
-        const signal = fetchData().mock.calls[0].at(-1) as AbortSignal;
-        mockActor.id = 8;
-        expect(signal.aborted).toBe(true);
-        release(makeMetaResponse(1));
-        await flushAsync();
-        expect(initCalls()).toHaveLength(0);
-        expect(
-          document.querySelector(".editor-loading-overlay button")
-        ).not.toBeNull();
-      });
-
-      it("cancels the unclaimed read when switching owners before READY", async () => {
-        await mountSceneView(kind);
-        await flushAsync();
-        const signal = fetchData().mock.calls[0].at(-1) as AbortSignal;
-        mockRoute.query.id = "2";
-        await flushAsync();
-        expect(signal.aborted).toBe(true);
-        expect(fetchData().mock.calls.map(([id]) => id)).toEqual([1, 2]);
-        expect(initCalls()).toHaveLength(0);
-        sendReady("document-two");
-        await flushAsync();
-        expect(initCalls()[0][1].config.data.id).toBe(2);
-        expect(fetchData()).toHaveBeenCalledTimes(2);
-      });
-
-      it("restores a draft into the replacement frame without reading the server again", async () => {
-        const page = await mountSceneView(kind);
-        sendReady("document-one");
-        await flushAsync();
-        await finishEditorLoading();
-        const draft = { ...makeMetaResponse(1).data.data, name: "local draft" };
-        await page.restoreDraft({ [kind]: draft });
-        await flushAsync();
-        expect(fetchData()).toHaveBeenCalledOnce();
-        sendReady("draft-document");
-        await flushAsync();
-        expect(fetchData()).toHaveBeenCalledOnce();
-        expect(initCalls()).toHaveLength(2);
-        expect(initCalls()[1][1].config.data.data).toEqual(draft);
-        expect(mockDirty.value).toBe(true);
       });
 
       const resolveContext = async (

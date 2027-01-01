@@ -37,8 +37,7 @@ export const getPhototypes = (
   search = "",
   page = 0,
   expand = "resource,image,author",
-  perPage?: number,
-  signal?: AbortSignal
+  perPage?: number
 ): Promise<AxiosResponse<PhototypeType[]>> => {
   const query: Record<string, unknown> = {};
   if (sort === "title") {
@@ -63,7 +62,6 @@ export const getPhototypes = (
   return request<PhototypeType[]>({
     url,
     method: "get",
-    ...(signal && { signal }),
   });
 };
 

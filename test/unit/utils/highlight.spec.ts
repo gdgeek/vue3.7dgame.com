@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockHighlightElement = vi.hoisted(() => vi.fn());
 const mockRegisterLanguage = vi.hoisted(() => vi.fn());
 
-vi.mock("highlight.js/lib/core", () => ({
+vi.mock("highlight.js", () => ({
   default: {
     registerLanguage: mockRegisterLanguage,
     highlightElement: mockHighlightElement,
@@ -80,20 +80,14 @@ describe("highlightDirective", () => {
       expect(mockHighlightElement).toHaveBeenCalledWith(codeEl);
     });
 
-    it("skips unchanged input and highlights new text without logging source code", async () => {
+    it("calls logger.log with blocks", async () => {
       const { logger } = await import("@/utils/logger");
       const el = document.createElement("div");
-      el.innerHTML = '<pre><code class="lua">print(1)</code></pre>';
-      const block = el.querySelector("code")!;
+      el.innerHTML = "<pre><code>lua</code></pre>";
+
       directive.beforeMount!(el, {} as any, {} as any, {} as any);
-      block.dataset.highlighted = "yes";
-      directive.updated!(el, {} as any, {} as any, {} as any);
-      expect(mockHighlightElement).toHaveBeenCalledTimes(1);
-      block.textContent = "print(2)";
-      directive.updated!(el, {} as any, {} as any, {} as any);
-      expect(mockHighlightElement).toHaveBeenCalledTimes(2);
-      expect(block.dataset.highlighted).toBeUndefined();
-      expect(logger.log).not.toHaveBeenCalled();
+
+      expect(logger.log).toHaveBeenCalledWith("blocks", expect.anything());
     });
   });
 

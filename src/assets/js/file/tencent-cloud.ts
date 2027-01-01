@@ -1,4 +1,5 @@
 import { logger } from "@/utils/logger";
+import COS from 'cos-js-sdk-v5';
 import { token, store, cloud } from '@/api/v1/tencent-cloud';
 import { fileMD5, fileOpen, sleep } from './base';
 import path from "path-browserify";
@@ -47,33 +48,41 @@ const rawHandler = async (): Promise<FileHandler> => {
 
 // 创建文件处理程序
 const fileHandler = async (bucket: string, region: string): Promise<FileHandler> => {
-  const { default: COS } = await import("cos-js-sdk-v5");
-  const cos = new COS({
-    // 获取授权信息
-    getAuthorization: async (options, callback) => {
-      try {
-        const response = await token(bucket, region, options.Key);
-        const data = response.data;
-        const credentials = data?.Credentials;
-        if (!data || !credentials) {
-          callback('');
-          return;
-        }
-        // 调用回调函数，传递授权信息
-        callback({
-          TmpSecretId: credentials.TmpSecretId,
-          TmpSecretKey: credentials.TmpSecretKey,
-          SecurityToken: credentials.Token,
-          StartTime: data.StartTime,
-          ExpiredTime: data.ExpiredTime,
-          ScopeLimit: options.Key?.startsWith('subtitles/') === true,
-        });
-      } catch {
-        callback('');
-      }
-    },
+  return new Promise<FileHandler>(async (resolve, reject) => {
+    try {
+      const cos = new COS({
+        // 获取授权信息
+        getAuthorization: async (options, callback) => {
+          try {
+            const response = await token(bucket, region, options.Key);
+            const data = response.data;
+            const credentials = data?.Credentials;
+
+            if (!data || !credentials) {
+              callback('');
+              return;
+            }
+
+            // 调用回调函数，传递授权信息
+            callback({
+              TmpSecretId: credentials.TmpSecretId,
+              TmpSecretKey: credentials.TmpSecretKey,
+              SecurityToken: credentials.Token,
+              StartTime: data.StartTime,
+              ExpiredTime: data.ExpiredTime,
+              ScopeLimit: options.Key?.startsWith('subtitles/') === true,
+            });
+          } catch {
+            callback('');
+          }
+        },
+      });
+
+      resolve({ cos, bucket, region });
+    } catch (error) {
+      reject(error);
+    }
   });
-  return { cos, bucket, region };
 };
 
 // 文件处理逻辑，包括检查、下载和处理超时

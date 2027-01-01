@@ -12,7 +12,6 @@ import {
   createApp,
   defineComponent,
   h,
-  inject,
   nextTick,
   onMounted,
   onUnmounted,
@@ -20,7 +19,6 @@ import {
 } from "vue";
 
 const mockRoute = reactive({
-  matched: [] as { name: string }[],
   fullPath:
     "/resource/polygen/index?lang=zh-CN&theme=edu-friendly&resourceId=5391&open=1",
   path: "/resource/polygen/index",
@@ -53,6 +51,17 @@ const ProbePage = defineComponent({
   },
 });
 
+const RouterViewStub = defineComponent({
+  name: "RouterView",
+  setup(_props, { slots }) {
+    return () =>
+      slots.default?.({
+        Component: ProbePage,
+        route: mockRoute,
+      });
+  },
+});
+
 const TransitionStub = defineComponent({
   name: "Transition",
   setup(_props, { slots }) {
@@ -76,15 +85,11 @@ const mockDomainStore = reactive({
   voxelEnabled: false,
   fetchDomainInfo: mockFetchDomainInfo,
 });
-const mockDisposeModelDecoders = vi.fn();
+const mockDisposeKTX2Loader = vi.fn();
 const mockLoggerWarn = vi.fn();
 const mockLoggerError = vi.fn();
 const mockAuthClient = {
   clearToken: vi.fn(),
-  onTokenChanged: vi.fn(
-    (_listener: (token: unknown, change: { reason: string }) => void) => vi.fn()
-  ),
-  getSessionVersion: vi.fn(() => 0),
   getAccessToken: vi.fn(() => null),
   getTokenInfo: vi.fn(() => null),
   refresh: vi.fn(async () => ({})),
@@ -146,8 +151,8 @@ vi.mock("@/store/modules/token", () => ({
   },
 }));
 
-vi.mock("@/lib/three/decoderPool", () => ({
-  disposeModelDecoders: mockDisposeModelDecoders,
+vi.mock("@/lib/three/loaders", () => ({
+  disposeKTX2Loader: mockDisposeKTX2Loader,
 }));
 
 describe("App.vue route transition key", () => {
@@ -164,12 +169,10 @@ describe("App.vue route transition key", () => {
     mockUserStore.userInfo = null;
     mockDomainStore.voxelEnabled = false;
     mockGetUserInfo.mockClear();
-    mockDisposeModelDecoders.mockReset();
+    mockDisposeKTX2Loader.mockReset();
     mockLoggerWarn.mockReset();
     mockLoggerError.mockReset();
     mockAuthClient.clearToken.mockReset();
-    mockAuthClient.onTokenChanged.mockClear();
-    mockAuthClient.getSessionVersion.mockReturnValue(0);
     mockAuthClient.getAccessToken.mockReset();
     mockAuthClient.getAccessToken.mockReturnValue(null);
     mockAuthClient.getTokenInfo.mockReset();
@@ -188,7 +191,6 @@ describe("App.vue route transition key", () => {
     };
     mockRoute.hash = "";
     mockRoute.meta = {};
-    mockRoute.matched = [];
   });
 
   afterEach(() => {
@@ -209,29 +211,11 @@ describe("App.vue route transition key", () => {
 
   async function mountApp() {
     const { default: App } = await import("@/App.vue");
-    const { homeProfileRetryKey } = await import(
-      "@/composables/homeProfileRetry"
-    );
     const el = document.createElement("div");
     document.body.appendChild(el);
 
     const app = createApp(App);
-    let getRetry: () => (() => void) | null = () => null;
-    app.component(
-      "RouterView",
-      defineComponent({
-        name: "RouterView",
-        setup(_props, { slots }) {
-          const action = inject(homeProfileRetryKey)!;
-          getRetry = () => action.value;
-          return () =>
-            slots.default?.({
-              Component: ProbePage,
-              route: mockRoute,
-            });
-        },
-      })
-    );
+    app.component("RouterView", RouterViewStub);
     app.component("Transition", TransitionStub);
     app.mount(el);
 
@@ -241,30 +225,7 @@ describe("App.vue route transition key", () => {
     });
 
     await flushAll();
-    return { getRetry };
   }
-
-  it("keeps the workspace shell mounted when navigating between pages and plugins", async () => {
-    mockRoute.matched = [{ name: "/" }];
-    await mountApp();
-    for (const path of [
-      "/plugins/ar-slam",
-      "/verse/index",
-      "/plugins/ar-slam",
-    ]) {
-      mockRoute.path = path;
-      mockRoute.fullPath = path;
-      const plugin = path.startsWith("/plugins/");
-      mockRoute.params = plugin ? { pluginId: "ar-slam" } : {};
-      await flushAll();
-      expect(!!document.querySelector(".global-version")).toBe(!plugin);
-    }
-    expect(probeStats).toEqual({ mounted: 1, unmounted: 0 });
-    mockRoute.matched = [{ name: "Login" }];
-    mockRoute.path = "/login";
-    await flushAll();
-    expect(probeStats).toEqual({ mounted: 2, unmounted: 1 });
-  });
 
   it("does not remount opted-in pages when only the query string changes", async () => {
     mockRoute.meta = {
@@ -433,109 +394,12 @@ describe("App.vue route transition key", () => {
     expect(probeStats.unmounted).toBe(1);
   });
 
-  it("loads the profile without waiting for branding", async () => {
-    let finish!: () => void;
-    mockFetchDomainInfo.mockReturnValueOnce(
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      })
-    );
-    mockAuthClient.getAccessToken.mockReturnValue("test-user");
-    const before = window.location.href;
-    window.history.replaceState(null, "", "/home/index");
-    try {
-      await mountApp();
-      expect(mockGetUserInfo).toHaveBeenCalledWith("startup");
-      expect(mockGetUserInfo).toHaveBeenCalledTimes(1);
-    } finally {
-      window.history.replaceState(null, "", before);
-      finish();
-    }
-  });
-
   it("does not request user info when startup has no access token", async () => {
-    const { getRetry } = await mountApp();
+    await mountApp();
 
-    expect(getRetry()).toBeNull();
     expect(mockFetchDomainInfo).toHaveBeenCalledTimes(1);
     expect(mockGetUserInfo).not.toHaveBeenCalled();
     expect(mockAuthClient.refresh).not.toHaveBeenCalled();
-  });
-
-  it("keeps the existing recovery route in charge of its own retry", async () => {
-    const before = window.location.href;
-    window.history.replaceState(null, "", "/session/retry");
-    mockAuthClient.getAccessToken.mockReturnValue("test-user");
-    try {
-      const { getRetry } = await mountApp();
-      expect(getRetry()).toBeNull();
-      expect(mockGetUserInfo).not.toHaveBeenCalled();
-    } finally {
-      window.history.replaceState(null, "", before);
-    }
-  });
-
-  it("allows a single manual retry per failed profile read without reloading the page or branding", async () => {
-    const before = window.location.href;
-    mockAuthClient.getAccessToken.mockReturnValue("test-user");
-    mockGetUserInfo
-      .mockRejectedValueOnce({ response: { status: 503 } })
-      .mockRejectedValueOnce({ code: "ERR_NETWORK" })
-      .mockImplementationOnce(async () => {
-        mockUserStore.userInfo = { id: 7, roles: ["user"] };
-      });
-    const { getRetry } = await mountApp();
-    expect(mockGetUserInfo).toHaveBeenCalledTimes(1);
-    const retry = getRetry()!;
-    retry();
-    retry();
-    expect(getRetry()).toBeNull();
-    await flushAll();
-    expect(mockGetUserInfo).toHaveBeenCalledTimes(2);
-    expect(getRetry()).toBeTypeOf("function");
-    retry();
-    getRetry()!();
-    await flushAll();
-    expect(mockGetUserInfo).toHaveBeenCalledTimes(3);
-    expect(getRetry()).toBeNull();
-    expect(mockFetchDomainInfo).toHaveBeenCalledTimes(1);
-    expect(mockAuthClient.clearToken).not.toHaveBeenCalled();
-    expect(window.location.href).toBe(before);
-  });
-
-  it("can retry an unavailable refresh without sending an expired profile read", async () => {
-    mockAuthClient.getAccessToken.mockReturnValue("test-user");
-    mockAuthClient.getTokenInfo.mockReturnValue({
-      expires: "2000-01-01T00:00:00Z",
-    });
-    mockAuthClient.refresh.mockRejectedValueOnce({ response: { status: 503 } });
-    const { getRetry } = await mountApp();
-    expect(mockGetUserInfo).not.toHaveBeenCalled();
-    expect(mockAuthClient.clearToken).not.toHaveBeenCalled();
-    mockGetUserInfo.mockImplementationOnce(async () => {
-      mockUserStore.userInfo = { id: 7, roles: ["user"] };
-    });
-    getRetry()!();
-    await flushAll();
-    expect(mockAuthClient.refresh).toHaveBeenCalledTimes(2);
-    expect(mockGetUserInfo).toHaveBeenCalledTimes(1);
-    expect(getRetry()).toBeNull();
-  });
-
-  it("discards a stale retry on sign-in changes, but keeps it on token rotation", async () => {
-    mockAuthClient.getAccessToken.mockReturnValue("test-user");
-    mockGetUserInfo.mockRejectedValueOnce({ code: "ERR_NETWORK" });
-    const { getRetry } = await mountApp();
-    const stale = getRetry()!;
-    const notify = mockAuthClient.onTokenChanged.mock.calls[0][0];
-    notify({}, { reason: "refresh" });
-    expect(getRetry()).toBe(stale);
-    mockAuthClient.getSessionVersion.mockReturnValue(1);
-    notify({}, { reason: "login" });
-    expect(getRetry()).toBeNull();
-    stale();
-    await flushAll();
-    expect(mockGetUserInfo).toHaveBeenCalledTimes(1);
   });
 
   it("recomputes voxel access when white-label configuration finishes loading", async () => {
@@ -640,42 +504,6 @@ describe("App.vue route transition key", () => {
     expect(mockGetUserInfo).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["refresh", "profile"])(
-    "ignores a late %s 401 after sign-in changed",
-    async (phase) => {
-      mockAuthClient.getAccessToken.mockReturnValue("previous-token");
-      const switchAccount = async () => {
-        mockAuthClient.getSessionVersion.mockReturnValue(1);
-        mockAuthClient.getAccessToken.mockReturnValue("new-token");
-        throw { response: { status: 401 } };
-      };
-      if (phase === "refresh") {
-        mockAuthClient.getTokenInfo.mockReturnValue({
-          expires: "2000-01-01T00:00:00Z",
-        });
-        mockAuthClient.refresh.mockImplementationOnce(switchAccount);
-      } else {
-        mockGetUserInfo.mockImplementationOnce(switchAccount);
-      }
-      const { getRetry } = await mountApp();
-      expect(getRetry()).toBeNull();
-      expect(mockAuthClient.getSessionVersion()).toBe(1);
-      expect(mockAuthClient.clearToken).not.toHaveBeenCalled();
-    }
-  );
-
-  it("does not rebuild routes on a profile update unrelated to permissions", async () => {
-    mockUserStore.userInfo = { id: 12, roles: ["user"] };
-    await mountApp();
-    mockUpdateRoutes.mockClear();
-    Object.assign(mockUserStore.userInfo, { nickname: "New" });
-    await nextTick();
-    expect(mockUpdateRoutes).not.toHaveBeenCalled();
-    mockUserStore.userInfo.roles.push("manager");
-    await nextTick();
-    expect(mockUpdateRoutes).toHaveBeenCalledTimes(1);
-  });
-
   it("clears stale auth when startup user info is unauthorized", async () => {
     mockAuthClient.getAccessToken.mockReturnValue("access-token");
     mockAuthClient.getTokenInfo.mockReturnValue({
@@ -688,8 +516,8 @@ describe("App.vue route transition key", () => {
       response: { status: 401 },
     });
 
-    const { getRetry } = await mountApp();
-    expect(getRetry()).toBeNull();
+    await mountApp();
+
     expect(mockAuthClient.clearToken).toHaveBeenCalledWith("unauthorized");
     expect(mockLoggerError).not.toHaveBeenCalledWith(
       "Failed to bootstrap user info:",

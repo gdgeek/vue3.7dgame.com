@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { createApp, defineComponent, h, markRaw, ref } from "vue";
+import { createApp, defineComponent, h, markRaw } from "vue";
 import { onBeforeRouteLeave } from "vue-router";
 
 // --- 提升 mock 变量，确保在工厂函数中可用 ---
@@ -42,8 +42,6 @@ vi.mock("@/components/Dialog", () => ({
   Message: mockMessage,
   MessageBox: mockMessageBox,
 }));
-
-vi.mock("element-plus", () => ({ ElMessageBox: mockMessageBox }));
 
 vi.mock("@/utils/logger", () => ({
   logger: { log: vi.fn(), error: vi.fn(), warn: vi.fn() },
@@ -189,7 +187,6 @@ describe("useScriptEditorBase", () => {
     it("opens migrated scripts clean without advancing persistence and preserves C across frame rebuilds", async () => {
       const { result, message, onPost, unmount } = setupEditingBaseline();
       result.beginEditorSession(persisted, "meta:baseline");
-      await message("PLUGIN_READY", {});
       await message("EVENT", {
         event: "update",
         workspaceRevision: 0,
@@ -211,7 +208,6 @@ describe("useScriptEditorBase", () => {
       expect(preventDefault).not.toHaveBeenCalled();
       expect(onPost).not.toHaveBeenCalled();
       result.reloadEditorFrame();
-      await message("PLUGIN_READY", {});
       expect(result.getEditorInitState()).toMatchObject({
         data: normalized,
         editingBaseline: normalized,
@@ -238,7 +234,6 @@ describe("useScriptEditorBase", () => {
     it("retains a real draft and ignores later attempts to replace the clean baseline", async () => {
       const { result, message, unmount } = setupEditingBaseline();
       result.beginEditorSession(persisted);
-      await message("PLUGIN_READY", {});
       const draft = { ...normalized, variables: [{ id: "v", name: "edited" }] };
       await message("EVENT", {
         event: "update",
@@ -262,7 +257,6 @@ describe("useScriptEditorBase", () => {
       });
       expect(result.hasUnsavedChanges.value).toBe(true);
       result.reloadEditorFrame();
-      await message("PLUGIN_READY", {});
       expect(result.getEditorInitState()!.data).toEqual(draft);
       expect(result.getEditorInitState()!.editingBaseline).toEqual(normalized);
       result.discardEditorChanges();
@@ -275,7 +269,6 @@ describe("useScriptEditorBase", () => {
       const { result, message, postMessage, onPost, unmount } =
         setupEditingBaseline();
       result.beginEditorSession(persisted);
-      await message("PLUGIN_READY", {});
       await message("EVENT", {
         event: "update",
         workspaceRevision: 0,
@@ -327,7 +320,6 @@ describe("useScriptEditorBase", () => {
       const { result, message, postMessage, unmount } =
         setupEditingBaseline(onPost);
       result.beginEditorSession(persisted);
-      await message("PLUGIN_READY", {});
       await message("EVENT", {
         event: "update",
         workspaceRevision: 0,
@@ -378,7 +370,6 @@ describe("useScriptEditorBase", () => {
       const { result, message, postMessage, unmount } =
         setupEditingBaseline(onPost);
       result.beginEditorSession(persisted);
-      await message("PLUGIN_READY", {});
       await message("EVENT", {
         event: "update",
         workspaceRevision: 0,
@@ -426,7 +417,6 @@ describe("useScriptEditorBase", () => {
             getDraftStorageKey: () => "normalized-initialization-autosave-test",
           });
         result.beginEditorSession(persisted);
-        await message("PLUGIN_READY", {});
         await message("EVENT", {
           event: "update",
           workspaceRevision: 0,
@@ -459,7 +449,6 @@ describe("useScriptEditorBase", () => {
         js: "same();",
         lua: "same()",
       });
-      await message("PLUGIN_READY", {});
       await message("EVENT", {
         event: "update",
         workspaceRevision: 0,
@@ -495,13 +484,11 @@ describe("useScriptEditorBase", () => {
     it("ignores a stale baseline after switching scripts", async () => {
       const { result, message, unmount } = setupEditingBaseline();
       result.beginEditorSession(persisted, "meta:old");
-      await message("PLUGIN_READY", {});
       const staleSession = result.getEditorInitState()!.hostSessionId;
       result.beginEditorSession(
         { blocklyData: {}, js: "", lua: "" },
         "meta:new"
       );
-      await message("PLUGIN_READY", {});
       await message("EVENT", {
         event: "update",
         hostSessionId: staleSession,
@@ -529,52 +516,6 @@ describe("useScriptEditorBase", () => {
     const page = withSetup(() => useScriptEditorBase(makeOptions()));
     expect(onBeforeRouteLeave).toHaveBeenCalledOnce();
     page.unmount();
-  });
-
-  it("ignores iframe messages and suspends the autosave clock while the drawer is hidden", async () => {
-    vi.useFakeTimers();
-    const enabled = ref(true);
-    const { result, unmount, message } = setupEditingBaseline(undefined, {
-      enabled: () => enabled.value,
-      getDraftStorageKey: () => "script-draft:verse:42",
-    });
-    try {
-      result.beginEditorSession({ blocklyData: {}, js: "", lua: "" });
-      await message("PLUGIN_READY", {});
-      const session = result.getEditorInitState()!.hostSessionId;
-      const send = () =>
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            data: {
-              type: "EVENT",
-              payload: {
-                event: "update",
-                hostSessionId: session,
-                workspaceRevision: 1,
-                blocklyData: { changed: true },
-                lua: "x()",
-                js: "x();",
-                dirty: true,
-              },
-            },
-          })
-        );
-      expect(vi.getTimerCount()).toBe(1);
-      enabled.value = false;
-      expect(vi.getTimerCount()).toBe(0);
-      send();
-      expect(result.editorContentReady.value).toBe(false);
-      expect(result.hasUnsavedChanges.value).toBe(false);
-      await expect(result.save()).rejects.toThrow("cannot be saved");
-      enabled.value = true;
-      expect(vi.getTimerCount()).toBe(1);
-      send();
-      expect(result.editorContentReady.value).toBe(true);
-      expect(result.hasUnsavedChanges.value).toBe(true);
-    } finally {
-      unmount();
-      vi.useRealTimers();
-    }
   });
 
   // ----------------------------------------------------------------
@@ -641,7 +582,7 @@ describe("useScriptEditorBase", () => {
       unmount();
     });
 
-    it("等待真实 READY，一次初始化，慢速工作区不会被重复 INIT 重置", async () => {
+    it("新脚本会话会主动重试 INIT，并在首个工作区更新后停止", async () => {
       vi.useFakeTimers();
       try {
         const onReady = vi.fn();
@@ -657,19 +598,10 @@ describe("useScriptEditorBase", () => {
           "verse:3520"
         );
 
-        await vi.advanceTimersByTimeAsync(3000);
-        expect(onReady).not.toHaveBeenCalled();
-        const hostSessionId = result.getEditorInitState()!.hostSessionId;
-        const ready = {
-          source: contentWindow,
-          origin: "https://blockly.test",
-          data: { type: "PLUGIN_READY", payload: { hostSessionId } },
-        } as unknown as MessageEvent;
-        await result.handleMessage(ready);
-        await result.handleMessage(ready);
-        await vi.advanceTimersByTimeAsync(3000);
+        await vi.advanceTimersByTimeAsync(0);
         expect(onReady).toHaveBeenCalledTimes(1);
-        expect(result.editorContentReady.value).toBe(false);
+
+        const hostSessionId = result.getEditorInitState()!.hostSessionId;
         await result.handleMessage({
           source: contentWindow,
           origin: "https://blockly.test",
@@ -689,7 +621,6 @@ describe("useScriptEditorBase", () => {
 
         await vi.advanceTimersByTimeAsync(3000);
         expect(onReady).toHaveBeenCalledTimes(1);
-        expect(result.editorContentReady.value).toBe(true);
         unmount();
       } finally {
         vi.useRealTimers();
@@ -927,40 +858,18 @@ describe("useScriptEditorBase", () => {
   // handleMessage
   // ----------------------------------------------------------------
   describe("handleMessage", () => {
-    const readyEvent = (source: Window) =>
-      ({
-        source,
-        origin: "https://blockly.test",
-        data: { type: "PLUGIN_READY" },
-      }) as unknown as MessageEvent;
-
-    it("iframe load 或 READY 之前的工作区更新不会解除编辑锁", async () => {
+    it("iframe load 可作为 READY 的幂等本地兜底", () => {
       const onReady = vi.fn();
       const { result, unmount } = withSetup(() =>
         useScriptEditorBase(makeOptions({ onReady }))
       );
-      const frame = document.createElement("iframe");
-      document.body.appendChild(frame);
-      result.editor.value = frame;
-      try {
-        frame.dispatchEvent(new Event("load"));
-        await result.handleMessage(
-          new MessageEvent("message", {
-            origin: "https://blockly.test",
-            source: frame.contentWindow,
-            data: {
-              type: "EVENT",
-              payload: { event: "update", lua: "", js: "", blocklyData: {} },
-            },
-          })
-        );
-        expect(onReady).not.toHaveBeenCalled();
-        expect(result.editorContentReady.value).toBe(false);
-        expect(result.isReady()).toBe(false);
-      } finally {
-        unmount();
-        frame.remove();
-      }
+
+      result.handleEditorFrameLoad();
+      result.handleEditorFrameLoad();
+
+      expect(onReady).toHaveBeenCalledOnce();
+      expect(result.isReady()).toBe(true);
+      unmount();
     });
 
     it("在组件挂载 iframe 前注册 message 监听器", () => {
@@ -984,7 +893,7 @@ describe("useScriptEditorBase", () => {
       app.unmount();
     });
 
-    it("错误窗口即使携带本次会话标识也不能完成 READY", async () => {
+    it("接受带当前会话令牌的 READY，即使 iframe ref 尚未更新", async () => {
       const onReady = vi.fn();
       const { result, unmount } = withSetup(() =>
         useScriptEditorBase(makeOptions({ onReady }))
@@ -1005,8 +914,8 @@ describe("useScriptEditorBase", () => {
         },
       } as MockMessageEvent as MessageEvent);
 
-      expect(onReady).not.toHaveBeenCalled();
-      expect(result.isReady()).toBe(false);
+      expect(onReady).toHaveBeenCalledOnce();
+      expect(result.isReady()).toBe(true);
       unmount();
     });
 
@@ -1089,87 +998,79 @@ describe("useScriptEditorBase", () => {
       unmount();
     });
 
-    it.each(["保存", "关闭并保存"])(
-      "%s API 等待期间继续编辑：只推进旧载荷快照，保留最新内容并阻止关闭",
-      async (action) => {
-        let completePost!: () => void;
-        const onPost = vi.fn(
-          () =>
-            new Promise<void>((resolve) => {
-              completePost = resolve;
-            })
-        );
-        const { result, unmount } = withSetup(() =>
-          useScriptEditorBase(makeOptions({ onPost }))
-        );
-        const mockPost = vi.fn();
-        result.editor.value = {
-          contentWindow: { postMessage: mockPost },
-        } as MockIframe as HTMLIFrameElement;
-        result.initializeSavedSnapshot(
-          { lua: "saved", js: "saved", blocklyData: { version: 0 } },
-          "meta:1"
-        );
-        await result.handleMessage({
-          data: {
-            type: "EVENT",
-            payload: {
-              event: "update",
-              lua: "version 1",
-              js: "version 1",
-              blocklyData: { version: 1 },
-            },
+    it("保存 API 等待期间继续编辑：只推进旧载荷快照，最新内容仍保持待保存", async () => {
+      let completePost!: () => void;
+      const onPost = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            completePost = resolve;
+          })
+      );
+      const { result, unmount } = withSetup(() =>
+        useScriptEditorBase(makeOptions({ onPost }))
+      );
+      const mockPost = vi.fn();
+      result.editor.value = {
+        contentWindow: { postMessage: mockPost },
+      } as MockIframe as HTMLIFrameElement;
+      result.initializeSavedSnapshot(
+        { lua: "saved", js: "saved", blocklyData: { version: 0 } },
+        "meta:1"
+      );
+      await result.handleMessage({
+        data: {
+          type: "EVENT",
+          payload: {
+            event: "update",
+            lua: "version 1",
+            js: "version 1",
+            blocklyData: { version: 1 },
           },
-        } as MockMessageEvent as MessageEvent);
+        },
+      } as MockMessageEvent as MessageEvent);
 
-        const closing = action === "关闭并保存";
-        if (closing) mockMessageBox.confirm.mockResolvedValueOnce("confirm");
-        const savePromise = closing
-          ? result.resolveUnsavedChangesBeforeLeave()
-          : result.save();
-        await Promise.resolve();
-        const responsePromise = result.handleMessage({
-          data: {
-            type: "RESPONSE",
-            requestId: requestIdFrom(mockPost),
-            payload: {
-              action: "save",
-              saveId: "save-version-1",
-              lua: "version 1",
-              js: "version 1",
-              data: { version: 1 },
-            },
+      const savePromise = result.save();
+      const responsePromise = result.handleMessage({
+        data: {
+          type: "RESPONSE",
+          requestId: requestIdFrom(mockPost),
+          payload: {
+            action: "save",
+            saveId: "save-version-1",
+            lua: "version 1",
+            js: "version 1",
+            data: { version: 1 },
           },
-        } as MockMessageEvent as MessageEvent);
-        expect(onPost).toHaveBeenCalledOnce();
+        },
+      } as MockMessageEvent as MessageEvent);
+      expect(onPost).toHaveBeenCalledOnce();
 
-        await result.handleMessage({
-          data: {
-            type: "EVENT",
-            payload: {
-              event: "update",
-              lua: "version 2",
-              js: "version 2",
-              blocklyData: { version: 2 },
-            },
+      await result.handleMessage({
+        data: {
+          type: "EVENT",
+          payload: {
+            event: "update",
+            lua: "version 2",
+            js: "version 2",
+            blocklyData: { version: 2 },
           },
-        } as MockMessageEvent as MessageEvent);
-        completePost();
+        },
+      } as MockMessageEvent as MessageEvent);
+      completePost();
 
-        await responsePromise;
-        await expect(savePromise).resolves.toBe(closing ? false : undefined);
-        expect(result.unsavedBlocklyData.value).toStrictEqual({ version: 2 });
-        expect(result.hasUnsavedChanges.value).toBe(true);
-        expect(mockPost).toHaveBeenCalledWith(
-          expect.objectContaining({
-            type: "SAVE_ACK",
-            payload: expect.objectContaining({ saveId: "save-version-1" }),
-          }),
-          "https://blockly.test"
-        );
-        unmount();
-      }
-    );
+      await responsePromise;
+      await expect(savePromise).resolves.toBeUndefined();
+      expect(result.unsavedBlocklyData.value).toStrictEqual({ version: 2 });
+      expect(result.hasUnsavedChanges.value).toBe(true);
+      expect(mockPost).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: "SAVE_ACK",
+          payload: expect.objectContaining({ saveId: "save-version-1" }),
+        }),
+        "https://blockly.test"
+      );
+      unmount();
+    });
 
     it("RESPONSE save（带 warnings）：保存成功并显示过滤后的警告汇总", async () => {
       const onPost = vi.fn().mockResolvedValue(undefined);
@@ -1712,7 +1613,6 @@ describe("useScriptEditorBase", () => {
         { lua: "saved", js: "saved", blocklyData: { v: 0 } },
         "meta:1"
       );
-      await result.handleMessage(readyEvent(contentWindow));
       await result.handleMessage({
         source: contentWindow,
         origin: "https://blockly.test",
@@ -1752,7 +1652,6 @@ describe("useScriptEditorBase", () => {
       const contentWindow = window as unknown as Window;
       result.editor.value = { contentWindow } as HTMLIFrameElement;
 
-      await result.handleMessage(readyEvent(contentWindow));
       await result.handleMessage({
         source: contentWindow,
         origin: "https://blockly.test",
@@ -1776,7 +1675,6 @@ describe("useScriptEditorBase", () => {
       const originalPostMessage = contentWindow.postMessage;
       contentWindow.postMessage = vi.fn();
       result.editor.value = { contentWindow } as HTMLIFrameElement;
-      await result.handleMessage(readyEvent(contentWindow));
       const savePromise = result.save();
 
       await result.handleMessage({
@@ -1807,7 +1705,6 @@ describe("useScriptEditorBase", () => {
       );
       const contentWindow = window as unknown as Window;
       result.editor.value = { contentWindow } as HTMLIFrameElement;
-      await result.handleMessage(readyEvent(contentWindow));
       const payload = {
         event: "update",
         lua: "unsafe",
@@ -1842,7 +1739,6 @@ describe("useScriptEditorBase", () => {
         postMessage: vi.fn(),
       }) as unknown as Window;
       result.editor.value = { contentWindow } as HTMLIFrameElement;
-      await result.handleMessage(readyEvent(contentWindow));
       const directResponse = (v: number) =>
         result.handleMessage({
           source: contentWindow,
@@ -1891,7 +1787,6 @@ describe("useScriptEditorBase", () => {
       );
       const sessionId = result.getEditorInitState()!.hostSessionId;
 
-      await result.handleMessage(readyEvent(messageSource));
       await result.handleMessage({
         source: messageSource,
         origin: "https://blockly.test",

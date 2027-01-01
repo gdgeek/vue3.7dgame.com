@@ -4,9 +4,6 @@ import type { metaInfo } from "@/api/v1/meta";
 interface MetaNodeParameters {
   uuid: string;
   action?: string;
-  voice?: unknown;
-  phrase?: unknown;
-  pinyin?: unknown;
   parameter?: unknown;
   name?: string;
   animations?: unknown;
@@ -30,8 +27,6 @@ interface MetaNode {
 export interface ActionInfo {
   uuid: string;
   name: string | null;
-  phrase?: string;
-  pinyin?: string;
   parameter: unknown;
   type: string | null;
   parentUuid?: string | null;
@@ -44,7 +39,6 @@ export interface EntityInfo {
   moved?: boolean;
   rotate?: boolean;
   hasTooltips?: boolean;
-  hasSubtitles?: boolean;
 }
 
 export interface MetaResourceIndex {
@@ -131,144 +125,111 @@ function parseAction(
   node: MetaNode | undefined,
   parentUuid?: string
 ): ActionInfo | null {
-  if (typeof node?.parameters?.uuid !== "string") return null;
-  const hasPhrase = Object.prototype.hasOwnProperty.call(
-    node.parameters,
-    "phrase"
-  );
-  const isCustomVoice =
-    node.type === "Voice" &&
-    (hasPhrase ||
-      Object.prototype.hasOwnProperty.call(node.parameters, "pinyin"));
-  const phrase = hasPhrase ? node.parameters.phrase : node.parameters.action;
-  // Earlier editor versions stored a voice key without an action. Never
-  // substitute it for custom data or change the persisted command.
-  const legacyVoice =
-    node.type === "Voice" &&
-    !isCustomVoice &&
-    typeof node.parameters.voice === "string"
-      ? node.parameters.voice
-      : undefined;
   if (
-    node.parameters.action === undefined &&
-    legacyVoice === undefined &&
-    !isCustomVoice
+    !node ||
+    !node.parameters ||
+    typeof node.parameters.action === "undefined"
   )
     return null;
   return {
     uuid: node.parameters.uuid,
-    name: node.parameters.action ?? legacyVoice ?? null,
+    name: node.parameters.action ?? null,
     parameter: node.parameters.parameter ?? null,
     type: node.type ?? null,
-    // This is a display index only. Preserve custom-field presence, including
-    // invalid values, so Blockly never reinterprets them as an old action key.
-    ...(isCustomVoice
-      ? {
-          phrase: typeof phrase === "string" ? phrase : "",
-          pinyin:
-            typeof node.parameters.pinyin === "string"
-              ? node.parameters.pinyin
-              : "",
-        }
-      : {}),
     ...(node.type === "Tooltip" ? { parentUuid: parentUuid ?? null } : {}),
   };
 }
 
-const pointTypes = [
-  "polygen",
-  "entity",
-  "voxel",
-  "video",
-  "picture",
-  "text",
-  "phototype",
-  "sound",
-] as const;
-type PointType = (typeof pointTypes)[number];
-type OnModel = (resourceId: string, point: EntityInfo) => void;
+function parsePoint(
+  node: MetaNode | undefined,
+  typeList: string[]
+): EntityInfo | undefined {
+  if (!node) return undefined;
+  const match = typeList.find(
+    (t) => node.type?.toLowerCase() === t.toLowerCase()
+  );
+  if (!match) return undefined;
 
-function parsePoint(node: MetaNode, type: PointType): EntityInfo {
-  const parameters = node.parameters;
-  const components = node.children?.components;
-  const hasComponent = (name: string) =>
-    Array.isArray(components) &&
-    components.some((child) => child?.type === name);
+  const nodeType = node.type?.toLowerCase();
+  const animations = node.parameters?.animations ?? null;
+  const isPolygen = nodeType === "polygen";
+  const isPicture = nodeType === "picture";
+  const isEntity = nodeType === "entity";
+  const isPhototype = nodeType === "phototype";
+
+  let hasMoved = false;
+  let hasRotate = false;
+  let hasTooltips = false;
+  if ((isPolygen || isPicture || isEntity) && node.children?.components) {
+    const comps = node.children.components;
+    hasMoved = comps.some((c) => c.type === "Moved");
+    hasRotate = comps.some((c) => c.type === "Rotate");
+    hasTooltips = comps.some((c) => c.type === "Tooltip");
+  }
+
   return {
-    uuid: parameters.uuid,
-    name: parameters.name ?? null,
-    ...(type === "polygen"
-      ? { animations: parameters.animations ?? null }
+    uuid: node.parameters.uuid,
+    name: node.parameters.name ?? null,
+    ...(isPolygen
+      ? { animations, moved: hasMoved, rotate: hasRotate, hasTooltips }
       : {}),
-    ...(["polygen", "picture", "entity"].includes(type)
-      ? {
-          moved: hasComponent("Moved"),
-          rotate: hasComponent("Rotate"),
-          hasTooltips: hasComponent("Tooltip"),
-        }
-      : {}),
-    ...(type === "phototype" ? { data: parameters.data ?? null } : {}),
+    ...(isPicture ? { moved: hasMoved, rotate: hasRotate, hasTooltips } : {}),
+    ...(isEntity ? { moved: hasMoved, rotate: hasRotate, hasTooltips } : {}),
+    ...(isPhototype ? { data: node.parameters.data ?? null } : {}),
   };
 }
 
-// Traverse once in display order. A malformed node must not hide its valid
-// children, siblings or the independently loaded event catalog.
-function walk(
-  root: MetaNode,
-  acc: MetaResourceIndex,
-  subtitles: ReadonlyMap<string, string>,
-  onModel?: OnModel
-) {
-  const pending = [root];
-  while (pending.length) {
-    const node = pending.pop();
-    if (!node || typeof node !== "object") continue;
-    const action = parseAction(node);
-    if (action) acc.action.push(action);
-    const type = typeof node.type === "string" ? node.type.toLowerCase() : "";
-    const kind = pointTypes.find((candidate) => candidate === type);
-    if (
-      kind &&
-      typeof node.parameters?.uuid === "string" &&
-      node.parameters.uuid
-    ) {
-      const point = parsePoint(node, kind);
-      acc.entity.push(point);
-      if (kind !== "entity") acc[kind].push(point);
-      const id = node.parameters.resource;
-      if (
-        (kind === "video" || kind === "sound") &&
-        (typeof id === "number" || typeof id === "string")
-      ) {
-        point.hasSubtitles =
-          subtitles.get(String(id)) === (kind === "sound" ? "audio" : "video");
-      }
-      if (
-        kind === "polygen" &&
-        (typeof id === "number" || typeof id === "string")
-      ) {
-        onModel?.(String(id), point);
-      }
+function walk(node: MetaNode | undefined, acc: MetaResourceIndex) {
+  if (!node) return;
+  const action = parseAction(node);
+  if (action) acc.action.push(action);
+
+  const entity = parsePoint(node, [
+    "polygen",
+    "entity",
+    "voxel",
+    "video",
+    "picture",
+    "text",
+    "voxel",
+    "phototype",
+    "sound",
+  ]);
+  if (entity) acc.entity.push(entity);
+
+  const polygen = parsePoint(node, ["polygen"]);
+  if (polygen) acc.polygen.push(polygen);
+  const video = parsePoint(node, ["video"]);
+  if (video) acc.video.push(video);
+  const picture = parsePoint(node, ["picture"]);
+  if (picture) acc.picture.push(picture);
+  const sound = parsePoint(node, ["sound"]);
+  if (sound) acc.sound.push(sound);
+  const text = parsePoint(node, ["text"]);
+  if (text) acc.text.push(text);
+  const voxel = parsePoint(node, ["voxel"]);
+  if (voxel) acc.voxel.push(voxel);
+  const phototype = parsePoint(node, ["phototype"]);
+  if (phototype) acc.phototype.push(phototype);
+
+  const children = node.children;
+  if (children) {
+    const parentUuid = node.parameters?.uuid;
+    if (children.components) {
+      children.components.forEach((comp) => {
+        const compAction = parseAction(comp, parentUuid);
+        if (compAction) acc.action.push(compAction);
+      });
     }
-    if (!node.children || typeof node.children !== "object") continue;
-    if (Array.isArray(node.children.components)) {
-      for (const component of node.children.components) {
-        const item = parseAction(component, node.parameters?.uuid);
-        if (item) acc.action.push(item);
-      }
-    }
-    for (const key of Object.keys(node.children).reverse()) {
-      const children = node.children[key];
-      if (key === "components" || !Array.isArray(children)) continue;
-      for (let i = children.length - 1; i >= 0; i--) pending.push(children[i]);
-    }
+    Object.keys(children).forEach((key) => {
+      if (key === "components") return;
+      const arr = children[key];
+      if (Array.isArray(arr)) arr.forEach((child) => walk(child, acc));
+    });
   }
 }
 
-export function buildMetaResourceIndex(
-  meta: metaInfo,
-  onModel?: OnModel
-): MetaResourceIndex {
+export function buildMetaResourceIndex(meta: metaInfo): MetaResourceIndex {
   const data = meta.data as unknown as MetaNode | undefined;
   const index: MetaResourceIndex = {
     action: [],
@@ -288,14 +249,6 @@ export function buildMetaResourceIndex(
         }
       : { inputs: [], outputs: [] },
   };
-  if (data) {
-    // The live API projects the binding onto each resource. Never infer it from stale editor metadata.
-    const subtitles = new Map<string, string>();
-    for (const item of Array.isArray(meta.resources) ? meta.resources : []) {
-      if (item?.hasSubtitle === true && item.id != null)
-        subtitles.set(String(item.id), item.type);
-    }
-    walk(data, index, subtitles, onModel);
-  }
+  if (data) walk(data, index);
   return index;
 }

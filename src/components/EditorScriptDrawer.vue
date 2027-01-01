@@ -4,12 +4,12 @@
     direction="rtl"
     size="92%"
     class="editor-script-drawer"
-    :class="{ 'is-retained': retained }"
     :title="`${$t(editorLabelKey)}${title ? ` · ${title}` : ''}`"
     :close-on-click-modal="false"
     :close-on-press-escape="false"
     :before-close="beforeClose"
     append-to-body
+    destroy-on-close
     @closed="handleClosed"
   >
     <template #header="{ titleId, titleClass }">
@@ -60,11 +60,10 @@
     </template>
     <component
       :is="editorComponent"
-      v-if="visible || retained"
+      v-if="visible"
       :key="editorKey"
       ref="scriptEditor"
       v-bind="editorProps"
-      :drawer-open="visible"
       @close="requestClose()"
       @saved="$emit('saved', $event)"
     ></component>
@@ -100,22 +99,6 @@ const emit = defineEmits<{
 }>();
 const visible = ref(false);
 const scriptEditor = ref<ScriptDrawerEditor>();
-// Keep a single iframe in place. Moving a live iframe through KeepAlive's
-// storage node would navigate its browsing context again.
-const retained = ref(false);
-let releaseTimer: ReturnType<typeof setTimeout> | undefined;
-const release = () => {
-  clearTimeout(releaseTimer);
-  retained.value = false;
-};
-watch(() => props.editorKey, release, { flush: "sync" });
-watch(
-  () => scriptEditor.value?.canRetain,
-  (valid) => {
-    if (!valid && retained.value) release();
-  },
-  { flush: "sync" }
-);
 let pendingClose: Promise<boolean> | null = null;
 let closing: Promise<boolean> | null = null;
 let finishClosing: ((closed: boolean) => void) | null = null;
@@ -128,27 +111,11 @@ const invalidateSession = () => {
   pendingClose = null;
 };
 
-const beginClosing = (allowReuse = true) => {
+const beginClosing = () => {
   if (!closing) {
     closing = new Promise<boolean>((resolve) => {
       finishClosing = resolve;
     });
-    const current = scriptEditor.value;
-    if (
-      allowReuse &&
-      current?.canRetain &&
-      current.ownerRevision &&
-      !current.editorContentLoading &&
-      !current.hasUnsavedChanges &&
-      !current.needsPersistence &&
-      !current.isSaving
-    ) {
-      retained.value = true;
-      releaseTimer = setTimeout(release, 5 * 60_000);
-    }
-    // Element Plus only updates its model after the exit animation. Stop
-    // listening and unregister editor tools at the start of that animation.
-    visible.value = false;
   }
   return closing;
 };
@@ -191,7 +158,9 @@ const requestClose = async (assertActive: () => void = () => {}) => {
   assertActive();
   if (currentSession !== session) return false;
   if (!visible.value) return closing ?? true;
-  return beginClosing();
+  const completed = beginClosing();
+  visible.value = false;
+  return completed;
 };
 const handleClosed = () => {
   // The host restores its editor tools before the close tool reports success.
@@ -224,7 +193,7 @@ watch(
     scriptEditor.value?.activeName,
   ],
   () => {
-    if (!visible.value || !scriptEditor.value) return;
+    if (!scriptEditor.value) return;
     emit("state-change", {
       editorKey: props.editorKey,
       ownerRevision: scriptEditor.value.ownerRevision ?? null,
@@ -234,7 +203,6 @@ watch(
   { flush: "sync" }
 );
 onBeforeUnmount(() => {
-  release();
   invalidateSession();
   finishClosing?.(false);
   finishClosing = null;
@@ -246,16 +214,16 @@ defineExpose({
     if (closing) throw new Error("脚本编辑正在关闭，请稍后重试");
     if (!visible.value) invalidateSession();
     visible.value = true;
-    release();
   },
   close: requestClose,
   getState,
   resolveBeforeLeave,
   closeAfterNavigation: () => {
     invalidateSession();
-    release();
     if (!visible.value) return closing ?? Promise.resolve(true);
-    return beginClosing(false);
+    const completed = beginClosing();
+    visible.value = false;
+    return completed;
   },
 });
 </script>
@@ -301,13 +269,6 @@ defineExpose({
   .el-drawer__body {
     min-height: 0;
     padding: 0;
-  }
-
-  // A cross-origin workspace listens to its own window, not the parent's.
-  // Change the viewport during the exit transition so reopening also delivers
-  // a native resize when the drawer returns to its previous dimensions.
-  &.is-retained .blockly-editor-frame {
-    max-height: calc(100% - 1px);
   }
 
   @media (width <= 767px) {

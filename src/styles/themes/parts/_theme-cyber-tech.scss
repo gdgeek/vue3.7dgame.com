@@ -1,53 +1,729 @@
-// 光芯
-body.theme-cyber-tech {
-  --art-image: url("/media/themes/cyber-tech.webp");
-  --art-sky: #000;
-  --art-ink: #effffc;
-  --art-nav: #eaffff;
-  --hero-weight: 650;
-  --nav-fill: var(--bg-active);
-  --nav-current: var(--primary-color);
-  --control-radius: var(--radius-sm);
-  --display-font: "Helvetica Neue", "Arial", var(--font-family);
+/**
+ * 赛博科技主题特殊样式 - 钢铁侠全息面板风格
+ */
 
-  .art-intro .hero-title,
-  .home-page .home-greeting-title {
-    letter-spacing: -0.035em;
+// ============================================
+// 赛博科技主题特殊样式 - 钢铁侠全息面板风格
+// ============================================
+
+.theme-cyber-tech {
+  // 细微扫描线效果
+  &::after {
+    position: fixed;
+    inset: 0;
+    z-index: 9998;
+    pointer-events: none;
+    content: "";
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 3px,
+      rgb(0 242 255 / 1.5%) 3px,
+      rgb(0 242 255 / 1.5%) 6px
+    );
   }
 
-  @media (width <= 900px) {
-    .art-shell::before {
-      justify-self: center;
-      width: min(100%, var(--art-height) * 1.03);
-      mask-image:
-        linear-gradient(transparent, #000 9%, #000 86%, transparent),
-        linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent);
-      mask-composite: intersect;
+  // 玻璃质感卡片
+  .ar-card,
+  .settings-card,
+  .resource-card,
+  .theme-card,
+  .scene-card,
+  .video-card,
+  .doc-item,
+  .faq-item {
+    background: rgb(18 24 32 / 75%) !important;
+    backdrop-filter: blur(20px) !important;
+    backdrop-filter: blur(20px) !important;
+    border: 1px solid rgb(0 242 255 / 15%) !important;
+    box-shadow:
+      0 0 15px rgb(0 242 255 / 8%),
+      inset 0 0 0 1px rgb(0 242 255 / 5%) !important;
+
+    &:hover {
+      border-color: rgb(0 242 255 / 40%) !important;
+      box-shadow:
+        0 0 30px rgb(0 242 255 / 20%),
+        inset 0 0 0 1px rgb(0 242 255 / 15%) !important;
     }
   }
 
-  .art-options,
-  .page-info,
-  .card-meta,
-  .col-size,
-  .col-date,
-  .home-page .node-kicker {
-    font-family: SFMono-Regular, Consolas, monospace;
-    font-variant-numeric: tabular-nums;
+  // 资源库玻璃背景
+  .resource-library,
+  .meta-library,
+  .verse-library,
+  .help-center,
+  .video-tutorials {
+    background: #0b0e14 !important;
+
+    &::before {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      content: "";
+      background-image: url("data:image/svg+xml,%3Csvg width='40' height='40' viewBox='0 0 40 40' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg stroke='%2300F2FF' stroke-width='0.3' stroke-opacity='0.05'%3E%3Cpath d='M0 0h40v40H0z'/%3E%3Cpath d='M20 0v40M0 20h40'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+    }
+
+    > * {
+      position: relative;
+      z-index: 1;
+    }
   }
 
-  .ar-sidebar .sidebar-item-active,
-  .ar-sidebar .sidebar-subitem-active,
-  .home-page .scope-note {
-    box-shadow: inset 3px 0 var(--primary-color);
+  // 详情面板玻璃质感
+  .detail-panel {
+    background: rgb(11 14 20 / 95%) !important;
+    backdrop-filter: blur(30px) !important;
+    backdrop-filter: blur(30px) !important;
+    border-left: 1px solid rgb(0 242 255 / 20%) !important;
+    box-shadow:
+      -10px 0 40px rgb(0 0 0 / 50%),
+      0 0 30px rgb(0 242 255 / 10%) !important;
+
+    .panel-header {
+      background: linear-gradient(
+        90deg,
+        rgb(0 242 255 / 5%) 0%,
+        transparent 100%
+      ) !important;
+      border-bottom: 1px solid rgb(0 242 255 / 15%) !important;
+    }
+
+    .panel-title {
+      font-weight: 500 !important;
+      color: #00f2ff !important;
+      text-shadow: 0 0 20px rgb(0 242 255 / 50%) !important;
+    }
+
+    .preview-module,
+    .cover-preview {
+      background: rgb(0 242 255 / 3%) !important;
+      border: 1px solid rgb(0 242 255 / 20%) !important;
+      border-radius: 8px !important;
+      box-shadow:
+        0 0 20px rgb(0 242 255 / 10%),
+        inset 0 0 30px rgb(0 242 255 / 2%) !important;
+    }
+
+    .cover-placeholder {
+      background: rgb(0 242 255 / 3%) !important;
+
+      .svg-inline--fa {
+        color: rgb(0 242 255 / 50%) !important;
+      }
+    }
+
+    .change-cover-btn {
+      color: #00f2ff !important;
+      background: rgb(0 242 255 / 20%) !important;
+      border: 1px solid rgb(0 242 255 / 30%) !important;
+      border-radius: 4px !important;
+
+      &:hover {
+        background: rgb(0 242 255 / 30%) !important;
+        box-shadow: 0 0 15px rgb(0 242 255 / 30%) !important;
+      }
+    }
+
+    .item-name {
+      color: #e8f4ff !important;
+    }
+
+    // 修改名称按钮 - 霓虹发光风格
+    .name-display .edit-btn {
+      color: #00f2ff !important;
+      background: rgb(0 242 255 / 15%) !important;
+      border: 1px solid rgb(0 242 255 / 40%) !important;
+      box-shadow: 0 0 10px rgb(0 242 255 / 20%) !important;
+
+      &:hover {
+        color: #00f2ff !important;
+        background: rgb(0 242 255 / 25%) !important;
+        box-shadow: 0 0 20px rgb(0 242 255 / 40%) !important;
+      }
+    }
+
+    .info-block {
+      background: rgb(0 242 255 / 4%) !important;
+      border: 1px solid rgb(0 242 255 / 10%) !important;
+      border-radius: 4px !important;
+    }
+
+    .info-label {
+      color: #5a6a7a !important;
+    }
+
+    .info-value {
+      color: #b0c4de !important;
+    }
+
+    // 表单样式
+    .form-label {
+      color: #8b9dc3 !important;
+    }
+
+    .form-input,
+    .form-textarea,
+    .name-input {
+      color: #e8f4ff !important;
+      background: rgb(18 24 32 / 80%) !important;
+      border: 1px solid rgb(0 242 255 / 20%) !important;
+      border-radius: 4px !important;
+
+      &::placeholder {
+        color: #5a6a7a !important;
+      }
+
+      &:focus {
+        border-color: #00f2ff !important;
+        box-shadow: 0 0 15px rgb(0 242 255 / 20%) !important;
+      }
+    }
+
+    // 标签编辑器
+    .tag-item {
+      color: #00f2ff !important;
+      background: rgb(0 242 255 / 15%) !important;
+      border: 1px solid rgb(0 242 255 / 30%) !important;
+      border-radius: 4px !important;
+    }
+
+    .tag-select {
+      color: #e8f4ff !important;
+      background: rgb(18 24 32 / 80%) !important;
+      border: 1px solid rgb(0 242 255 / 20%) !important;
+      border-radius: 4px !important;
+    }
+
+    .add-tag-btn {
+      color: #0b0e14 !important;
+      background: linear-gradient(135deg, #00f2ff 0%, #00baff 100%) !important;
+      border-radius: 4px !important;
+      box-shadow: 0 0 15px rgb(0 242 255 / 30%) !important;
+    }
+
+    // 可见性切换
+    .visibility-btn {
+      color: #8b9dc3 !important;
+      background: rgb(18 24 32 / 80%) !important;
+      border: 1px solid rgb(0 242 255 / 20%) !important;
+      border-radius: 4px !important;
+
+      &:hover {
+        color: #00f2ff !important;
+        border-color: rgb(0 242 255 / 40%) !important;
+      }
+
+      &.active {
+        color: #00f2ff !important;
+        background: rgb(0 242 255 / 15%) !important;
+        border-color: #00f2ff !important;
+        box-shadow: 0 0 15px rgb(0 242 255 / 20%) !important;
+      }
+    }
+
+    .panel-footer {
+      background: rgb(11 14 20 / 95%) !important;
+      border-top: 1px solid rgb(0 242 255 / 15%) !important;
+    }
+
+    .download-btn,
+    .enter-edit-btn {
+      color: #00f2ff !important;
+      background: linear-gradient(
+        135deg,
+        rgb(0 242 255 / 20%) 0%,
+        rgb(0 242 255 / 10%) 100%
+      ) !important;
+      border: 1px solid rgb(0 242 255 / 40%) !important;
+      border-radius: 4px !important;
+      box-shadow: 0 0 20px rgb(0 242 255 / 30%) !important;
+
+      &:hover {
+        background: linear-gradient(
+          135deg,
+          rgb(0 242 255 / 30%) 0%,
+          rgb(0 242 255 / 15%) 100%
+        ) !important;
+        box-shadow: 0 0 35px rgb(0 242 255 / 50%) !important;
+      }
+    }
+
+    .cancel-btn,
+    .confirm-btn,
+    .save-btn {
+      border-radius: 4px !important;
+    }
+
+    .confirm-btn,
+    .save-btn {
+      color: #0b0e14 !important;
+      background: linear-gradient(135deg, #00f2ff 0%, #00baff 100%) !important;
+      box-shadow: 0 0 15px rgb(0 242 255 / 30%) !important;
+    }
+
+    .cancel-btn {
+      color: #8b9dc3 !important;
+      background: rgb(18 24 32 / 80%) !important;
+      border: 1px solid rgb(0 242 255 / 20%) !important;
+    }
+
+    .delete-btn {
+      color: #f36 !important;
+      border-radius: 4px !important;
+
+      &:hover {
+        background: rgb(255 51 102 / 10%) !important;
+        box-shadow: 0 0 15px rgb(255 51 102 / 20%) !important;
+      }
+    }
+
+    .secondary-actions .download-btn {
+      color: #00f2ff !important;
+      background: transparent !important;
+      border: 1px solid rgb(0 242 255 / 30%) !important;
+      box-shadow: none !important;
+
+      &:hover {
+        background: rgb(0 242 255 / 10%) !important;
+      }
+    }
   }
 
-  .home-page .flow-node .node-icon-wrapper {
-    background: none;
-    border: 1px solid var(--border-color-hover);
+  // 对话框玻璃质感
+  .custom-confirm-dialog .el-dialog,
+  .custom-input-dialog .el-dialog {
+    background: rgb(11 14 20 / 95%) !important;
+    backdrop-filter: blur(30px) !important;
+    backdrop-filter: blur(30px) !important;
+    border: 1px solid rgb(0 242 255 / 20%) !important;
+    box-shadow:
+      0 0 60px rgb(0 0 0 / 60%),
+      0 0 40px rgb(0 242 255 / 15%) !important;
+
+    .el-dialog__title {
+      color: #00f2ff !important;
+      text-shadow: 0 0 15px rgb(0 242 255 / 50%) !important;
+    }
   }
 
-  .home-page .flow-node-plain .node-icon {
-    color: var(--accent-color);
+  // 上传模态框玻璃质感
+  .upload-modal {
+    background: rgb(11 14 20 / 95%) !important;
+    backdrop-filter: blur(30px) !important;
+    backdrop-filter: blur(30px) !important;
+    border: 1px solid rgb(0 242 255 / 20%) !important;
+    box-shadow:
+      0 0 60px rgb(0 0 0 / 60%),
+      0 0 40px rgb(0 242 255 / 15%) !important;
+
+    .modal-title {
+      color: #00f2ff !important;
+      text-shadow: 0 0 15px rgb(0 242 255 / 50%) !important;
+    }
+
+    .upload-zone {
+      background: rgb(0 242 255 / 2%) !important;
+      border: 1px dashed rgb(0 242 255 / 30%) !important;
+
+      &:hover,
+      &.drag-active {
+        background: rgb(0 242 255 / 6%) !important;
+        border-color: rgb(0 242 255 / 60%) !important;
+        box-shadow:
+          0 0 30px rgb(0 242 255 / 15%),
+          inset 0 0 20px rgb(0 242 255 / 3%) !important;
+      }
+    }
+
+    .browse-btn,
+    .start-upload-btn {
+      color: #00f2ff !important;
+      background: linear-gradient(
+        135deg,
+        rgb(0 242 255 / 20%) 0%,
+        rgb(0 242 255 / 10%) 100%
+      ) !important;
+      border: 1px solid rgb(0 242 255 / 40%) !important;
+      box-shadow: 0 0 15px rgb(0 242 255 / 30%) !important;
+
+      &:hover {
+        box-shadow: 0 0 25px rgb(0 242 255 / 50%) !important;
+      }
+    }
+
+    .file-item {
+      background: rgb(0 242 255 / 4%) !important;
+      border: 1px solid rgb(0 242 255 / 10%) !important;
+    }
+  }
+
+  // 按钮霓虹发光效果
+  .btn-primary,
+  .el-button--primary,
+  .upload-btn,
+  .download-btn,
+  .save-btn,
+  .edit-btn,
+  .enter-editor-btn {
+    color: #00f2ff !important;
+    text-shadow: 0 0 10px rgb(0 242 255 / 50%) !important;
+    background: linear-gradient(
+      135deg,
+      rgb(0 242 255 / 15%) 0%,
+      rgb(0 242 255 / 8%) 100%
+    ) !important;
+    border: 1px solid rgb(0 242 255 / 40%) !important;
+    box-shadow: 0 0 15px rgb(0 242 255 / 25%) !important;
+
+    &:hover {
+      background: linear-gradient(
+        135deg,
+        rgb(0 242 255 / 25%) 0%,
+        rgb(0 242 255 / 12%) 100%
+      ) !important;
+      border-color: rgb(0 242 255 / 60%) !important;
+      box-shadow: 0 0 30px rgb(0 242 255 / 40%) !important;
+    }
+  }
+
+  // 侧边栏玻璃质感
+  .ar-sidebar {
+    background: rgb(8 10 15 / 95%) !important;
+    backdrop-filter: blur(20px) !important;
+    backdrop-filter: blur(20px) !important;
+    border-right: 1px solid rgb(0 242 255 / 12%) !important;
+
+    &::before {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      content: "";
+      background: linear-gradient(
+        180deg,
+        rgb(0 242 255 / 3%) 0%,
+        transparent 40%
+      );
+    }
+
+    > * {
+      position: relative;
+      z-index: 1;
+    }
+  }
+
+  // 侧边栏激活项
+  .sidebar-item-active {
+    background: linear-gradient(
+      90deg,
+      rgb(0 242 255 / 15%) 0%,
+      rgb(0 242 255 / 5%) 100%
+    ) !important;
+    border: 1px solid rgb(0 242 255 / 30%) !important;
+    box-shadow:
+      0 0 20px rgb(0 242 255 / 20%),
+      inset 0 0 10px rgb(0 242 255 / 5%) !important;
+
+    .item-text,
+    .svg-inline--fa {
+      color: #00f2ff !important;
+      text-shadow: 0 0 10px rgb(0 242 255 / 50%) !important;
+    }
+  }
+
+  // 输入框聚焦发光
+  .el-input__wrapper:focus-within,
+  input:focus,
+  textarea:focus,
+  .search-input:focus,
+  .name-input:focus,
+  .custom-input:focus {
+    border-color: rgb(0 242 255 / 50%) !important;
+    box-shadow:
+      0 0 20px rgb(0 242 255 / 20%),
+      inset 0 0 10px rgb(0 242 255 / 3%) !important;
+  }
+
+  // 搜索框玻璃质感
+  .search-input {
+    color: #e8f4f8 !important;
+    background: rgb(0 242 255 / 4%) !important;
+    border: 1px solid rgb(0 242 255 / 15%) !important;
+
+    &::placeholder {
+      color: #5a7078 !important;
+    }
+  }
+
+  // 标题霓虹发光
+  h1,
+  h2,
+  h3,
+  .page-title,
+  .card-title,
+  .panel-title,
+  .library-title,
+  .modal-title,
+  .hero-title,
+  .section-title {
+    color: #00f2ff !important;
+    text-shadow: 0 0 20px rgb(0 242 255 / 40%) !important;
+  }
+
+  // 次要标题
+  .subsection-title,
+  .search-group-title {
+    color: #8ba3ad !important;
+  }
+
+  // 链接发光
+  a:not(.btn, .el-button),
+  .btn-link,
+  .view-more-link {
+    color: #00f2ff !important;
+
+    &:hover {
+      text-shadow: 0 0 12px rgb(0 242 255 / 60%) !important;
+    }
+  }
+
+  // 底部信息栏
+  .app-footer {
+    background: rgb(8 10 15 / 95%) !important;
+    backdrop-filter: blur(20px) !important;
+    backdrop-filter: blur(20px) !important;
+    border-top: 1px solid rgb(0 242 255 / 12%) !important;
+
+    .footer-link {
+      color: #5a7078 !important;
+
+      &:hover {
+        color: #00f2ff !important;
+        text-shadow: 0 0 10px rgb(0 242 255 / 50%) !important;
+      }
+    }
+
+    .divider {
+      color: rgb(0 242 255 / 20%) !important;
+    }
+  }
+
+  // 进度条霓虹效果
+  .progress-fill,
+  .el-progress-bar__inner {
+    background: linear-gradient(90deg, #00f2ff 0%, #00d4e6 100%) !important;
+    box-shadow: 0 0 10px rgb(0 242 255 / 50%) !important;
+  }
+
+  // 列表视图 - 赛博科技风格
+  .resource-list {
+    background: rgb(11 14 20 / 95%) !important;
+    border: 1px solid rgb(0 242 255 / 20%) !important;
+    box-shadow:
+      0 0 30px rgb(0 0 0 / 30%),
+      0 0 15px rgb(0 242 255 / 8%) !important;
+
+    .list-table {
+      th {
+        color: #8ba3ad !important;
+        background: rgb(0 242 255 / 6%) !important;
+        border-bottom: 1px solid rgb(0 242 255 / 15%) !important;
+      }
+
+      td {
+        color: #e8f4f8 !important;
+        border-bottom: 1px solid rgb(0 242 255 / 8%) !important;
+      }
+    }
+
+    .list-row {
+      &:hover {
+        background: rgb(0 242 255 / 6%) !important;
+      }
+    }
+
+    .row-thumbnail {
+      background: rgb(0 242 255 / 3%) !important;
+      border: 1px solid rgb(0 242 255 / 20%) !important;
+    }
+
+    .file-name {
+      color: #e8f4f8 !important;
+    }
+
+    .enter-editor-btn {
+      color: #00f2ff !important;
+      background: linear-gradient(
+        135deg,
+        rgb(0 242 255 / 20%) 0%,
+        rgb(0 242 255 / 10%) 100%
+      ) !important;
+      border: 1px solid rgb(0 242 255 / 40%) !important;
+      box-shadow: 0 0 12px rgb(0 242 255 / 25%) !important;
+
+      &:hover {
+        box-shadow: 0 0 20px rgb(0 242 255 / 40%) !important;
+      }
+    }
+
+    .list-tag {
+      color: #00f2ff !important;
+      background: rgb(0 242 255 / 15%) !important;
+      border: 1px solid rgb(0 242 255 / 30%) !important;
+    }
+
+    .visibility-cell {
+      &.public {
+        color: #0f8 !important;
+      }
+
+      &.private {
+        color: #8ba3ad !important;
+      }
+    }
+
+    .more-btn {
+      color: #8ba3ad !important;
+
+      &:hover {
+        color: #00f2ff !important;
+        background: rgb(0 242 255 / 10%) !important;
+      }
+    }
+
+    .row-menu {
+      background: rgb(11 14 20 / 95%) !important;
+      backdrop-filter: blur(20px) !important;
+      border: 1px solid rgb(0 242 255 / 20%) !important;
+      box-shadow:
+        0 0 30px rgb(0 0 0 / 50%),
+        0 0 20px rgb(0 242 255 / 10%) !important;
+
+      .menu-item {
+        color: #e8f4f8 !important;
+
+        .svg-inline--fa {
+          color: #8ba3ad !important;
+        }
+
+        &:hover {
+          background: rgb(0 242 255 / 10%) !important;
+        }
+
+        &.danger {
+          color: #f36 !important;
+
+          .svg-inline--fa {
+            color: #f36 !important;
+          }
+
+          &:hover {
+            background: rgb(255 51 102 / 10%) !important;
+          }
+        }
+      }
+    }
+  }
+
+  // 表格样式（兼容旧样式）
+  .list-table {
+    th {
+      color: #8ba3ad !important;
+      background: rgb(0 242 255 / 5%) !important;
+      border-bottom: 1px solid rgb(0 242 255 / 15%) !important;
+    }
+
+    td {
+      border-bottom: 1px solid rgb(0 242 255 / 8%) !important;
+    }
+
+    .list-row:hover {
+      background: rgb(0 242 255 / 6%) !important;
+    }
+  }
+
+  // 下拉菜单玻璃质感
+  .card-dropdown-menu,
+  .row-menu,
+  .tag-dropdown,
+  .visibility-dropdown {
+    background: rgb(11 14 20 / 95%) !important;
+    backdrop-filter: blur(20px) !important;
+    backdrop-filter: blur(20px) !important;
+    border: 1px solid rgb(0 242 255 / 20%) !important;
+    box-shadow:
+      0 0 30px rgb(0 0 0 / 50%),
+      0 0 20px rgb(0 242 255 / 10%) !important;
+
+    .menu-item {
+      color: #e8f4f8 !important;
+
+      &:hover {
+        background: rgb(0 242 255 / 10%) !important;
+      }
+
+      &.danger {
+        color: #f36 !important;
+
+        &:hover {
+          background: rgb(255 51 102 / 10%) !important;
+        }
+      }
+    }
+  }
+
+  // 空状态
+  .empty-state {
+    .empty-icon {
+      color: rgb(0 242 255 / 30%) !important;
+    }
+
+    p {
+      color: #5a7078 !important;
+    }
+  }
+
+  // 分页按钮
+  .page-btn {
+    color: #8ba3ad !important;
+    background: rgb(0 242 255 / 5%) !important;
+    border: 1px solid rgb(0 242 255 / 20%) !important;
+
+    &:hover:not(:disabled) {
+      color: #00f2ff !important;
+      border-color: rgb(0 242 255 / 40%) !important;
+      box-shadow: 0 0 15px rgb(0 242 255 / 20%) !important;
+    }
+  }
+
+  // 视图切换按钮
+  .view-toggle {
+    background: rgb(0 242 255 / 5%) !important;
+    border: 1px solid rgb(0 242 255 / 15%) !important;
+  }
+
+  .view-btn {
+    color: #5a7078 !important;
+
+    &.active {
+      color: #00f2ff !important;
+      background: rgb(0 242 255 / 15%) !important;
+    }
+  }
+
+  // 排序按钮
+  .sort-btn {
+    color: #5a7078 !important;
+
+    &:hover {
+      color: #8ba3ad !important;
+    }
+
+    &.active {
+      color: #00f2ff !important;
+      background: rgb(0 242 255 / 8%) !important;
+    }
   }
 }

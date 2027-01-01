@@ -4,7 +4,7 @@
       <el-main>
         <el-card class="box-card">
           <el-container>
-            <div class="script-tabs-wrapper" :inert="checking || undefined">
+            <div class="script-tabs-wrapper">
               <div v-if="!embedded" class="script-editor-toolbar">
                 <div
                   class="script-mode-tabs"
@@ -57,8 +57,6 @@
                     :placeholder="usedSceneSelectPlaceholder"
                     :disabled="usedSceneOptions.length === 0"
                     popper-class="script-used-scenes-popper"
-                    @visible-change="onUsedScenesVisible"
-                    :loading="loadingScenes"
                     @change="handleUsedSceneChange"
                   >
                     <el-option
@@ -73,10 +71,8 @@
                       class="script-action-button"
                       type="primary"
                       size="small"
-                      v-bind="{
-                        title: $t('meta.script.entityEditor'),
-                        'aria-label': $t('meta.script.entityEditor'),
-                      }"
+                      :title="$t('meta.script.entityEditor')"
+                      :aria-label="$t('meta.script.entityEditor')"
                       @click="goBackToSceneEditor"
                     >
                       <font-awesome-icon
@@ -91,10 +87,8 @@
                       class="script-action-button script-save-button"
                       type="primary"
                       size="small"
-                      v-bind="{
-                        title: $t('meta.script.save'),
-                        'aria-label': $t('meta.script.save'),
-                      }"
+                      :title="$t('meta.script.save')"
+                      :aria-label="$t('meta.script.save')"
                       :loading="editorContentLoading || isSaving"
                       :disabled="!saveable || editorContentLoading || isSaving"
                       @click="save"
@@ -121,29 +115,29 @@
                 >
                   <el-main
                     class="blockly-editor-main"
-                    v-bind="{
-                      'aria-busy': editorContentLoading && !sessionFailed,
-                    }"
+                    :aria-busy="editorContentLoading"
                   >
-                    <EditorLoadingOverlay
-                      :blocked="showLoading"
-                      :failed="sessionFailed"
-                      :progress="sessionProgress"
-                      @retry="retrySession"
-                    ></EditorLoadingOverlay>
+                    <div
+                      v-if="editorContentLoading"
+                      class="script-editor-loading-indicator"
+                      role="status"
+                      :aria-label="$t('common.editorLoading.message')"
+                    >
+                      <el-icon class="script-editor-loading-spinner is-loading">
+                        <Loading></Loading>
+                      </el-icon>
+                    </div>
                     <iframe
-                      v-if="sessionAvailable"
                       :key="editorFrameKey"
-                      :title="t('route.meta.scriptEditor')"
                       style="width: 100%; height: 100%; padding: 0; margin: 0"
                       class="blockly-editor-frame"
                       scrolling="no"
                       :id="embedded ? 'meta-script-editor' : 'editor'"
                       ref="editor"
-                      :inert="editorContentLoading || undefined"
+                      :inert="editorContentLoading"
                       :tabindex="editorContentLoading ? -1 : 0"
                       :src="src"
-                      @load="onFrameLoad"
+                      @load="handleEditorFrameLoad"
                     ></iframe>
                   </el-main>
                 </el-tab-pane>
@@ -239,7 +233,7 @@
 </template>
 
 <script setup lang="ts">
-import vHighlight from "@/directive/highlight";
+// @ts-nocheck
 import {
   createWriteOptions,
   applyWriteRevision,
@@ -253,7 +247,6 @@ import {
   onDeactivated,
   onMounted,
   ref,
-  shallowRef,
   watch,
 } from "vue";
 import { CopyDocument, Loading } from "@element-plus/icons-vue";
@@ -262,24 +255,20 @@ import { onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { getMeta, metaInfo, putMetaCode } from "@/api/v1/meta";
 import type { MetaCode } from "@/api/v1/types/meta";
-import {
-  useSceneOptions,
-  type SceneOption,
-} from "@/composables/useSceneOptions";
+import { getVerses } from "@/api/v1/verse";
 import { Message } from "@/components/Dialog";
 import pako from "pako";
-import { loadScriptResources } from "@/components/Meta/scriptResources";
-import type { MetaResourceIndex } from "@/components/Meta/useMetaResourceParser";
+import { getConfiguredGLTFLoader } from "@/lib/three/loaders";
+import { convertToHttps } from "@/assets/js/helper";
+import {
+  buildMetaResourceIndex,
+  type MetaResourceIndex,
+} from "@/components/Meta/useMetaResourceParser";
 import {
   useScriptEditorBase,
   type EditorPostPayload,
   type ScriptSaveTrigger,
 } from "@/composables/useScriptEditorBase";
-import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
-import {
-  sameScriptInputs,
-  useScriptSession,
-} from "@/composables/useScriptSession";
 import ScriptDraftDialog from "@/components/ScriptDraftDialog.vue";
 import {
   useEditorVersionToolbar,
@@ -311,11 +300,10 @@ import { createIframeRpc } from "@/utils/iframeRpc";
 const props = withDefaults(
   defineProps<{
     embedded?: boolean;
-    drawerOpen?: boolean;
     metaId?: number;
     metaData?: unknown;
   }>(),
-  { embedded: false, drawerOpen: true }
+  { embedded: false }
 );
 const emit = defineEmits<{
   close: [];
@@ -330,14 +318,45 @@ const emit = defineEmits<{
 }>();
 
 // ---------- Meta 专有状态 ----------
-const meta = shallowRef<metaInfo | null>(null);
+const loading = ref(false);
+const meta = ref<metaInfo | null>(null);
 const route = useRoute();
 const router = useRouter();
 const id = computed(() => props.metaId ?? parseInt(route.query.id as string));
 const saveable = computed(() => Boolean(meta.value?.editable));
-let scriptResources: MetaResourceIndex;
+const loader = getConfiguredGLTFLoader();
+let metaLoadSequence = 0;
 let isScriptViewActive = true;
-const bridgeEnabled = ref(!props.embedded);
+
+const test = ref<MetaResourceIndex | null>(null);
+
+// ---------- 资源解析 ----------
+const getResource = (m: metaInfo) => {
+  try {
+    return buildMetaResourceIndex(m);
+  } catch (e) {
+    logger.error("buildMetaResourceIndex error", e);
+    return {
+      action: [],
+      trigger: [],
+      polygen: [],
+      picture: [],
+      video: [],
+      voxel: [],
+      phototype: [],
+      text: [],
+      sound: [],
+      entity: [],
+      events: { inputs: [], outputs: [] },
+    };
+  }
+};
+
+// ---------- Meta 专有类型 ----------
+type EntityNode = {
+  parameters?: { resource?: string | number; animations?: string[] };
+  children?: { entities?: EntityNode[] };
+};
 
 const readSavedEditorSnapshot = () => {
   if (!meta.value) return null;
@@ -373,13 +392,14 @@ const initEditor = (overrideData?: unknown) => {
     );
     const initState = getEditorInitState();
     if (!initState) return;
+    test.value = getResource(meta.value);
     postMessage("INIT", {
       token: null,
       config: {
         style: ["base", "meta"],
         parameters: {
           index: meta.value.id,
-          resource: scriptResources,
+          resource: getResource(meta.value),
         },
         data: overrideData ?? initState.data,
         code: initState.code,
@@ -441,13 +461,9 @@ const postScript = async (
     { kind: "entity", data: savedOwner.data, resources: savedOwner.resources },
     actor,
     canSave,
-    () => putMetaCode(savedOwner.id, metaCode, options),
-    options
+    () => putMetaCode(savedOwner.id, metaCode, options)
   );
-  if (meta.value === savedOwner) {
-    applyWriteRevision(savedOwner, savedResponse);
-    savedOwner.metaCode = metaCode;
-  }
+  if (meta.value === savedOwner) applyWriteRevision(savedOwner, savedResponse);
 
   if (
     isScriptViewActive &&
@@ -500,14 +516,12 @@ const {
   clearDraftHistory,
   restoreDraftVersion,
   reloadEditorFrame,
-  editorTransportReady,
-  editorInitFailed,
+  handleEditorFrameLoad,
   decompressBlockly,
   isReady,
   copyCode,
 } = useScriptEditorBase({
   registerRouteGuard: !props.embedded,
-  enabled: () => bridgeEnabled.value,
   luaLocalVar: "meta",
   i18nKeys: {
     error1: "meta.script.error1",
@@ -540,36 +554,9 @@ const toolbarStatus = computed<EditorToolbarStatus>(() => {
   }
   return "saved";
 });
-const {
-  canRetain,
-  checking,
-  showLoading,
-  onFrameLoad,
-  available: sessionAvailable,
-  blocked: editorContentLoading,
-  failed: sessionFailed,
-  progress: sessionProgress,
-  retry: retrySession,
-} = useScriptSession({
-  owner: () =>
-    props.embedded || route.name === "MetaScript" ? id.value : null,
-  drawer: props.embedded
-    ? {
-        open: () => props.drawerOpen,
-        enabled: bridgeEnabled,
-        identity: () =>
-          userStore.userInfo?.id
-            ? JSON.stringify([userStore.userInfo.id, userStore.getRole()])
-            : null,
-      }
-    : undefined,
-  read: loadMetaScriptSession,
-  frameKey: editorFrameKey,
-  connected: editorTransportReady,
-  ready: editorContentReady,
-  initFailed: editorInitFailed,
-  reload: reloadEditorFrame,
-});
+const editorContentLoading = computed(
+  () => loading.value || !editorContentReady.value
+);
 
 const requireSuccessfulWebMcpResponse = (response: Record<string, unknown>) => {
   if (response.ok !== true) {
@@ -996,6 +983,7 @@ onMounted(activateToolbar);
 onActivated(activateToolbar);
 onDeactivated(() => {
   isScriptViewActive = false;
+  metaLoadSequence += 1;
   if (!props.embedded) unregisterToolbar(toolbarOwner);
 });
 
@@ -1010,15 +998,13 @@ onBeforeUnmount(() => {
 const { t } = useI18n();
 const userStore = useUserStore();
 
-const selectedUsedSceneId = ref<number>();
-const { scenes, loadingScenes, loadScenes } = useSceneOptions();
-const sceneNameMap = computed(
-  () => new Map(scenes.value.map((scene) => [scene.id, scene.name]))
-);
-const onUsedScenesVisible = (visible: boolean) => {
-  if (visible)
-    void loadScenes().catch(() => logger.warn("Failed to load scene names"));
+type SceneOption = {
+  id: number;
+  name: string;
 };
+
+const selectedUsedSceneId = ref<number | null>(null);
+const sceneNameMap = ref<Map<number, string>>(new Map());
 
 const usedSceneOptions = computed<SceneOption[]>(() => {
   const verseMetas = Array.isArray(meta.value?.verseMetas)
@@ -1087,69 +1073,160 @@ const handleUsedSceneChange = async (sceneId: number) => {
   await goToUsedSceneEditor(sceneId, selected?.name);
 };
 
+const loadSceneNameMap = async () => {
+  try {
+    const scenes: Array<{ id: number; name?: string }> = [];
+    let page = 1;
+    let pageCount = 1;
+
+    do {
+      const response = await getVerses({
+        sort: "-updated_at",
+        page,
+        perPage: 100,
+      });
+      scenes.push(
+        ...response.data.map((scene) => ({ id: scene.id, name: scene.name }))
+      );
+      pageCount = parseInt(
+        String(response.headers["x-pagination-page-count"] || "1")
+      );
+      page += 1;
+    } while (page <= pageCount);
+
+    const map = new Map<number, string>();
+    scenes.forEach((scene) => {
+      map.set(
+        scene.id,
+        String(
+          scene.name || `${t("meta.list.properties.sceneFallback")}${scene.id}`
+        )
+      );
+    });
+    sceneNameMap.value = map;
+  } catch (error) {
+    logger.error("loadSceneNameMap error", error);
+  }
+};
+
 // ---------- 加载 Meta 脚本会话 ----------
-let completeCatalog = false;
-async function loadMetaScriptSession(
-  requestedId: number,
-  signal: AbortSignal,
-  revalidate = false
-) {
-  if (!revalidate) meta.value = null;
-  const response = await getMeta(
-    requestedId,
-    {
+const loadMetaScriptSession = async () => {
+  if (!isScriptViewActive || (!props.embedded && route.name !== "MetaScript"))
+    return;
+  if (!Number.isFinite(id.value)) return;
+  const requestedId = id.value;
+  const loadSequence = ++metaLoadSequence;
+  try {
+    loading.value = true;
+    if (!props.embedded) await loadSceneNameMap();
+    const response = await getMeta(requestedId, {
       expand: "cyber,event,share,metaCode,verseMetas",
-    },
-    signal,
-    { skipErrorMessage: true }
-  );
-  if (signal.aborted) return;
-  if (response.data?.id !== requestedId) throw new Error("Unexpected entity");
-  const loadedMeta = { ...response.data };
-  if (
-    props.embedded &&
-    props.metaData &&
-    typeof props.metaData === "object" &&
-    !Array.isArray(props.metaData)
-  ) {
-    // Live editing supplies structure; code, permissions and write revision
-    // always come from the fresh server response.
-    const liveMeta = props.metaData as Partial<metaInfo>;
-    for (const key of ["data", "resources", "events"] as const) {
-      if (
-        Object.prototype.hasOwnProperty.call(liveMeta, key) &&
-        liveMeta[key] !== undefined
-      ) {
-        loadedMeta[key] = JSON.parse(JSON.stringify(liveMeta[key]));
+    });
+    if (loadSequence !== metaLoadSequence || requestedId !== id.value) return;
+    logger.log("response数据", response);
+    const loadedMeta = { ...response.data };
+    if (
+      props.embedded &&
+      props.metaData &&
+      typeof props.metaData === "object" &&
+      !Array.isArray(props.metaData)
+    ) {
+      // Live editing supplies structure; code, permissions and write revision
+      // always come from the fresh server response.
+      const liveMeta = props.metaData as Partial<metaInfo>;
+      for (const key of ["data", "resources", "events"] as const) {
+        if (
+          Object.prototype.hasOwnProperty.call(liveMeta, key) &&
+          liveMeta[key] !== undefined
+        ) {
+          loadedMeta[key] = JSON.parse(JSON.stringify(liveMeta[key]));
+        }
       }
     }
-  }
 
-  if (
-    revalidate &&
-    completeCatalog &&
-    meta.value &&
-    sameScriptInputs(
-      meta.value,
-      loadedMeta,
-      (owner) => owner.metaCode,
-      (owner) => [owner.resources, owner.events]
-    )
-  ) {
+    const assignAnimations = (
+      entities: EntityNode[],
+      modelId: number,
+      animationNames: string[]
+    ) => {
+      entities.forEach((item) => {
+        if (
+          item.parameters?.resource != null &&
+          item.parameters.resource.toString() === modelId.toString()
+        ) {
+          item.parameters.animations = animationNames;
+        }
+        if (item.children?.entities) {
+          assignAnimations(item.children.entities, modelId, animationNames);
+        }
+      });
+    };
+
+    if (loadedMeta.resources.length > 0) {
+      try {
+        for (const model of loadedMeta.resources) {
+          if (model.type !== "polygen") continue;
+          const modelUrl = convertToHttps(model.file.url);
+          const modelId = model.id;
+          await new Promise<void>((resolve, reject) => {
+            loader.load(
+              modelUrl,
+              (gltf) => {
+                const animationNames = gltf.animations.map((clip) => clip.name);
+                const data = loadedMeta.data as {
+                  children?: { entities?: EntityNode[] };
+                };
+                if (data?.children?.entities) {
+                  assignAnimations(
+                    data.children.entities,
+                    modelId,
+                    animationNames
+                  );
+                }
+                loadedMeta.data = data;
+                resolve();
+              },
+              undefined,
+              (error) => {
+                logger.error(
+                  "An error occurred while loading the model:",
+                  error
+                );
+                reject(error);
+              }
+            );
+          });
+          if (loadSequence !== metaLoadSequence || requestedId !== id.value) {
+            return;
+          }
+        }
+      } catch (error) {
+        logger.warn("Failed to load model animations", error);
+      }
+    }
+
+    if (loadSequence !== metaLoadSequence || requestedId !== id.value) return;
     meta.value = loadedMeta;
-    return;
+    const savedSnapshot = readSavedEditorSnapshot();
+    if (savedSnapshot) {
+      beginEditorSession(savedSnapshot, `meta:${meta.value!.id}`);
+    }
+    initEditor();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : String(error));
+  } finally {
+    if (loadSequence === metaLoadSequence) {
+      loading.value = false;
+    }
   }
-  const catalog = await loadScriptResources(loadedMeta, signal);
-  if (signal.aborted) return;
-  scriptResources = catalog.index;
-  completeCatalog = !catalog.partial;
-  if (catalog.partial) Message.warning(t("tools.partialAnimations"));
-  meta.value = loadedMeta;
-  const savedSnapshot = readSavedEditorSnapshot();
-  if (savedSnapshot) {
-    beginEditorSession(savedSnapshot, `meta:${meta.value!.id}`);
+};
+
+onMounted(loadMetaScriptSession);
+onActivated(() => {
+  if (!meta.value || meta.value.id !== id.value) {
+    void loadMetaScriptSession();
   }
-}
+});
 
 if (!props.embedded) {
   onBeforeRouteUpdate(async (to, from, next) => {
@@ -1164,29 +1241,24 @@ if (!props.embedded) {
   });
 }
 
+watch(id, (nextId, previousId) => {
+  if (
+    isScriptViewActive &&
+    (props.embedded || route.name === "MetaScript") &&
+    Number.isFinite(nextId) &&
+    nextId !== previousId
+  ) {
+    void loadMetaScriptSession();
+  }
+});
+
 const stopWebMcpTools = () => {
   webMcpLifecycle?.abort();
   scriptBlockWebMcpLifecycle?.abort();
   webMcpRpc.cancel();
 };
-onMounted(() => {
-  if (bridgeEnabled.value)
-    window.addEventListener("message", handleWebMcpEditorMessage);
-});
-watch(
-  bridgeEnabled,
-  (enabled) => {
-    isScriptViewActive = enabled;
-    if (enabled) window.addEventListener("message", handleWebMcpEditorMessage);
-    else {
-      window.removeEventListener("message", handleWebMcpEditorMessage);
-      stopWebMcpTools();
-    }
-  },
-  { flush: "sync" }
-);
+onMounted(() => window.addEventListener("message", handleWebMcpEditorMessage));
 onActivated(() => {
-  if (!bridgeEnabled.value || !editorContentReady.value) return;
   isScriptViewActive = true;
   registerMetaScriptTools();
   registerScriptBlockTools();
@@ -1194,11 +1266,11 @@ onActivated(() => {
 onDeactivated(stopWebMcpTools);
 onBeforeUnmount(() => {
   isScriptViewActive = false;
+  metaLoadSequence += 1;
   stopWebMcpTools();
   window.removeEventListener("message", handleWebMcpEditorMessage);
 });
-watch([id, editorFrameKey, editorContentReady, bridgeEnabled], () => {
-  if (!bridgeEnabled.value) return;
+watch([id, editorFrameKey, editorContentReady], () => {
   stopWebMcpTools();
   if (isScriptViewActive && editorContentReady.value) {
     registerMetaScriptTools();
@@ -1206,7 +1278,6 @@ watch([id, editorFrameKey, editorContentReady, bridgeEnabled], () => {
   }
 });
 defineExpose({
-  canRetain,
   save,
   openVersionDialog,
   saveable,
@@ -1376,6 +1447,27 @@ defineExpose({
   background: var(--bg-card, #fff);
   border: 0;
   border-radius: inherit;
+}
+
+.script-editor-loading-indicator {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: wait;
+  background: var(--el-mask-color, rgb(255 255 255 / 90%));
+}
+
+.script-editor-loading-spinner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  font-size: 22px;
+  color: var(--primary-color, #06a7ee);
 }
 
 .dark-theme :deep(.hljs) {

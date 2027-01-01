@@ -1,180 +1,189 @@
-import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
-import { v4 as uuidv4 } from "uuid";
-import { ElMessage } from "element-plus";
+import axios, { InternalAxiosRequestConfig, AxiosResponse } from "axios";
 import { publicationWarning } from "@/api/v1/publication-warning";
-import env from "@/environment";
-import i18n from "@/lang";
 import { useRouter } from "@/router";
-import authClient from "@/services/auth/authClient";
+import i18n from "@/lang";
+import { ElMessage } from "element-plus";
+import env from "@/environment";
+import { ref, watch } from "vue";
 import { logger } from "@/utils/logger";
-import { createRequestPolicy, isCanceledRequest } from "./requestPolicy";
+import authClient from "@/services/auth/authClient";
 
-const requestPolicy = createRequestPolicy(env, window.location);
-const refreshAheadMs = 5 * 60 * 1000;
+const lang = ref(i18n.global.locale.value);
+watch(
+  () => i18n.global.locale.value,
+  (newLang) => {
+    lang.value = newLang;
+  }
+);
 
+// 动态错误消息
+const getMessageArray = () => {
+  return [
+    i18n.global.t("request.loginExpired"),
+    i18n.global.t("request.networkError"),
+    i18n.global.t("request.serverError"),
+  ];
+};
+
+// 刷新token的API白名单
+const refreshTokenWhitelist = [
+  `/v1/auth/refresh`, // 刷新token的接口
+  `/v1/auth/login`, // 登录接口
+  `/v1/auth/logout`, // 登出接口
+];
+
+// 判断token是否即将过期（例如，提前5分钟刷新）
+const isTokenExpiringSoon = (token: { expires?: string }): boolean => {
+  if (!token || !token.expires) return false;
+
+  // 转换为毫秒时间戳
+  const expiryTime = new Date(token.expires).getTime();
+  const currentTime = new Date().getTime();
+
+  // 如果token在5分钟内过期，返回true
+  const fiveMinutesMs = 5 * 60 * 1000;
+  return expiryTime - currentTime < fiveMinutesMs;
+};
+
+// 创建 axios 实例（failover 由 Nginx 层处理）
 const service = axios.create({
   baseURL: env.api,
   timeout: 50000,
   headers: { "Content-Type": "application/json;charset=utf-8" },
 });
 
-function showErrorMessage(message: string) {
-  if (message) ElMessage.error({ message, duration: 5000 });
-}
-
-let isHandlingUnauthorized = false;
-const handledRefreshErrors = new WeakSet<object>();
-// 关联实际发出的请求，不把版本号写入请求头或请求体。
-const requestSessions = new WeakMap<InternalAxiosRequestConfig, number>();
-
-function assertCurrentSession(version: number) {
-  if (authClient.getSessionVersion() !== version) {
-    throw new axios.CanceledError("Session changed during refresh");
-  }
-}
-
-function handleUnauthorized(error: unknown) {
-  if (!isHandlingUnauthorized) {
-    isHandlingUnauthorized = true;
-    showErrorMessage(i18n.global.t("request.loginExpired"));
-    authClient.clearToken("unauthorized");
-    useRouter().push({ path: "/site/logout" });
-    setTimeout(() => {
-      isHandlingUnauthorized = false;
-    }, 1000);
-  }
-  return Promise.reject(error);
-}
-
+// 请求拦截器（Token 刷新）
 service.interceptors.request.use(
   async (config: InternalAxiosRequestConfig) => {
-    // Axios dispatch rejects aborted signals. Avoid starting a shared refresh for them.
-    if (config.signal?.aborted) return config;
-    const policy = requestPolicy(config);
-    if (policy === "blocked") {
-      throw new Error("Unsupported API destination");
-    }
-    config.auth = undefined;
-    config.headers.delete("Authorization");
-    if (policy === "public") return config;
-
-    if (
-      /^(post|put|patch|delete)$/i.test(config.method ?? "") &&
-      /^\/v1\/(user|people|password|email|wechat|plugin-user|organization)(\/|\?|$)/.test(
-        config.url ?? ""
-      ) &&
-      !config.headers.has("Idempotency-Key")
-    ) {
-      config.headers.set("Idempotency-Key", uuidv4());
-    }
-
     const token = authClient.getTokenInfo();
-    if (!token) return config;
-    const version = authClient.getSessionVersion();
-    // getTokenInfo 已经读取过加密存储，普通请求不必再读取一次。
-    let accessToken: string | null = token.accessToken || token.token || null;
-    if (
-      policy === "session" &&
-      token.expires &&
-      Date.parse(token.expires) - Date.now() < refreshAheadMs
-    ) {
-      try {
-        await authClient.refresh();
-      } catch (error) {
-        if (config.signal?.aborted) return config;
-        if (isCanceledRequest(error)) throw error;
-        assertCurrentSession(version);
-        const failure = error as AxiosError | undefined;
-        const detached =
-          config.authScope === "plugin" ||
-          authClient.getAccessToken() !== accessToken;
-        // 网络中断、限流和服务暂不可用都不能证明登录态失效。
-        const rejected =
-          !failure?.isAxiosError ||
-          [400, 401, 403].includes(failure.response?.status ?? 0);
-        // Axios 还会将请求拦截器的拒绝传给响应拦截器，避免重复提示或跨会话处理。
-        if (
-          error &&
-          typeof error === "object" &&
-          (rejected || detached || config.skipErrorMessage)
-        ) {
-          handledRefreshErrors.add(error);
-        }
-        if (detached || !rejected) throw error;
-        return handleUnauthorized(error);
-      }
-      // 不允许旧会话发起的请求改用新会话的令牌发送。
-      assertCurrentSession(version);
-      accessToken = authClient.getAccessToken();
-    }
 
-    if (accessToken) {
-      requestSessions.set(config, version);
-      config.headers.set("Authorization", `Bearer ${accessToken}`);
+    // 设置token
+    if (token != null) {
+      const accessToken = authClient.getAccessToken();
+      if (accessToken) {
+        config.headers.Authorization = `Bearer ${accessToken}`;
+      }
+
+      // 检查请求URL是否在白名单中
+      const isWhitelisted = refreshTokenWhitelist.some((url) =>
+        config.url?.includes(url)
+      );
+      if (!isWhitelisted && isTokenExpiringSoon(token)) {
+        try {
+          await authClient.refresh();
+          const newAccessToken = authClient.getAccessToken();
+          if (newAccessToken) {
+            config.headers.Authorization = `Bearer ${newAccessToken}`;
+          }
+        } catch (err) {
+          if (getAuthScope(config) === "plugin") {
+            return Promise.reject(err);
+          }
+
+          // 刷新失败 -> 跳转登录
+          const router = useRouter();
+          return handleUnauthorized(router, err);
+        }
+      }
     }
     return config;
   },
-  (error) => Promise.reject(error)
-);
-
-service.interceptors.response.use(
-  (response) => response,
-  (error: unknown) => {
-    if (
-      !error ||
-      isCanceledRequest(error) ||
-      (typeof error === "object" && handledRefreshErrors.has(error))
-    ) {
-      return Promise.reject(error);
-    }
-    const { config, response, message } = error as AxiosError;
-    const silent = config?.skipErrorMessage;
-
-    if (response?.status === 401) {
-      // 不让插件、公开接口或旧会话迟到的响应清除当前会话。
-      const version = config && requestSessions.get(config);
-      if (
-        config?.authScope === "plugin" ||
-        (version !== undefined && version !== authClient.getSessionVersion())
-      ) {
-        return Promise.reject(error);
-      }
-      const activeToken = authClient.getAccessToken();
-      if (
-        !activeToken ||
-        config?.headers?.get("Authorization") !== `Bearer ${activeToken}`
-      ) {
-        return Promise.reject(error);
-      }
-      return handleUnauthorized(error);
-    }
-
-    if (!response) {
-      if (!silent) {
-        if (message !== "Network Error") {
-          logger.error(i18n.global.t("request.unknownError"));
-        }
-        showErrorMessage(i18n.global.t("request.networkError"));
-      }
-    } else if (response.status >= 500) {
-      // Axios response.config 包含完整请求头和请求体，日志仅记录 HTTP 状态。
-      const serverError = i18n.global.t("request.serverError");
-      logger.error(serverError, { status: response.status });
-      if (!silent) showErrorMessage(serverError);
-    } else if (!silent && !publicationWarning(error)) {
-      if (response.status === 404) {
-        showErrorMessage(i18n.global.t("request.error404"));
-      } else {
-        const data = response.data as { message?: unknown } | undefined;
-        showErrorMessage(
-          typeof data?.message === "string" && data.message
-            ? data.message
-            : message
-        );
-      }
-    }
+  (error) => {
     return Promise.reject(error);
   }
 );
 
+function showErrorMessage(message: string, duration = 5000) {
+  if (!message) return;
+  ElMessage.error({ message, duration });
+}
+
+// Flag to prevent multiple unauthorized handlers from executing
+let isHandlingUnauthorized = false;
+
+function handleUnauthorized(
+  router: ReturnType<typeof useRouter>,
+  error?: unknown
+) {
+  const rejectionReason = error ?? new Error("Unauthorized");
+
+  // If already handling unauthorized, just reject silently
+  if (isHandlingUnauthorized) {
+    return Promise.reject(rejectionReason);
+  }
+
+  isHandlingUnauthorized = true;
+  const messages = getMessageArray();
+
+  showErrorMessage(messages[0]);
+
+  // 只清除本地 token 防止后续请求再触发 401，完整 logout 交给 logout 页面处理
+  authClient.clearToken("unauthorized");
+
+  router.push({ path: "/site/logout" });
+
+  setTimeout(() => {
+    isHandlingUnauthorized = false;
+  }, 1000);
+
+  return Promise.reject(rejectionReason);
+}
+
+function getAuthScope(
+  config?: import("axios").InternalAxiosRequestConfig
+): "host" | "plugin" {
+  return config?.authScope ?? "host";
+}
+
+// 响应拦截器（Auth / HTTP 错误处理）
+service.interceptors.response.use(
+  (response: AxiosResponse) => {
+    return response;
+  },
+  async (error: unknown) => {
+    const router = useRouter();
+    const axiosError = error as import("axios").AxiosError;
+    const { response } = axiosError;
+    const skipErrorMessage = Boolean(axiosError.config?.skipErrorMessage);
+    const messages = getMessageArray();
+
+    if (!response) {
+      if (axiosError.message === "Network Error") {
+        if (!skipErrorMessage) {
+          showErrorMessage(messages[1]);
+        }
+      } else if (!skipErrorMessage) {
+        logger.error(i18n.global.t("request.unknownError"), axiosError.message);
+        showErrorMessage(axiosError.message);
+      }
+      return Promise.reject(error);
+    }
+    if (response.status === 401) {
+      if (getAuthScope(axiosError.config) === "plugin") {
+        return Promise.reject(error);
+      }
+      return handleUnauthorized(router, error);
+    } else if (response.status === 404) {
+      if (!skipErrorMessage) {
+        showErrorMessage(i18n.global.t("request.error404"));
+      }
+    } else if (response.status >= 500) {
+      logger.error(i18n.global.t("request.serverError"), response);
+      // 服务器内部错误
+      if (!skipErrorMessage) {
+        showErrorMessage(messages[2]);
+      }
+    } else {
+      const data = response.data as Record<string, unknown> | undefined;
+      const message = (data?.message as string) || axiosError.message;
+      if (!skipErrorMessage && !publicationWarning(error)) {
+        showErrorMessage(message);
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+// 导出 axios 实例
 export default service;

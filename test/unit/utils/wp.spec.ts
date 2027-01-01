@@ -2,7 +2,7 @@
  * Unit tests for src/utils/wp.ts
  * Tests the axios instance creation and interceptors.
  */
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Shared mock objects defined at module level so they survive vi.clearAllMocks()
 const mockElMessage = { error: vi.fn() };
@@ -17,12 +17,9 @@ const mockAxiosInstance = vi.hoisted(() => ({
   defaults: { baseURL: "" },
 }));
 
-vi.mock("element-plus", () => ({ ElMessage: mockElMessage }));
-
 vi.mock("axios", () => ({
   default: {
     create: vi.fn(() => mockAxiosInstance),
-    isCancel: vi.fn(() => false),
   },
 }));
 
@@ -132,6 +129,10 @@ describe("wp response interceptor - success", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
+    vi.stubGlobal("ElMessage", mockElMessage);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("returns the response unchanged", async () => {

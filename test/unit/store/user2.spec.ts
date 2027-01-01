@@ -30,9 +30,6 @@ vi.mock("@/api/v1/user", () => ({
 
 const mockAuthClient = vi.hoisted(() => ({
   acceptToken: vi.fn(),
-  beginSignIn: vi.fn(() => () => {}),
-  onTokenChanged: vi.fn(() => () => {}),
-  getAccessToken: vi.fn(() => "active-token"),
   getCurrentUser: vi.fn(),
   login: vi.fn(),
   logout: vi.fn(),

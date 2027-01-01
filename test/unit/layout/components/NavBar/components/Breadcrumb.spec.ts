@@ -6,20 +6,12 @@ import { createApp, nextTick, ref } from "vue";
 
 // ─── Mock vue-router ───────────────────────────────────────────────────────────
 const mockRoute = {
-  params: {} as Record<string, string>,
   path: "/dashboard",
   meta: { title: "dashboard" },
   query: {},
 };
 
 const mockPush = vi.fn();
-vi.mock("@/store/modules/plugin-system", () => ({
-  usePluginSystemStore: () => ({
-    enabledPlugins: [
-      { pluginId: "ar", name: "AR", nameI18n: { "zh-CN": "定位工具" } },
-    ],
-  }),
-}));
 
 vi.mock("vue-router", () => ({
   createRouter: vi.fn(() => ({
@@ -38,7 +30,6 @@ vi.mock("vue-router", () => ({
 // ─── Mock vue-i18n ────────────────────────────────────────────────────────────
 vi.mock("vue-i18n", () => ({
   useI18n: vi.fn(() => ({
-    locale: { value: "zh-CN" },
     t: (k: string) => {
       if (k === "meta.script.title") return "meta.script.title"; // return key = not translated
       return k;
@@ -80,7 +71,6 @@ async function mount() {
 describe("layout/components/NavBar/components/Breadcrumb.vue", () => {
   afterEach(() => {
     mockRoute.path = "/dashboard";
-    mockRoute.params = {};
     mockRoute.meta = { title: "dashboard" };
     mockRoute.query = {};
     mockPush.mockClear();
@@ -93,40 +83,6 @@ describe("layout/components/NavBar/components/Breadcrumb.vue", () => {
   it("renders nav.breadcrumb-nav element", async () => {
     const { el } = await mount();
     expect(el.querySelector("nav.breadcrumb-nav")).not.toBeNull();
-  });
-
-  it("keeps bookmarked user pages out of the management center", async () => {
-    mockRoute.path = "/manager/user";
-    const { el } = await mount();
-    expect(el.textContent).not.toContain("sidebar.adminCenter");
-    expect(el.querySelector('[aria-current="page"]')?.textContent).toContain(
-      "sidebar.userManagement"
-    );
-  });
-
-  it("keeps the prefab page under the management center", async () => {
-    mockRoute.path = "/plugins/phototype";
-    const { el } = await mount();
-    expect(el.textContent).toContain("sidebar.adminCenter");
-    expect(el.querySelector('[aria-current="page"]')?.textContent).toContain(
-      "sidebar.prefabManagement"
-    );
-    expect(el.textContent).not.toContain("sidebar.tools");
-  });
-
-  it("shows the localized tool only when the plugin is visible", async () => {
-    mockRoute.path = "/plugins/ar";
-    mockRoute.params = { pluginId: "ar" };
-    const { el } = await mount();
-    expect(el.querySelector('[aria-current="page"]')?.textContent).toContain(
-      "定位工具"
-    );
-    mockRoute.path = "/plugins/restricted";
-    mockRoute.params = { pluginId: "restricted" };
-    const denied = await mount();
-    expect(
-      denied.el.querySelector('[aria-current="page"]')?.textContent
-    ).toContain("sidebar.tools");
   });
 
   it("renders at least one .crumb-link item", async () => {
@@ -230,52 +186,19 @@ describe("layout/components/NavBar/components/Breadcrumb.vue", () => {
     expect(crumb!.textContent).toContain("breadcrumb.workspace");
   });
 
-  it("places space directly under the workspace", async () => {
-    mockRoute.path = "/space";
-    const { el } = await mount();
-    expect(
-      Array.from(el.querySelectorAll(".crumb-link"), (node) =>
-        node.textContent?.trim()
-      )
-    ).toEqual(["breadcrumb.workspace", "route.space.title"]);
-  });
-
-  it.each([
-    ["/verse/all", "sidebar.scene", "sidebar.allScenes"],
-    ["/verse/organization", "sidebar.scene", "sidebar.organizationScenes"],
-    ["/resource/subtitle/index", "sidebar.resources", "sidebar.subtitle"],
-  ])("labels %s with its sidebar destination", async (path, section, label) => {
-    mockRoute.path = path;
+  it("labels the all-scenes page as its own scene destination", async () => {
+    mockRoute.path = "/verse/all";
     const { el } = await mount();
     const crumbs = Array.from(el.querySelectorAll(".crumb-link")).map((node) =>
       node.textContent?.trim()
     );
 
-    expect(crumbs).toEqual(["breadcrumb.workspace", section, label]);
-    expect(el.querySelector('[aria-current="page"]')?.textContent).toContain(
-      label
-    );
+    expect(crumbs).toEqual([
+      "breadcrumb.workspace",
+      "sidebar.scene",
+      "sidebar.allScenes",
+    ]);
   });
-
-  it.each([
-    ["organization", "sidebar.organizationScenes", "/verse/organization"],
-    [undefined, "sidebar.scene", "/verse/index"],
-  ])(
-    "returns a scene to the right list for scope %s",
-    async (scope, label, path) => {
-      mockRoute.path = "/verse/scene";
-      mockRoute.query = { scope, id: "1", title: "图书馆" };
-      const { el } = await mount();
-      const parent =
-        el.querySelectorAll<HTMLButtonElement>("button.crumb-link")[1];
-      expect(parent.textContent?.trim()).toBe(label);
-      parent.click();
-      expect(mockPush).toHaveBeenCalledWith({ path });
-      expect(el.querySelector('[aria-current="page"]')?.textContent).toContain(
-        "图书馆"
-      );
-    }
-  );
 
   it("navigates when clicking clickable breadcrumb item", async () => {
     mockRoute.path = "/meta/script";
