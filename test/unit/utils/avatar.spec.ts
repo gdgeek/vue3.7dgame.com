@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getDefaultAvatarUrl, getUserAvatarUrl } from "@/utils/avatar";
 
-describe("local profile and audio placeholders", () => {
+describe("local profile placeholders", () => {
   it("never embeds the identity or raw input in the image", () => {
     const name = 'private-user"><image href="https://outside.test"/>';
     const result = getUserAvatarUrl(" ", name);
@@ -10,10 +10,9 @@ describe("local profile and audio placeholders", () => {
     expect(result).toBe(getDefaultAvatarUrl(name));
   });
 
-  it("uses repeatable colors and distinguishes audio from a user", () => {
+  it("uses repeatable colors", () => {
     expect(getDefaultAvatarUrl(21)).toBe(getDefaultAvatarUrl("21"));
     expect(getDefaultAvatarUrl(21)).not.toBe(getDefaultAvatarUrl(22));
-    expect(getDefaultAvatarUrl(21, "thumbs")).not.toBe(getDefaultAvatarUrl(21));
   });
 
   it("keeps a supplied image URL including its original query", () => {

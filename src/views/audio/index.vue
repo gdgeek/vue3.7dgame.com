@@ -46,7 +46,7 @@
       >
         <template #grid-card="{ item }">
           <StandardCard
-            :image="item.image?.url || getDefaultAvatarUrl(item.id, 'thumbs')"
+            :image="coverUrls.get(item.id)"
             :title="item.name || t('ui.unnamed')"
             :meta="{ date: formatItemDate(item.updated_at || item.created_at) }"
             :selected="isSelected(item.id)"
@@ -71,7 +71,7 @@
             <img
               loading="lazy"
               decoding="async"
-              :src="item.image?.url || getDefaultAvatarUrl(item.id, 'thumbs')"
+              :src="coverUrls.get(item.id)"
               :alt="item.name"
             />
           </ResourceListRow>
@@ -183,8 +183,8 @@ import {
 } from "@/composables/resourceMetadata";
 
 import { toHttps } from "@/utils/helper";
-import { getDefaultAvatarUrl } from "@/utils/avatar";
 import { denseResourceCardGutter } from "@/utils/resourceGrid";
+import { getAudioCoverUrl } from "./cover";
 
 const { t } = useI18n();
 
@@ -237,6 +237,17 @@ const {
   update: putAudio,
   remove: deleteAudio,
 });
+
+// Share the current page's covers across selection changes and view switches.
+const coverUrls = computed(
+  () =>
+    new Map(
+      displayItems.value.map(({ id, image }) => [
+        id,
+        getAudioCoverUrl(id, image?.url),
+      ])
+    )
+);
 
 const fileType = "audio/mp3, audio/wav";
 

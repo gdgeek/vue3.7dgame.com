@@ -93,13 +93,15 @@ function seed() {
         filename: `${type}-${index}.svg`,
         size: 2048,
       };
-      files.set(image.id, image);
+      // Mix audio defaults with uploaded covers in both grid and list views.
+      const hasCover = type !== "audio" || index % 6 === 0;
+      if (hasCover) files.set(image.id, image);
       resources.push({
         id,
         name,
         type,
-        image,
-        image_id: image.id,
+        image: hasCover ? image : null,
+        image_id: hasCover ? image.id : null,
         author,
         author_id: 7,
         uuid: `fixture-${type}-${index}`,
