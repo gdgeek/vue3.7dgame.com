@@ -2,7 +2,9 @@
   <section ref="library" class="subtitle-library">
     <header>
       <h1>{{ $t("sidebar.subtitle") }}</h1>
-      <el-button type="primary" @click="openUpload">上传字幕</el-button>
+      <el-button type="primary" :disabled="deleting" @click="openUpload"
+        >上传字幕</el-button
+      >
     </header>
     <el-alert
       v-if="listError"
@@ -42,32 +44,42 @@
           timecode(row.info?.durationMs)
         }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="130">
+      <el-table-column label="操作" :width="compact ? 160 : 194">
         <template #default="{ row }">
           <div class="subtitle-actions">
             <button
               type="button"
-              :disabled="loading"
+              :disabled="actionsDisabled"
               @click="openAsset(row.id, 'preview')"
             >
               预览
             </button>
             <button
               type="button"
-              :disabled="loading"
+              :disabled="actionsDisabled"
               @click="openAsset(row.id, 'edit')"
             >
               编辑
+            </button>
+            <button
+              type="button"
+              class="delete-subtitle"
+              :aria-label="'删除字幕「' + row.name + '」'"
+              :disabled="actionsDisabled || !hasVersion(row)"
+              @click="removeSubtitle(row)"
+            >
+              删除
             </button>
           </div>
         </template>
       </el-table-column>
     </el-table>
     <el-pagination
-      v-if="total > 20 && !listError"
+      v-if="total > pageSize && !listError"
       :pager-count="compact ? 5 : 7"
       layout="prev, pager, next"
-      :page-size="20"
+      :disabled="deleting"
+      :page-size="pageSize"
       :total="total"
       v-model:current-page="page"
     ></el-pagination>
@@ -234,9 +246,12 @@ onScopeDispose(() => {
   detailRead?.abort();
 });
 const items = ref<Asset[]>([]);
+const pageSize = 20;
 const page = ref(1);
 const total = ref(0);
 const loading = ref(false);
+const deleting = ref(false);
+const actionsDisabled = computed(() => loading.value || deleting.value);
 const listError = ref("");
 const open = ref(false);
 const mode = ref<Mode>("preview");
@@ -311,7 +326,17 @@ async function load() {
       { ...options, signal, params: { page: page.value } }
     );
     if (!signal.aborted) {
-      if (!Array.isArray(data?.items)) throw new Error("Invalid subtitle list");
+      if (
+        !Array.isArray(data?.items) ||
+        !Number.isSafeInteger(data.total) ||
+        data.total < 0
+      )
+        throw new Error("Invalid subtitle list");
+      const lastPage = Math.max(1, Math.ceil(data.total / pageSize));
+      if (page.value > lastPage) {
+        page.value = lastPage;
+        return;
+      }
       items.value = data.items;
       total.value = data.total;
     }
@@ -322,6 +347,58 @@ async function load() {
   }
 }
 watch(page, load, { immediate: true });
+
+function hasVersion({ id, fileId }: Asset) {
+  return (
+    Number.isSafeInteger(id) &&
+    id > 0 &&
+    Number.isSafeInteger(fileId) &&
+    fileId > 0
+  );
+}
+
+async function removeSubtitle(asset: Asset) {
+  if (disposed || open.value || actionsDisabled.value || !hasVersion(asset))
+    return;
+  const { id, name, fileId } = asset;
+  deleting.value = true;
+  try {
+    const action = await ElMessageBox.confirm(
+      `确定删除字幕「${name}」吗？删除后无法恢复。已绑定音视频的字幕需要先解除所有绑定。`,
+      "删除字幕",
+      {
+        type: "warning",
+        confirmButtonText: "确认删除",
+        confirmButtonClass: "el-button--danger",
+        cancelButtonText: "取消",
+        autofocus: false,
+        closeOnClickModal: false,
+        customStyle: { overflowWrap: "anywhere" },
+      }
+    );
+    if (action !== "confirm" || disposed) return;
+    const { data } = await request.delete<{ id: number }>(
+      "/v1/subtitles/" + id,
+      {
+        ...options,
+        params: { fileId },
+      }
+    );
+    if (disposed) return;
+    if (data?.id !== id) throw new Error("Invalid subtitle deletion response");
+    ElMessage.success("字幕已删除");
+    if (page.value > 1 && items.value.length === 1) page.value--;
+    else await load();
+  } catch (e) {
+    if (disposed || e === "cancel" || e === "close") return;
+    const status = isAxiosError(e) ? e.response?.status : undefined;
+    if (status === 404) ElMessage.warning("字幕已不存在或无权访问。");
+    else ElMessage.error(reason(e));
+    if (status === 404 || status === 409) await load();
+  } finally {
+    deleting.value = false;
+  }
+}
 
 function reset(next: Mode) {
   detailRead?.abort();
@@ -376,7 +453,7 @@ function editDetail() {
 }
 
 async function openAsset(id: number, next: "preview" | "edit") {
-  if (loading.value || disposed) return;
+  if (actionsDisabled.value || disposed) return;
   reset(next);
   detailRead = new AbortController();
   const { signal } = detailRead;
@@ -525,13 +602,14 @@ async function save() {
 }
 
 .subtitle-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 
 .subtitle-actions button {
   min-height: 32px;
-  padding: 2px 8px;
+  padding: 2px 0;
   font: inherit;
   color: var(--text-primary, #1e293b);
   white-space: nowrap;
@@ -541,7 +619,16 @@ async function save() {
   border-radius: 6px;
 }
 
-.subtitle-actions button:hover {
+.subtitle-actions .delete-subtitle {
+  color: var(--el-color-danger-dark-2);
+}
+
+.subtitle-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.subtitle-actions button:not(:disabled):hover {
   background: var(--bg-hover, #f1f5f9);
   border-color: currentcolor;
 }
