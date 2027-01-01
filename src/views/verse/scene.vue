@@ -16,10 +16,12 @@
         v-bind="{ 'aria-busy': editorLoading.getState().loading }"
       >
         <EditorLoadingOverlay
+          mode="scene"
           :blocked="!editorLoading.ready.value"
           :failed="editorLoading.status.value === 'error'"
           :progress="editorLoading.progress.value"
-          @retry="editorFrameKey += 1"
+          :editable="canInteract"
+          @retry="retryEditor"
         ></EditorLoadingOverlay>
         <div class="content" ref="frameSlot">
           <iframe
@@ -28,8 +30,8 @@
             :title="t('route.project.sceneEditor')"
             id="editor"
             ref="editor"
-            :inert="!editorLoading.ready.value || undefined"
-            :tabindex="editorLoading.ready.value ? 0 : -1"
+            :inert="!canInteract || undefined"
+            :tabindex="canInteract ? 0 : -1"
             :src="src"
             class="content"
             height="100%"
@@ -110,6 +112,8 @@ import {
 import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
 import { retryNewEditorConnection } from "@/services/webmcp/scene-plan-connection";
 import { useEditorLoading } from "@/composables/useEditorLoading";
+import { useEditorDataPrefetch } from "@/composables/useEditorDataPrefetch";
+import { useEditorPreviewRecovery } from "@/composables/useEditorPreviewRecovery";
 import { createIframeRpc } from "@/utils/iframeRpc";
 import {
   useIframeInitialization,
@@ -692,16 +696,11 @@ const refresh = async () => {
   editorLoading.setPhase("data");
   webMcpRpc.cancel("编辑器正在重新初始化");
   try {
-    const response = await getVerse(
-      ticket.owner,
-      VERSE_SCENE_EXPAND,
-      "lua",
-      ticket.signal
-    );
-    if (!editorInitialization.isCurrent(ticket)) return;
-    if (response.data?.id !== ticket.owner) throw new Error("Unexpected scene");
-    verse.value = response.data;
-    if (verse.value) pushVerseToEditor(verse.value, ticket);
+    await editorData.consume(ticket, (data) => {
+      if (!editorInitialization.isCurrent(ticket)) return;
+      verse.value = data;
+      pushVerseToEditor(verse.value, ticket);
+    });
   } catch (error) {
     editorInitialization.fail(ticket);
     if (editorInitialization.isCurrent(ticket)) {
@@ -1101,11 +1100,23 @@ const capturePublicationScope = useScenePublicationScope(() => ({
   editorTarget: `${src.value}:${editorFrameKey.value}`,
 }));
 
-const editorInitialization = useIframeInitialization({
+const editorTarget = {
   frame: () => editor.value,
   owner: () => id.value,
   src: () => src.value,
   frameKey: () => editorFrameKey.value,
+};
+const editorData = useEditorDataPrefetch({
+  ...editorTarget,
+  skip: () => isRestoringDraft.value || usingRetainedFrame.value,
+  load: async (owner, signal) => {
+    const { data } = await getVerse(owner, VERSE_SCENE_EXPAND, "lua", signal);
+    if (data?.id !== owner) throw new Error("Unexpected scene");
+    return data;
+  },
+});
+const editorInitialization = useIframeInitialization({
+  ...editorTarget,
   sendInit: (payload) => postStandardMessage("INIT", payload),
 });
 const editorContentReady = editorInitialization.ready;
@@ -1135,6 +1146,7 @@ const editorLoading = useEditorLoading({
     ),
   initialized: editorInitialization.isReady,
   onTimeout: () => {
+    editorData.cancel();
     if (checkingFrame) {
       checkingFrame.abort();
       checkingFrame = null;
@@ -1143,9 +1155,14 @@ const editorLoading = useEditorLoading({
     webMcpRpc.cancel();
   },
   target: () => `${id.value}:${src.value}:${editorFrameKey.value}`,
-  probe: () => requestEditor("webmcp-get-scene-state"),
+  probe: () => requestEditor("webmcp-get-scene-state", { progressOnly: true }),
   fastStart: true,
 });
+const canInteract = computed(
+  () =>
+    editorLoading.ready.value ||
+    (editorLoading.previewEditable.value && saveable.value)
+);
 let legacyCompatibilityRevision = 0;
 watch(
   legacyCompatibilityEnabled,
@@ -1231,8 +1248,34 @@ const {
   confirmDialog: confirmSaveCurrentScene,
   confirmManualSaveDialog: () => confirmSaveCurrentScene(true),
   isEditorReady: () => editorLoading.ready.value,
+  canCheckPreviewEdits: () => canInteract.value,
   onBeforeSave: (trigger) => {
     currentSaveTrigger = trigger;
+  },
+});
+
+const { canRestore, previewEdited, retryEditor } = useEditorPreviewRecovery({
+  kind: "verse",
+  owner: () => id.value,
+  initialized: editorInitialization.isReady,
+  session: getHostSessionId,
+  editable: () => saveable.value && sceneViewActive,
+  loading: editorLoading,
+  dirty: hasUnsavedChangesBeforeUnload,
+  pending: () => !!pendingRestorePayload.value,
+  original: () => verse.value?.data,
+  read: () => requestEditor("webmcp-get-scene-state", {}, 3000),
+  restore: (data) => {
+    verse.value = { ...verse.value!, data };
+    pendingRestorePayload.value = { verse: data as VerseEditorData };
+  },
+  remount: (restore) => {
+    isRestoringDraft.value = restore;
+    editorFrameKey.value += 1;
+  },
+  onFailure: (error) => {
+    logger.error(error);
+    ElMessage.error(t("common.editorLoading.previewRecoveryFailed"));
   },
 });
 
@@ -1857,6 +1900,10 @@ const handleMessage = async (e: MessageEvent) => {
       webMcpRpc.cancel("编辑器文档已重新加载");
       webMcpLifecycle?.abort();
       registerPageWebMcpTools();
+      if (isRestoringDraft.value && !canRestore()) {
+        editorLoading.fail("account-changed");
+        break;
+      }
       hasUnsavedChangesBeforeUnload.value = false;
       if (isRestoringDraft.value && verse.value) {
         isRestoringDraft.value = false;
@@ -1868,6 +1915,11 @@ const handleMessage = async (e: MessageEvent) => {
       break;
 
     case "RESPONSE": {
+      if (
+        payload.hostSessionId !== undefined &&
+        payload.hostSessionId !== getHostSessionId()
+      )
+        break;
       const responseOwner = id.value;
       const responseSession = getHostSessionId();
       const isCurrentResponse = () =>
@@ -1887,7 +1939,7 @@ const handleMessage = async (e: MessageEvent) => {
       }
 
       if (
-        isOrganizationView.value &&
+        (isOrganizationView.value || !editorLoading.ready.value) &&
         (action === "save" || action === "save-before-leave")
       ) {
         resolveLeaveSave(false);
@@ -1960,17 +2012,13 @@ const handleMessage = async (e: MessageEvent) => {
           isSavingVersion.value = false;
           resolveLeaveSave(true);
         }
-      } else if (action === "check-unsaved-changes") {
-        // Match via msg.requestId against pendingRequests Map callback
-        const resolver = pendingRequests.get(msg.requestId);
-        if (resolver) {
-          resolver(payload);
-        } else {
-          // Fallback: direct update of hasUnsavedChangesBeforeUnload
-          hasUnsavedChangesBeforeUnload.value = pendingRestorePayload.value
-            ? true
-            : Boolean(payload.changed);
-        }
+      } else if (
+        action === "check-unsaved-changes" &&
+        !requestId &&
+        editorLoading.ready.value &&
+        typeof payload.changed === "boolean"
+      ) {
+        hasUnsavedChangesBeforeUnload.value = payload.changed;
       }
       break;
     }
@@ -1978,6 +2026,11 @@ const handleMessage = async (e: MessageEvent) => {
     case "EVENT": {
       if (isOrganizationView.value) break;
       const event = payload.event as string | undefined;
+      if (event === "preview-edited") {
+        previewEdited(payload);
+        break;
+      }
+      if (!editorLoading.ready.value) break;
 
       if (event === "edit-meta") {
         const metaId = toMetaId(payload.meta_id);
@@ -2227,7 +2280,7 @@ const restoreSceneFrame = async () => {
   }
 };
 
-watch(editorLoading.ready, (ready) => {
+watch(canInteract, (ready) => {
   const frame = editor.value;
   if (!usingRetainedFrame.value || !frame) return;
   frame.inert = !ready;

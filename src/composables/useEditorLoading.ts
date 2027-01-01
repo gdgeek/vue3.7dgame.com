@@ -110,6 +110,14 @@ export function useEditorLoading(options: {
   const ready = computed(
     () => options.initialized() && status.value === "ready"
   );
+  const previewEditable = computed(
+    () =>
+      options.initialized() &&
+      status.value === "loading" &&
+      progress.value.previewEditable === true &&
+      (progress.value.phase === "assets" ||
+        progress.value.phase === "finishing")
+  );
   const getState = () => ({
     ready: ready.value,
     loading: !ready.value && status.value !== "error",
@@ -151,6 +159,7 @@ export function useEditorLoading(options: {
   };
   return {
     ready,
+    previewEditable,
     status,
     error,
     progress,

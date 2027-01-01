@@ -91,9 +91,18 @@ export default {
         "Reading or verification failed. Retry reading only; this does not republish or substitute the current snapshot.",
     },
     editorLoading: {
+      preparing: {
+        scene: "Preparing your scene",
+        entity: "Preparing your entity",
+        script: "Preparing your script",
+      },
+      layoutReady: "You can adjust the layout now",
+      previewRecoveryFailed:
+        "Could not read your latest edits. The current view is still open. Please try again.",
+      transformHint: "Saving will be available when loading finishes.",
       progressLabel: "Resource loading progress",
       count: "Completed {completed} / {total} items",
-      workFailed: "Loading did not finish. Please reload.",
+      workFailed: "Try again or check your connection.",
       stages: {
         connecting: "Connecting to the editor",
         data: "Reading scene / entity data",
@@ -109,7 +118,7 @@ export default {
       },
       message: "Loading editor…",
       hint: "Editing, saving, running and scripts will be available when loading completes.",
-      failed: "The editor could not finish loading. Please retry.",
+      failed: "The editor couldn’t open",
       retry: "Reload editor",
     },
     editorSave: {

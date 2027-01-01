@@ -85,9 +85,17 @@ export default {
         "读取或核验未通过。可重试读取；不会再次发布或用当前快照代替历史。",
     },
     editorLoading: {
+      preparing: {
+        scene: "正在准备场景",
+        entity: "正在准备实体",
+        script: "正在准备脚本",
+      },
+      layoutReady: "可以先调整布局",
+      previewRecoveryFailed: "暂时无法读取刚才的修改，已保留当前画面。请重试。",
+      transformHint: "载入完成后即可保存",
       progressLabel: "资源载入进度",
       count: "已完成 {completed} / {total} 项",
-      workFailed: "载入未完成，请重新载入。",
+      workFailed: "请再试一次，或检查网络连接。",
       stages: {
         connecting: "正在连接编辑器",
         data: "正在读取场景／实体数据",
@@ -103,7 +111,7 @@ export default {
       },
       message: "编辑器正在载入…",
       hint: "载入完成后即可编辑、保存、运行或打开脚本。",
-      failed: "编辑器载入未完成，请重试。",
+      failed: "暂时没能打开编辑器",
       retry: "重新载入",
     },
     editorSave: {

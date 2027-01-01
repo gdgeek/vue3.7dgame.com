@@ -36,9 +36,18 @@ export default {
     routeLoadFailed:
       "ページを読み込めませんでした。接続を確認して、もう一度お試しください。",
     editorLoading: {
+      preparing: {
+        scene: "シーンを準備しています",
+        entity: "エンティティを準備しています",
+        script: "スクリプトを準備しています",
+      },
+      layoutReady: "配置を調整できます",
+      previewRecoveryFailed:
+        "直前の変更を読み取れませんでした。現在の画面は保持されています。もう一度お試しください。",
+      transformHint: "読み込みが終わると保存できます",
       progressLabel: "リソースの読み込み状況",
       count: "{total} 件中 {completed} 件完了",
-      workFailed: "読み込みが完了しませんでした。再読み込みしてください。",
+      workFailed: "もう一度試すか、接続をご確認ください。",
       stages: {
         connecting: "エディターに接続中",
         data: "シーン／エンティティのデータを取得中",
@@ -54,7 +63,7 @@ export default {
       },
       message: "エディターを読み込み中…",
       hint: "読み込み完了後に編集、保存、実行、スクリプトを利用できます。",
-      failed: "読み込みが完了しませんでした。再試行してください。",
+      failed: "エディターを開けませんでした",
       retry: "再読み込み",
     },
     confirm: "確認",

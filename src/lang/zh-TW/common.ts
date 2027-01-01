@@ -85,9 +85,17 @@ export default {
         "读取或核验未通过。可重试读取；不会再次发布或用当前快照代替历史。",
     },
     editorLoading: {
+      preparing: {
+        scene: "正在準備場景",
+        entity: "正在準備實體",
+        script: "正在準備腳本",
+      },
+      layoutReady: "可以先調整佈局",
+      previewRecoveryFailed: "暫時無法讀取剛才的修改，已保留目前畫面。請重試。",
+      transformHint: "載入完成後即可儲存",
       progressLabel: "資源載入進度",
       count: "已完成 {completed} / {total} 項",
-      workFailed: "載入未完成，請重新載入。",
+      workFailed: "請再試一次，或檢查網路連線。",
       stages: {
         connecting: "正在連接編輯器",
         data: "正在讀取場景／實體資料",
@@ -103,7 +111,7 @@ export default {
       },
       message: "編輯器正在載入…",
       hint: "載入完成後即可編輯、儲存、執行或開啟腳本。",
-      failed: "編輯器載入未完成，請重試。",
+      failed: "暫時無法開啟編輯器",
       retry: "重新載入",
     },
     confirm: "確認",

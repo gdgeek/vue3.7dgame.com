@@ -421,8 +421,12 @@ const sendReady = (
   );
 };
 // Confirm the content probe separately from the PLUGIN_READY / INIT handshake.
-const finishEditorLoading = async () => {
-  await vi.advanceTimersByTimeAsync(0);
+const replyToLoadProbe = async (
+  loading: boolean,
+  loadProgress?: Record<string, unknown>,
+  delay = 0
+) => {
+  await vi.advanceTimersByTimeAsync(delay);
   window.dispatchEvent(
     new MessageEvent("message", {
       source: document.querySelector("iframe")?.contentWindow,
@@ -433,13 +437,15 @@ const finishEditorLoading = async () => {
         payload: {
           hostSessionId: mockHostSession,
           ok: true,
-          loading: false,
+          loading,
+          loadProgress,
         },
       },
     })
   );
   await flushAsync();
 };
+const finishEditorLoading = () => replyToLoadProbe(false);
 const initCalls = () =>
   mockPostStandardMessage.mock.calls.filter(([type]) => type === "INIT");
 const registerTools = () => {
@@ -570,6 +576,14 @@ async function mountSceneView(kind: "meta" | "verse" = "meta") {
       ).saveMeta(...args),
     refresh: () =>
       (app._instance!.setupState as { refresh: () => Promise<void> }).refresh(),
+    restoreDraft: (blocklyData: object) => {
+      const state = app._instance!.setupState as {
+        draftVersions: object[];
+        restoreDraftVersion: (id: string) => void | Promise<void>;
+      };
+      state.draftVersions = [{ id: "draft", blocklyData }];
+      return state.restoreDraftVersion("draft");
+    },
   };
 }
 
@@ -1944,9 +1958,7 @@ describe("views/meta/scene.vue", () => {
         origin: "https://editor.example.test",
       })
     );
-    await nextTick();
-    await Promise.resolve();
-
+    await flushAsync();
     expect(mockGetMeta).toHaveBeenNthCalledWith(
       1,
       1,
@@ -1972,9 +1984,7 @@ describe("views/meta/scene.vue", () => {
         origin: "https://editor.example.test",
       })
     );
-    await nextTick();
-    await Promise.resolve();
-
+    await flushAsync();
     expect(mockGetMeta).toHaveBeenNthCalledWith(
       2,
       2,
@@ -2054,6 +2064,7 @@ describe("views/meta/scene.vue", () => {
       const view = await mountSceneView(kind);
       sendReady("conflict-document");
       await flushAsync();
+      await finishEditorLoading();
       const put = kind === "meta" ? mockPutMeta : mockPutVerse;
       put.mockRejectedValueOnce({
         isAxiosError: true,
@@ -2110,6 +2121,7 @@ describe("views/meta/scene.vue", () => {
           const view = await mountSceneView(kind);
           sendReady("read-dirty-document");
           await flushAsync();
+          await finishEditorLoading();
           const put = kind === "meta" ? mockPutMeta : mockPutVerse;
           put.mockResolvedValue({
             data: { serverRevision: `sha256:${"b".repeat(64)}` },
@@ -2418,6 +2430,7 @@ describe("views/meta/scene.vue", () => {
           await mountSceneView(kind);
           sendReady("manual-conflict");
           await flushAsync();
+          await finishEditorLoading();
           const put = kind === "meta" ? mockPutMeta : mockPutVerse;
           put.mockRejectedValueOnce({
             isAxiosError: true,
@@ -2666,8 +2679,7 @@ describe("views/meta/scene.vue", () => {
         data: { type: "PLUGIN_READY" },
       })
     );
-    await nextTick();
-    await Promise.resolve();
+    await flushAsync();
     const tool = registry.get("xrugc_get_entity_tree")!;
     expect(tool).toBeDefined();
     await finishEditorLoading();
@@ -2735,6 +2747,9 @@ describe("views/meta/scene.vue", () => {
         })
     );
     await mountSceneView();
+    await flushAsync();
+    expect(mockGetVerses).toHaveBeenCalledOnce();
+    expect(initCalls()).toHaveLength(0);
     sendReady("document-one");
     await flushAsync();
     expect(mockGetVerses).toHaveBeenCalledOnce();
@@ -2761,9 +2776,237 @@ describe("views/meta/scene.vue", () => {
           ? "xrugc_get_editor_context"
           : "xrugc_get_scene_editor_context";
       const fetchData = () => (kind === "meta" ? mockGetMeta : mockGetVerse);
+      const previewProgress = {
+        phase: "assets",
+        previewReady: true,
+        previewEditable: true,
+      };
+      const sendFrameMessage = (type: string, payload: object) =>
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: document.querySelector("iframe")?.contentWindow,
+            origin: "https://editor.example.test",
+            data: {
+              type,
+              requestId: "webmcp-request",
+              payload: { hostSessionId: mockHostSession, ...payload },
+            },
+          })
+        );
+      const blocksUnload = () =>
+        !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+      it("tracks preview edits and undo for the current session without saving unfinished data", async () => {
+        mockUseActualSaveGuard = true;
+        await mountSceneView(kind);
+        sendReady("preview-edits");
+        await flushAsync();
+        await replyToLoadProbe(true, previewProgress);
+        const edit = { event: "preview-edited", changed: true };
+        sendFrameMessage("EVENT", { ...edit, hostSessionId: "stale" });
+        expect(blocksUnload()).toBe(false);
+        sendFrameMessage("EVENT", edit);
+        expect(blocksUnload()).toBe(true);
+        mockConfirmEditorSave.mockRejectedValueOnce("close");
+        expect(await leaveCurrentScene()).toBe(false);
+        expect(mockConfirmEditorSave).toHaveBeenCalledOnce();
+        sendFrameMessage("RESPONSE", {
+          action: "save-before-leave",
+          [kind]: makeMetaResponse(1).data.data,
+        });
+        await flushAsync();
+        expect(mockPutMeta).not.toHaveBeenCalled();
+        expect(mockPutVerse).not.toHaveBeenCalled();
+        sendFrameMessage("EVENT", { ...edit, changed: false });
+        expect(blocksUnload()).toBe(false);
+      });
+
+      it("keeps the failed frame until its edited transforms can be restored without losing metadata", async () => {
+        mockUseActualSaveGuard = true;
+        const error = vi.fn();
+        vi.stubGlobal("ElMessage", { error, success: vi.fn() });
+        const key = kind === "meta" ? "entities" : "modules";
+        const node = (uuid: string, x: number) => ({
+          parameters: {
+            uuid,
+            transform: {
+              position: { x, y: 1, z: 2 },
+              rotate: { x: 0, y: 90, z: 0 },
+              scale: { x: 2, y: 2, z: 2 },
+            },
+          },
+        });
+        const tree = (x: number) => ({
+          children: {
+            [key]: [
+              {
+                ...node("parent", 0),
+                children: {
+                  entities: kind === "meta" ? [node("nested", x)] : [],
+                },
+              },
+              node("second", x),
+            ],
+          },
+        });
+        const original = { ...tree(0), description: "preserve this" };
+        const events = { inputs: [{ name: "input" }], outputs: [] };
+        fetchData().mockResolvedValueOnce({
+          data: { ...makeMetaResponse(1).data, data: original, events },
+        });
+        const { el } = await mountSceneView(kind);
+        sendReady("edit-before-error");
+        await flushAsync();
+        await replyToLoadProbe(true, previewProgress);
+        sendFrameMessage("EVENT", { event: "preview-edited", changed: true });
+        await replyToLoadProbe(
+          true,
+          { ...previewProgress, phase: "error" },
+          500
+        );
+        const frame = el.querySelector("iframe");
+        const retry = el.querySelector<HTMLButtonElement>(
+          ".editor-loading-overlay button"
+        )!;
+        const action =
+          kind === "meta"
+            ? "webmcp-get-entity-state"
+            : "webmcp-get-scene-state";
+        const response = { action, ok: true, entityId: 1, changed: true };
+        expect(mockSendRequest).toHaveBeenCalledWith(action, {
+          progressOnly: true,
+        });
+        retry.click();
+        expect(mockSendRequest).toHaveBeenLastCalledWith(action, {});
+        sendFrameMessage("RESPONSE", { ...response, [kind]: { children: {} } });
+        await flushAsync();
+        expect(error).toHaveBeenCalledWith(
+          "common.editorLoading.previewRecoveryFailed"
+        );
+        expect(el.querySelector("iframe")).toBe(frame);
+        expect(blocksUnload()).toBe(true);
+        retry.click();
+        const snapshot = tree(7);
+        snapshot.children[key].reverse();
+        sendFrameMessage("RESPONSE", { ...response, [kind]: snapshot });
+        await flushAsync();
+        expect(el.querySelector("iframe")).not.toBe(frame);
+        // A second failure before READY must not discard the recovered draft.
+        await vi.advanceTimersByTimeAsync(15000);
+        el.querySelector<HTMLButtonElement>(
+          ".editor-loading-overlay button"
+        )!.click();
+        await flushAsync();
+        sendReady("recovered-edits");
+        await flushAsync();
+        expect(fetchData()).toHaveBeenCalledOnce();
+        expect(initCalls()[1][1].config.data).toMatchObject({
+          data: { ...tree(7), description: "preserve this" },
+          events,
+        });
+        expect(original).toEqual({ ...tree(0), description: "preserve this" });
+        await finishEditorLoading();
+        expect(blocksUnload()).toBe(true);
+        expect(mockPutMeta).not.toHaveBeenCalled();
+        expect(mockPutVerse).not.toHaveBeenCalled();
+      });
+
+      it("shows placeholders without enabling edits, save or live reads until ready", async () => {
+        const registry = registerTools();
+        const { el } = await mountSceneView(kind);
+        const frame = el.querySelector("iframe")!;
+        const preview = () =>
+          el.querySelector(".editor-loading-overlay.is-preview");
+        sendReady("with-models");
+        await flushAsync();
+        const progress = {
+          phase: "assets",
+          completed: 1,
+          total: 4,
+          currentKind: "model",
+          currentItem: "展台",
+        };
+        await replyToLoadProbe(true, { ...progress, previewReady: "true" });
+        expect(preview()).toBeNull();
+        expect(el.querySelector(".editor-loading-spinner")).not.toBeNull();
+        await replyToLoadProbe(true, { ...progress, previewReady: true }, 500);
+        expect(preview()?.textContent).toContain("展台");
+        expect(preview()?.querySelector("progress")?.value).toBe(25);
+        expect(el.querySelector(".editor-loading-spinner")).toBeNull();
+        expect(frame.hasAttribute("inert")).toBe(true);
+        expect(frame.tabIndex).toBe(-1);
+        const toolbar = mockRegisterToolbar.mock.calls.at(-1)![1];
+        expect(toolbar.getLoadingState()).toMatchObject({
+          ready: false,
+          blocked: true,
+          loading: true,
+        });
+        mockSendRequest.mockClear();
+        toolbar.onSave();
+        await expect(
+          registry.get(contextTool)!.execute({})
+        ).resolves.toMatchObject({
+          ready: false,
+        });
+        expect(mockSendRequest).not.toHaveBeenCalled();
+        await replyToLoadProbe(false, { phase: "ready" }, 500);
+        expect(el.querySelector(".editor-loading-overlay")).toBeNull();
+        expect(frame.hasAttribute("inert")).toBe(false);
+      });
+
+      it("allows transforms with an explicit editable layout while keeping the save toolbar blocked", async () => {
+        const { el } = await mountSceneView(kind);
+        const frame = el.querySelector("iframe")!;
+        sendReady("editable-layout");
+        await flushAsync();
+        const layout = { phase: "assets", previewReady: true };
+        await replyToLoadProbe(true, { ...layout, previewEditable: "true" });
+        expect(frame.hasAttribute("inert")).toBe(true);
+        await replyToLoadProbe(true, { ...layout, previewEditable: true }, 500);
+        expect(frame.hasAttribute("inert")).toBe(false);
+        expect(frame.tabIndex).toBe(0);
+        const toolbar = mockRegisterToolbar.mock.calls.at(-1)![1];
+        expect(toolbar.getLoadingState()).toMatchObject({
+          ready: false,
+          blocked: true,
+        });
+        mockSendRequest.mockClear();
+        toolbar.onSave();
+        expect(mockSendRequest).not.toHaveBeenCalled();
+        await replyToLoadProbe(
+          false,
+          { ...layout, phase: "error", previewEditable: true },
+          500
+        );
+        expect(frame.hasAttribute("inert")).toBe(true);
+      });
+
+      it("returns to the full overlay on failure and when retrying a preview", async () => {
+        const { el } = await mountSceneView(kind);
+        sendReady("failed-model");
+        await flushAsync();
+        await replyToLoadProbe(true, { phase: "assets", previewReady: true });
+        const overlay = el.querySelector(".editor-loading-overlay")!;
+        expect(overlay.classList.contains("is-preview")).toBe(true);
+        await replyToLoadProbe(
+          false,
+          { phase: "error", previewReady: true },
+          500
+        );
+        expect(overlay.classList.contains("is-preview")).toBe(false);
+        overlay.querySelector("button")!.click();
+        await flushAsync();
+        expect(el.querySelector(".editor-loading-spinner")).not.toBeNull();
+        expect(
+          el.querySelector(".editor-loading-overlay.is-preview")
+        ).toBeNull();
+        expect(el.querySelector("iframe")?.hasAttribute("inert")).toBe(true);
+      });
 
       it("shows one recovery control and creates a new frame when READY is missing", async () => {
         await mountSceneView(kind);
+        await flushAsync();
+        const firstRead = fetchData().mock.calls[0].at(-1) as AbortSignal;
         const frame = document.querySelector("iframe")!;
         expect(
           document.querySelectorAll(".editor-loading-overlay")
@@ -2771,6 +3014,7 @@ describe("views/meta/scene.vue", () => {
         expect(frame.hasAttribute("inert")).toBe(true);
         await vi.advanceTimersByTimeAsync(15000);
         await nextTick();
+        expect(firstRead.aborted).toBe(true);
         const retry = document.querySelectorAll<HTMLButtonElement>(
           ".editor-loading-overlay button"
         );
@@ -2781,6 +3025,7 @@ describe("views/meta/scene.vue", () => {
         expect(next).not.toBe(frame);
         sendReady("replacement");
         await flushAsync();
+        expect(fetchData()).toHaveBeenCalledTimes(2);
         expect(initCalls()).toHaveLength(1);
         expect(next.hasAttribute("inert")).toBe(true);
         await finishEditorLoading();
@@ -2969,16 +3214,92 @@ describe("views/meta/scene.vue", () => {
         expect(initCalls()).toHaveLength(1);
       });
 
-      it("does not initialize from another origin or window", async () => {
+      it("starts the data read at mount but waits for READY from this window and origin", async () => {
         await mountSceneView(kind);
+        await flushAsync();
+        expect(fetchData()).toHaveBeenCalledOnce();
+        expect(initCalls()).toHaveLength(0);
         sendReady("foreign", "https://wrong.example");
         sendReady("foreign", "https://editor.example.test", window);
         await flushAsync();
-        expect(fetchData()).not.toHaveBeenCalled();
+        expect(fetchData()).toHaveBeenCalledOnce();
         expect(initCalls()).toHaveLength(0);
         sendReady("document-one");
         await flushAsync();
+        expect(fetchData()).toHaveBeenCalledOnce();
         expect(initCalls()).toHaveLength(1);
+      });
+
+      it("never reuses prefetched data across account changes", async () => {
+        await mountSceneView(kind);
+        await flushAsync();
+        const signal = fetchData().mock.calls[0].at(-1) as AbortSignal;
+        mockActor.id = 8;
+        expect(signal.aborted).toBe(true);
+        fetchData().mockResolvedValueOnce({
+          data: { ...makeMetaResponse(1).data, editable: false },
+        });
+        sendReady("document-one");
+        await flushAsync();
+        expect(fetchData()).toHaveBeenCalledTimes(2);
+        expect(initCalls()).toHaveLength(1);
+        expect(initCalls()[0][1].config).toMatchObject({
+          user: { id: 8 },
+          data: { editable: false },
+        });
+      });
+
+      it("rejects a claimed read that finishes after the account changes", async () => {
+        let release!: (value: ReturnType<typeof makeMetaResponse>) => void;
+        fetchData().mockReturnValueOnce(
+          new Promise((resolve) => {
+            release = resolve;
+          })
+        );
+        await mountSceneView(kind);
+        sendReady("document-one");
+        await flushAsync();
+        const signal = fetchData().mock.calls[0].at(-1) as AbortSignal;
+        mockActor.id = 8;
+        expect(signal.aborted).toBe(true);
+        release(makeMetaResponse(1));
+        await flushAsync();
+        expect(initCalls()).toHaveLength(0);
+        expect(
+          document.querySelector(".editor-loading-overlay button")
+        ).not.toBeNull();
+      });
+
+      it("cancels the unclaimed read when switching owners before READY", async () => {
+        await mountSceneView(kind);
+        await flushAsync();
+        const signal = fetchData().mock.calls[0].at(-1) as AbortSignal;
+        mockRoute.query.id = "2";
+        await flushAsync();
+        expect(signal.aborted).toBe(true);
+        expect(fetchData().mock.calls.map(([id]) => id)).toEqual([1, 2]);
+        expect(initCalls()).toHaveLength(0);
+        sendReady("document-two");
+        await flushAsync();
+        expect(initCalls()[0][1].config.data.id).toBe(2);
+        expect(fetchData()).toHaveBeenCalledTimes(2);
+      });
+
+      it("restores a draft into the replacement frame without reading the server again", async () => {
+        const page = await mountSceneView(kind);
+        sendReady("document-one");
+        await flushAsync();
+        await finishEditorLoading();
+        const draft = { ...makeMetaResponse(1).data.data, name: "local draft" };
+        await page.restoreDraft({ [kind]: draft });
+        await flushAsync();
+        expect(fetchData()).toHaveBeenCalledOnce();
+        sendReady("draft-document");
+        await flushAsync();
+        expect(fetchData()).toHaveBeenCalledOnce();
+        expect(initCalls()).toHaveLength(2);
+        expect(initCalls()[1][1].config.data.data).toEqual(draft);
+        expect(mockDirty.value).toBe(true);
       });
 
       const resolveContext = async (

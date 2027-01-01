@@ -29,17 +29,19 @@
         v-bind="{ 'aria-busy': editorLoading.getState().loading }"
       >
         <EditorLoadingOverlay
+          mode="entity"
           :blocked="!editorLoading.ready.value"
           :failed="editorLoading.status.value === 'error'"
           :progress="editorLoading.progress.value"
-          @retry="editorFrameKey += 1"
+          :editable="canInteract"
+          @retry="retryEditor"
         ></EditorLoadingOverlay>
         <iframe
           :key="editorFrameKey"
           :title="t('route.meta.sceneEditor')"
           ref="editor"
-          :inert="!editorLoading.ready.value || undefined"
-          :tabindex="editorLoading.ready.value ? 0 : -1"
+          :inert="!canInteract || undefined"
+          :tabindex="canInteract ? 0 : -1"
           id="editor"
           :src="src"
           class="content"
@@ -89,6 +91,8 @@ import { WebMcpCompletionError } from "@/services/webmcp/completion-result";
 import EditorLoadingOverlay from "@/components/EditorLoadingOverlay.vue";
 import { retryNewEditorConnection } from "@/services/webmcp/scene-plan-connection";
 import { useEditorLoading } from "@/composables/useEditorLoading";
+import { useEditorDataPrefetch } from "@/composables/useEditorDataPrefetch";
+import { useEditorPreviewRecovery } from "@/composables/useEditorPreviewRecovery";
 import { createIframeRpc } from "@/utils/iframeRpc";
 import {
   useIframeInitialization,
@@ -1246,11 +1250,25 @@ const { postStandardMessage, sendRequest, pendingRequests, getHostSessionId } =
     onError: () => ElMessage.error(t("meta.scene.error")),
   });
 
-const editorInitialization = useIframeInitialization({
+const editorTarget = {
   frame: () => editor.value,
   owner: () => id.value,
   src: () => src.value,
   frameKey: () => editorFrameKey.value,
+};
+const editorData = useEditorDataPrefetch({
+  ...editorTarget,
+  skip: () => isRestoringDraft.value,
+  load: async (owner, signal) => {
+    const { data } = await getMeta(owner, { expand: "verseMetas" }, signal);
+    signal.throwIfAborted();
+    if (data?.id !== owner) throw new Error("Unexpected entity");
+    const scenes = await getEntityScenes(data.verseMetas, signal);
+    return { data, scenes };
+  },
+});
+const editorInitialization = useIframeInitialization({
+  ...editorTarget,
   sendInit: (payload) => postStandardMessage("INIT", payload),
 });
 
@@ -1279,12 +1297,18 @@ const editorLoading = useEditorLoading({
     ),
   initialized: editorInitialization.isReady,
   onTimeout: () => {
+    editorData.cancel();
     editorInitialization.cancelPending();
     webMcpRpc.cancel();
   },
   target: () => `${id.value}:${src.value}:${editorFrameKey.value}`,
-  probe: () => requestEditor("webmcp-get-entity-state"),
+  probe: () => requestEditor("webmcp-get-entity-state", { progressOnly: true }),
 });
+const canInteract = computed(
+  () =>
+    editorLoading.ready.value ||
+    (editorLoading.previewEditable.value && saveable(metaDetail.value))
+);
 
 const requireSuccessfulEditorResponse = (response: Record<string, unknown>) => {
   if (response.ok !== true) {
@@ -1724,8 +1748,38 @@ const {
   confirmDialog: confirmSaveCurrentEntity,
   confirmManualSaveDialog: () => confirmSaveCurrentEntity(true),
   isEditorReady: () => editorLoading.ready.value,
+  canCheckPreviewEdits: () => canInteract.value,
   onBeforeSave: (trigger) => {
     currentSaveTrigger = trigger;
+  },
+});
+
+const { canRestore, previewEdited, retryEditor } = useEditorPreviewRecovery({
+  kind: "meta",
+  owner: () => id.value,
+  initialized: editorInitialization.isReady,
+  session: getHostSessionId,
+  editable: () => saveable(metaDetail.value) && entityViewActive,
+  loading: editorLoading,
+  dirty: hasUnsavedChangesBeforeUnload,
+  pending: () => !!pendingRestorePayload.value,
+  original: () => (metaDetail.value as metaInfo | null)?.data,
+  read: () => requestEditor("webmcp-get-entity-state", {}, 3000),
+  restore: (data) => {
+    const entity = metaDetail.value as metaInfo;
+    metaDetail.value = { ...entity, data };
+    pendingRestorePayload.value = {
+      meta: data as MetaPayload,
+      events: entity.events,
+    };
+  },
+  remount: (restore) => {
+    isRestoringDraft.value = restore;
+    editorFrameKey.value += 1;
+  },
+  onFailure: (error) => {
+    logger.error(error);
+    ElMessage.error(t("common.editorLoading.previewRecoveryFailed"));
   },
 });
 
@@ -2086,6 +2140,10 @@ const handleMessage = async (e: MessageEvent) => {
       webMcpRpc.cancel("编辑器文档已重新加载");
       webMcpLifecycle?.abort();
       registerPageWebMcpTools();
+      if (isRestoringDraft.value && !canRestore()) {
+        editorLoading.fail("account-changed");
+        break;
+      }
       hasUnsavedChangesBeforeUnload.value = false;
       if (isRestoringDraft.value && metaDetail.value) {
         isRestoringDraft.value = false;
@@ -2098,6 +2156,11 @@ const handleMessage = async (e: MessageEvent) => {
       break;
 
     case "RESPONSE": {
+      if (
+        payload.hostSessionId !== undefined &&
+        payload.hostSessionId !== getHostSessionId()
+      )
+        break;
       const responseOwner = id.value;
       const responseSession = getHostSessionId();
       const isCurrentResponse = () =>
@@ -2116,6 +2179,13 @@ const handleMessage = async (e: MessageEvent) => {
         break;
       }
 
+      if (
+        !editorLoading.ready.value &&
+        (action === "save" || action === "save-before-leave")
+      ) {
+        resolveLeaveSave(false);
+        break;
+      }
       if (action === "save") {
         // The iframe updates its baseline when emitting save. Keep its snapshot
         // until persistence succeeds, including when confirmation is cancelled.
@@ -2194,19 +2264,28 @@ const handleMessage = async (e: MessageEvent) => {
           isSavingVersion.value = false;
           resolveLeaveSave(true);
         }
-      } else if (action === "check-unsaved-changes") {
-        if (!requestResolver) {
-          // Fallback: direct update of hasUnsavedChangesBeforeUnload
-          hasUnsavedChangesBeforeUnload.value = pendingRestorePayload.value
-            ? true
-            : Boolean(payload.changed);
-        }
+      } else if (
+        action === "check-unsaved-changes" &&
+        !requestId &&
+        editorLoading.ready.value &&
+        typeof payload.changed === "boolean"
+      ) {
+        hasUnsavedChangesBeforeUnload.value = payload.changed;
       }
       break;
     }
 
     case "EVENT": {
       const event = payload.event as string | undefined;
+      if (event === "preview-edited") {
+        previewEdited(payload);
+        break;
+      }
+      if (
+        !editorLoading.ready.value &&
+        event !== "get-available-resource-types"
+      )
+        break;
 
       if (event === "load-resource") {
         loadResource(payload);
@@ -2293,23 +2372,12 @@ const refresh = async () => {
   editorLoading.setPhase("data");
   webMcpRpc.cancel("编辑器正在重新初始化");
   try {
-    const metaResponse = await getMeta(
-      ticket.owner,
-      { expand: "verseMetas" },
-      ticket.signal
-    );
-    if (!editorInitialization.isCurrent(ticket)) return;
-    const nextMetaDetail = metaResponse.data as metaInfo;
-    if (nextMetaDetail?.id !== ticket.owner)
-      throw new Error("Unexpected entity");
-    const nextEntityScenes = await getEntityScenes(
-      nextMetaDetail.verseMetas,
-      ticket.signal
-    );
-    if (!editorInitialization.isCurrent(ticket)) return;
-    metaDetail.value = nextMetaDetail;
-    entityScenes.value = nextEntityScenes;
-    pushMetaToEditor(nextMetaDetail, ticket);
+    await editorData.consume(ticket, ({ data, scenes }) => {
+      if (!editorInitialization.isCurrent(ticket)) return;
+      metaDetail.value = data;
+      entityScenes.value = scenes;
+      pushMetaToEditor(data, ticket);
+    });
   } catch (error) {
     editorInitialization.fail(ticket);
     if (editorInitialization.isCurrent(ticket)) {

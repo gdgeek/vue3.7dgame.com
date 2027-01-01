@@ -14,6 +14,45 @@ afterEach(() => {
 });
 
 describe("local editor loading", () => {
+  it("keeps early stages quiet and announces layout editing only when allowed", async () => {
+    const container = document.createElement("div");
+    const state = reactive({
+      blocked: true,
+      failed: false,
+      editable: false,
+      mode: "scene" as const,
+      progress: {
+        phase: "connecting" as "connecting" | "data" | "assets",
+        currentKind: null,
+        currentItem: null,
+        total: 5,
+        completed: 0,
+        previewReady: false,
+      },
+    });
+    const app = createApp({ render: () => h(EditorLoadingOverlay, state) });
+    app.mount(container);
+    cleanups.push(() => app.unmount());
+    const title = () =>
+      container.querySelector(".editor-loading-title")?.textContent;
+    expect(title()).toBe("common.editorLoading.preparing.scene");
+    state.progress.phase = "data";
+    await nextTick();
+    expect(title()).toBe("common.editorLoading.preparing.scene");
+    state.progress.phase = "assets";
+    state.progress.previewReady = true;
+    await nextTick();
+    expect(title()).toBe("common.editorLoading.preparing.scene");
+    state.editable = true;
+    state.progress.completed = 2;
+    await nextTick();
+    expect(title()).toBe("common.editorLoading.layoutReady");
+    expect(container.querySelector("progress")?.value).toBe(40);
+    expect(
+      container.querySelector(".editor-loading-copy")?.textContent
+    ).not.toContain("%");
+  });
+
   it("keeps the overlay inside its editor without disabling or focusing the surrounding page", async () => {
     const page = document.createElement("div");
     page.id = "app";
