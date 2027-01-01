@@ -57,8 +57,7 @@ export const getMetas = (
   page = 0,
   expand = "image,author",
   fields = "",
-  perPage?: number,
-  signal?: AbortSignal
+  perPage?: number
 ) => {
   const query: Record<string, unknown> = {};
   if (sort === "name") {
@@ -85,7 +84,6 @@ export const getMetas = (
   return request<MetaInfo[]>({
     url: `/v1/metas${qs.stringify(query, true)}`,
     method: "get",
-    ...(signal && { signal }),
   });
 };
 

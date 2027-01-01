@@ -76,10 +76,6 @@ export default {
     },
     toolbar: {
       run: "Run",
-      webxr: "Run WebXR",
-      webxrLoadFailed: "Unable to load the WebXR scene. Please try again.",
-      webxrAssetDenied:
-        "WebXR preview cannot load this scene because a resource URL is not allowed.",
       versions: "Versions",
       history: "History",
       script: "Script",

@@ -11,7 +11,6 @@ type FrameState = {
 export type IframeInitializationTicket = FrameState & {
   generation: number;
   request: number;
-  signal: AbortSignal;
 };
 
 /** PLUGIN_READY means a document can receive INIT, not that it has received one. */
@@ -26,11 +25,6 @@ export function useIframeInitialization(options: {
   let initialized = false;
   let generation = 0;
   let request = 0;
-  let controller: AbortController | undefined;
-  const cancelPending = () => {
-    controller?.abort();
-    controller = undefined;
-  };
   let documentId: string | null = null;
   let accepted: FrameState | null = null;
 
@@ -49,7 +43,6 @@ export function useIframeInitialization(options: {
     );
   };
   const reset = () => {
-    cancelPending();
     generation += 1;
     request += 1;
     accepted = null;
@@ -58,13 +51,6 @@ export function useIframeInitialization(options: {
     ready.value = false;
   };
   const acceptReady = (payload: Record<string, unknown>) => {
-    if (!payload || typeof payload !== "object" || Array.isArray(payload))
-      return false;
-    if (
-      Object.hasOwn(payload, "documentId") &&
-      (typeof payload.documentId !== "string" || !payload.documentId.trim())
-    )
-      return false;
     const nextDocumentId =
       typeof payload.documentId === "string" && payload.documentId.trim()
         ? payload.documentId
@@ -84,17 +70,9 @@ export function useIframeInitialization(options: {
   const begin = (): IframeInitializationTicket | null => {
     if (!accepted || !matches(accepted)) return null;
     ready.value = false;
-    cancelPending();
-    controller = new AbortController();
-    return {
-      ...capture(),
-      generation,
-      request: ++request,
-      signal: controller.signal,
-    };
+    return { ...capture(), generation, request: ++request };
   };
   const isCurrent = (ticket: IframeInitializationTicket) =>
-    !ticket.signal.aborted &&
     ticket.generation === generation &&
     ticket.request === request &&
     Boolean(accepted) &&
@@ -116,23 +94,5 @@ export function useIframeInitialization(options: {
   };
   const isReady = () => ready.value && Boolean(accepted && matches(accepted));
 
-  return {
-    ready,
-    getDocumentId: () => (isReady() ? documentId : null),
-    // Only called after a session-bound live probe of the same document.
-    resume: (nonce: string) => {
-      if (!acceptReady({ documentId: nonce })) return false;
-      initialized = true;
-      ready.value = true;
-      return true;
-    },
-    reset,
-    cancelPending,
-    acceptReady,
-    begin,
-    isCurrent,
-    send,
-    fail,
-    isReady,
-  };
+  return { ready, reset, acceptReady, begin, isCurrent, send, fail, isReady };
 }

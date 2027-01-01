@@ -19,14 +19,7 @@
         </template>
       </PageActionBar>
 
-      <ViewContainer
-        :items="items"
-        :view-mode="viewMode"
-        :loading="loading"
-        :load-failed="loadFailed"
-        :filtered="filtered"
-        @retry="refresh"
-      >
+      <ViewContainer :items="items" :view-mode="viewMode" :loading="loading">
         <template #grid-card="{ item }">
           <mr-p-p-card
             :item="item"
@@ -55,16 +48,16 @@
         <template #list-item="{ item }">
           <div class="col-name">
             <div class="item-thumb">
-              <ThumbnailImage
-                :src="item.image?.url && toHttps(item.image.url)"
+              <img
+                v-if="item.image?.url"
+                :src="toHttps(item.image.url)"
                 :alt="item.name"
-              >
-                <div class="thumb-placeholder">
-                  <font-awesome-icon
-                    :icon="['fas', 'circle-dot']"
-                  ></font-awesome-icon>
-                </div>
-              </ThumbnailImage>
+              />
+              <div v-else class="thumb-placeholder">
+                <font-awesome-icon
+                  :icon="['fas', 'circle-dot']"
+                ></font-awesome-icon>
+              </div>
             </div>
             <span class="item-name">{{ item.name || "—" }}</span>
           </div>
@@ -130,7 +123,6 @@
 </template>
 
 <script setup lang="ts">
-import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 import { logger } from "@/utils/logger";
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
@@ -150,7 +142,6 @@ import {
   deleteParticle,
   postParticle,
 } from "@/api/v1/resources/index";
-import { usePageRead } from "@/composables/usePageRead";
 import { usePageData } from "@/composables/usePageData";
 import { useWebMcpUploadIntent } from "@/composables/useWebMcpUploadIntent";
 import { toHttps } from "@/utils/helper";
@@ -160,8 +151,6 @@ const { t } = useI18n();
 const {
   items,
   loading,
-  loadFailed,
-  filtered,
   pagination,
   viewMode,
   totalPages,
@@ -171,9 +160,8 @@ const {
   handlePageChange,
   handleViewChange,
 } = usePageData({
-  fetchFn: usePageRead((params, signal) =>
-    getParticles(params.sort, params.search, params.page, undefined, signal)
-  ),
+  fetchFn: async (params) =>
+    await getParticles(params.sort, params.search, params.page),
 });
 
 const uploadDialogVisible = ref(false);

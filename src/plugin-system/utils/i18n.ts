@@ -11,21 +11,15 @@ export function resolveI18nName(
   nameI18n: Record<string, string> | undefined,
   lang: string
 ): string {
-  if (!nameI18n || typeof nameI18n !== "object") return name;
-  const label = (key: string) => {
-    const value = nameI18n[key];
-    return typeof value === "string" ? value.trim() : "";
-  };
+  if (!nameI18n) return name;
 
   // 精确匹配
-  const match = label(lang);
-  if (match) return match;
+  if (nameI18n[lang]) return nameI18n[lang];
 
   // 语言前缀匹配（如 "zh" 匹配 "zh-CN"）
   const prefix = lang.split("-")[0];
   for (const key of Object.keys(nameI18n)) {
-    if ((key === prefix || key.startsWith(prefix + "-")) && label(key))
-      return label(key);
+    if (key.startsWith(prefix)) return nameI18n[key];
   }
 
   return name;

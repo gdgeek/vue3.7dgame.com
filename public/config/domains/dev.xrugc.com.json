@@ -5,7 +5,6 @@
     "icon": "/config/domains/xingkou-logo.webp",
     "blog": "",
     "features": {
-      "legacyCompatibility": true,
       "voxel": true,
       "subtitle": true
     }

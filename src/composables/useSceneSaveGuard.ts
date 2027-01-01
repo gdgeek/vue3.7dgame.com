@@ -12,7 +12,6 @@ export interface UseSceneSaveGuardOptions {
   confirmDialog: () => Promise<unknown>;
   confirmManualSaveDialog?: () => Promise<unknown>;
   isEditorReady?: () => boolean;
-  canCheckPreviewEdits?: () => boolean;
   onBeforeSave?: (trigger: ScriptSaveTrigger) => void;
 }
 
@@ -25,7 +24,6 @@ export function useSceneSaveGuard(options: UseSceneSaveGuardOptions) {
     confirmDialog,
     confirmManualSaveDialog = confirmDialog,
     isEditorReady,
-    canCheckPreviewEdits,
     onBeforeSave,
   } = options;
 
@@ -40,8 +38,6 @@ export function useSceneSaveGuard(options: UseSceneSaveGuardOptions) {
       Boolean(pendingRestorePayload.value),
     // Legacy editor notifications may clear editor state, never a failed save.
     set: (changed: boolean) => {
-      // A preview edit or undo supersedes an already dispatched dirty check.
-      if (editorDirty.value !== changed) stateVersion++;
       editorDirty.value = changed;
     },
   });
@@ -70,10 +66,7 @@ export function useSceneSaveGuard(options: UseSceneSaveGuardOptions) {
   };
 
   const queryUnsavedChangesBeforeLeave = (): Promise<boolean> => {
-    if (
-      isEditorReady?.() === false &&
-      (!canCheckPreviewEdits?.() || hasUnsavedChangesBeforeUnload.value)
-    )
+    if (isEditorReady?.() === false)
       return Promise.resolve(hasUnsavedChangesBeforeUnload.value);
     const queryVersion = stateVersion;
     return new Promise((resolve) => {
@@ -103,8 +96,7 @@ export function useSceneSaveGuard(options: UseSceneSaveGuardOptions) {
   };
 
   const syncUnsavedChangesForBeforeUnload = async () => {
-    // Preview edits notify the host immediately. Only query on actual navigation.
-    if (pollingRequest || isEditorReady?.() === false) return;
+    if (pollingRequest) return;
 
     const request = Symbol("unsaved-query");
     const queryVersion = stateVersion;

@@ -36,8 +36,8 @@ vi.mock("@/api/v1/meta", () => ({
   putMetaCode: mocks.putMetaCode,
 }));
 vi.mock("@/api/v1/verse", () => ({ getVerses: mocks.getVerses }));
-vi.mock("@/components/Meta/modelAnimationNames", () => ({
-  modelAnimationNames: mocks.loadModel,
+vi.mock("@/lib/three/loaders", () => ({
+  getConfiguredGLTFLoader: () => ({ load: mocks.loadModel }),
 }));
 vi.mock("@/store/modules/user", () => ({
   useUserStore: () => ({ userInfo: { id: 7 }, getRole: () => "editor" }),
@@ -45,9 +45,7 @@ vi.mock("@/store/modules/user", () => ({
 vi.mock("@/utils/logger", () => ({
   logger: { log: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
-vi.mock("@/components/Dialog", () => ({
-  Message: { success: vi.fn(), warning: vi.fn() },
-}));
+vi.mock("@/components/Dialog", () => ({ Message: { success: vi.fn() } }));
 vi.mock("@/components/ScriptDraftDialog.vue", () => ({
   default: defineComponent({ render: () => h("div") }),
 }));
@@ -134,8 +132,7 @@ function createBase(options: UseScriptEditorBaseOptions) {
     clearDraftHistory: vi.fn(),
     restoreDraftVersion: vi.fn(),
     reloadEditorFrame: vi.fn(),
-    editorTransportReady: ref(false),
-    editorInitFailed: ref(false),
+    handleEditorFrameLoad: vi.fn(),
     decompressBlockly: (value: string) => value,
     isReady: () => true,
     copyCode: vi.fn(),
@@ -151,17 +148,7 @@ function mountScript(
   const saved = vi.fn();
   const root = document.createElement("div");
   document.body.appendChild(root);
-  const drawerOpen = ref(true);
-  const editor = ref<InstanceType<typeof MetaScript>>();
-  const app = createApp({
-    render: () =>
-      h(MetaScript, {
-        ...props,
-        drawerOpen: drawerOpen.value,
-        ref: editor,
-        onSaved: saved,
-      }),
-  });
+  const app = createApp(MetaScript, { ...props, onSaved: saved });
   app.config.globalProperties.$t = (key: string) => key;
   app.config.warnHandler = () => {};
   app.directive("highlight", {});
@@ -184,8 +171,7 @@ function mountScript(
   ]) {
     app.component(name, passthrough);
   }
-  app.mount(root);
-  const vm = editor.value as unknown as {
+  const vm = app.mount(root) as unknown as {
     save: () => Promise<void>;
     resolveBeforeClose: () => Promise<boolean>;
     saveable: boolean;
@@ -202,7 +188,7 @@ function mountScript(
     root.remove();
   };
   cleanups.push(unmount);
-  return { root, vm, saved, unmount, drawerOpen, base: bases.at(-1)! };
+  return { root, vm, saved, unmount, base: bases.at(-1)! };
 }
 
 beforeEach(() => {
@@ -253,12 +239,7 @@ describe("embedded meta script editor", () => {
     });
     await flushAsync();
 
-    expect(mocks.getMeta).toHaveBeenCalledWith(
-      7,
-      expect.any(Object),
-      expect.any(AbortSignal),
-      { skipErrorMessage: true }
-    );
+    expect(mocks.getMeta).toHaveBeenCalledWith(7, expect.any(Object));
     expect(mocks.getVerses).not.toHaveBeenCalled();
     expect(mocks.useBase.mock.calls[0][0].registerRouteGuard).toBe(false);
     expect(mocks.routeUpdate).not.toHaveBeenCalled();
@@ -316,7 +297,9 @@ describe("embedded meta script editor", () => {
       },
     };
     const original = JSON.parse(JSON.stringify(live));
-    mocks.loadModel.mockResolvedValue(["Walk"]);
+    mocks.loadModel.mockImplementation((_url, loaded) => {
+      loaded({ animations: [{ name: "Walk" }] });
+    });
     const { base, vm, saved } = mountScript({
       embedded: true,
       metaId: 7,
@@ -326,14 +309,14 @@ describe("embedded meta script editor", () => {
 
     expect(mocks.loadModel).toHaveBeenCalledWith(
       expect.stringMatching(/models\.test\/live\.glb$/),
-      expect.any(AbortSignal)
+      expect.any(Function),
+      undefined,
+      expect.any(Function)
     );
     expect(base.beginEditorSession).toHaveBeenCalledWith(
       { blocklyData: { saved: true }, js: "saved();", lua: "saved()" },
       "meta:7"
     );
-    expect(base.postMessage).not.toHaveBeenCalled();
-    mocks.useBase.mock.calls[0][0].onReady();
     const init = base.postMessage.mock.calls.find(
       ([type]) => type === "INIT"
     )?.[1];
@@ -367,56 +350,6 @@ describe("embedded meta script editor", () => {
     });
   });
 
-  it("reuses animation names and the frame only for an identical live entity", async () => {
-    const live = {
-      resources: [
-        {
-          id: 51,
-          type: "polygen",
-          file: { url: "https://models.test/live.glb" },
-        },
-      ],
-      data: {
-        type: "Root",
-        parameters: {},
-        children: {
-          entities: [
-            {
-              type: "Polygen",
-              parameters: { uuid: "live-node", resource: 51 },
-            },
-          ],
-        },
-      },
-    };
-    mocks.loadModel.mockResolvedValue(["Walk"]);
-    const { root, base, drawerOpen } = mountScript({
-      embedded: true,
-      metaId: 7,
-      metaData: live,
-    });
-    await flushAsync();
-    const frame = root.querySelector("iframe");
-    base.editorContentReady.value = true;
-    await flushAsync();
-    const reopen = async () => {
-      drawerOpen.value = false;
-      await flushAsync();
-      expect(registrations.every((item) => item.signal.aborted)).toBe(true);
-      drawerOpen.value = true;
-      await flushAsync();
-    };
-    await reopen();
-    expect(root.querySelector("iframe")).toBe(frame);
-    expect(mocks.getMeta).toHaveBeenCalledTimes(2);
-    expect(mocks.loadModel).toHaveBeenCalledOnce();
-    expect(base.beginEditorSession).toHaveBeenCalledOnce();
-    live.resources[0].file.url = "https://models.test/replaced.glb";
-    await reopen();
-    expect(mocks.loadModel).toHaveBeenCalledTimes(2);
-    expect(base.beginEditorSession).toHaveBeenCalledTimes(2);
-  });
-
   it("does not borrow editable permission from a stale live snapshot", async () => {
     mocks.getMeta.mockResolvedValue({
       data: { ...savedMeta(), editable: false },
@@ -438,13 +371,8 @@ describe("embedded meta script editor", () => {
     route.query.id = "7";
     const { root, unmount } = mountScript();
     await flushAsync();
-    expect(mocks.getMeta).toHaveBeenCalledWith(
-      7,
-      expect.any(Object),
-      expect.any(AbortSignal),
-      { skipErrorMessage: true }
-    );
-    expect(mocks.getVerses).not.toHaveBeenCalled();
+    expect(mocks.getMeta).toHaveBeenCalledWith(7, expect.any(Object));
+    expect(mocks.getVerses).toHaveBeenCalledOnce();
     expect(mocks.useBase.mock.calls[0][0].registerRouteGuard).toBe(true);
     expect(mocks.routeUpdate).toHaveBeenCalledOnce();
     expect(mocks.registerToolbar).toHaveBeenCalledWith(
@@ -462,8 +390,6 @@ describe("embedded meta script editor", () => {
     route.query.id = "7";
     const { base, vm } = mountScript();
     await flushAsync();
-    expect(base.postMessage).not.toHaveBeenCalled();
-    mocks.useBase.mock.calls[0][0].onReady();
     expect(base.postMessage).toHaveBeenCalledWith(
       "INIT",
       expect.objectContaining({

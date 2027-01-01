@@ -69,9 +69,6 @@ export default {
     },
     toolbar: {
       run: "运行",
-      webxr: "运行 WebXR",
-      webxrLoadFailed: "WebXR 场景加载失败，请重试",
-      webxrAssetDenied: "场景包含未经允许的资源地址，无法运行 WebXR 测试",
       versions: "版本",
       history: "历史",
       script: "脚本",

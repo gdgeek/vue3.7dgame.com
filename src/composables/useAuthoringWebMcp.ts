@@ -348,32 +348,6 @@ export function useAuthoringWebMcp() {
     confirm,
   });
   const advanced = createAdvancedAuthoringTools({
-    async confirmPlan(name, description, publish, sceneId) {
-      try {
-        await MessageBox.confirm(
-          (sceneId ? "继续空场景 " + sceneId + "「" : "新建场景「") +
-            name +
-            "」",
-          {
-            title: sceneId
-              ? publish
-                ? "制作、保存并发布"
-                : "制作并保存"
-              : publish
-                ? "新建、保存并发布"
-                : "新建并保存",
-            confirmText: publish ? "确认并发布" : "确认并保存",
-            cancelText: "取消",
-            width: "min(480px, 94vw)",
-            type: publish ? "warning" : "info",
-            description,
-          }
-        );
-        return true;
-      } catch {
-        return false;
-      }
-    },
     actor,
     context,
     confirm,

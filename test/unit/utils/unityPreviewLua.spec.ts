@@ -82,23 +82,6 @@ describe("unityPreviewLua", () => {
     ).toEqual(["@按钮_杜仲"]);
   });
 
-  it("uses legacy relations only if the requested code is missing", () => {
-    expect(
-      readUnityPreviewMetaLuaCode({
-        code: { js: "ignore" },
-        metaCode: { lua: "print(1)" },
-      })
-    ).toBe("print(1)");
-    expect(readUnityPreviewMetaLuaCode({ script: "print(2)" })).toBe(
-      "print(2)"
-    );
-    expect(
-      readUnityPreviewMetaLuaCode({
-        code: { lua: "" },
-        metaCode: { lua: "old" },
-      })
-    ).toBe("");
-  });
   it("reads meta code from expanded backend code relations", () => {
     const meta = {
       code: {

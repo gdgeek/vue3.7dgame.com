@@ -39,8 +39,7 @@ export const getResources = (
   search: string = "",
   page: number = 0,
   expand: string = "image,author",
-  perPage?: number,
-  signal?: AbortSignal
+  perPage?: number
 ): Promise<AxiosResponse<ResourceInfo[]>> => {
   const query: Record<string, string | number> = {
     type,
@@ -62,27 +61,50 @@ export const getResources = (
   return request<ResourceInfo[]>({
     url: `/v1/resources${queryString}`, // 拼接 URL
     method: "get",
-    ...(signal && { signal }),
   });
 };
 
-const listResources =
-  (type: ResourceType) =>
-  (
-    sort: string = "-created_at",
-    search: string = "",
-    page: number = 0,
-    perPage?: number,
-    signal?: AbortSignal
-  ) =>
-    getResources(type, sort, search, page, "image,author", perPage, signal);
+export const getVoxels = (
+  sort: string = "-created_at",
+  search: string = "",
+  page: number = 0,
+  perPage?: number
+) => getResources("voxel", sort, search, page, "image,author", perPage);
 
-export const getVoxels = listResources("voxel");
-export const getPolygens = listResources("polygen");
-export const getPictures = listResources("picture");
-export const getVideos = listResources("video");
-export const getAudios = listResources("audio");
-export const getParticles = listResources("particle");
+export const getPolygens = (
+  sort: string = "-created_at",
+  search: string = "",
+  page: number = 0,
+  perPage?: number
+) => getResources("polygen", sort, search, page, "image,author", perPage);
+
+export const getPictures = (
+  sort: string = "-created_at",
+  search: string = "",
+  page: number = 0,
+  perPage?: number
+) => getResources("picture", sort, search, page, "image,author", perPage);
+
+export const getVideos = (
+  sort: string = "-created_at",
+  search: string = "",
+  page: number = 0,
+  perPage?: number
+) => getResources("video", sort, search, page, "image,author", perPage);
+
+export const getAudios = (
+  sort: string = "-created_at",
+  search: string = "",
+  page: number = 0,
+  perPage?: number
+) => getResources("audio", sort, search, page, "image,author", perPage);
+
+export const getParticles = (
+  sort: string = "-created_at",
+  search: string = "",
+  page: number = 0,
+  perPage?: number
+) => getResources("particle", sort, search, page, "image,author", perPage);
 
 // 修改资源
 const putResources = (id: number | string, resource: ResourcePut) => {
@@ -169,8 +191,7 @@ export const deleteParticle = (id: number | string) => deleteResources(id);
 export const getResource = (
   type: ResourceType,
   id: number | string,
-  expand: string = "image,author",
-  signal?: AbortSignal
+  expand: string = "image,author"
 ) => {
   const query: Record<string, string> = {
     type,
@@ -181,29 +202,113 @@ export const getResource = (
   return request<ResourceInfo>({
     url,
     method: "get",
-    ...(signal && { signal }),
   });
 };
 
-const readResource =
-  (type: ResourceType) =>
-  async (
-    id: number | string,
-    expand: string = "image,file,author",
-    signal?: AbortSignal
-  ): Promise<ApiResponse<ResourceInfo>> => {
-    const response = await getResource(type, id, expand, signal);
-    const file = response.data.file;
-    if (file?.url) file.url = convertToHttps(file.url);
-    return response;
-  };
+export const getPolygen = (
+  id: number | string,
+  expand: string = "image,file,author"
+) => {
+  return new Promise((resolve, reject) => {
+    getResource("polygen", id, expand)
+      .then((response) => {
+        if (response.data.file && response.data.file.url) {
+          response.data.file.url = convertToHttps(response.data.file.url);
+        }
+        resolve(response);
+      })
+      .catch((error) => {
+        reject(error);
+      });
+  });
+};
 
-export const getVoxel = readResource("voxel");
-export const getPolygen = readResource("polygen");
-export const getPicture = readResource("picture");
-export const getVideo = readResource("video");
-export const getAudio = readResource("audio");
-export const getParticle = readResource("particle");
+export const getVoxel = (
+  id: number | string,
+  expand: string = "image,file,author"
+) => {
+  return new Promise((resolve, reject) => {
+    getResource("voxel", id, expand)
+      .then((response) => {
+        if (response.data.file && response.data.file.url) {
+          response.data.file.url = convertToHttps(response.data.file.url);
+        }
+        resolve(response);
+      })
+      .catch((error) => {
+        reject(error);
+      });
+  });
+};
 
-export type ResourceReader = ReturnType<typeof readResource>;
-export type ResourceLister = ReturnType<typeof listResources>;
+export const getPicture = (
+  id: number | string,
+  expand: string = "image,file,author"
+): Promise<ApiResponse<ResourceInfo>> => {
+  return new Promise((resolve, reject) => {
+    getResource("picture", id, expand)
+      .then((response) => {
+        if (response.data.file && response.data.file.url) {
+          response.data.file.url = convertToHttps(response.data.file.url);
+        }
+        resolve(response);
+      })
+      .catch((error) => {
+        reject(error);
+      });
+  });
+};
+
+export const getVideo = (
+  id: number | string,
+  expand: string = "image,file,author"
+): Promise<ApiResponse<ResourceInfo>> => {
+  return new Promise((resolve, reject) => {
+    getResource("video", id, expand)
+      .then((response) => {
+        if (response.data.file && response.data.file.url) {
+          response.data.file.url = convertToHttps(response.data.file.url);
+        }
+        resolve(response);
+      })
+      .catch((error) => {
+        reject(error);
+      });
+  });
+};
+
+export const getParticle = (
+  id: number | string,
+  expand: string = "image,file,author"
+): Promise<ApiResponse<ResourceInfo>> => {
+  return new Promise((resolve, reject) => {
+    getResource("particle", id, expand)
+      .then((response) => {
+        if (response.data.file && response.data.file.url) {
+          response.data.file.url = convertToHttps(response.data.file.url);
+        }
+        resolve(response);
+      })
+      .catch((error) => {
+        reject(error);
+      });
+  });
+};
+
+export const getAudio = (
+  id: number | string,
+  expand: string = "image,file,author"
+): Promise<ApiResponse<ResourceInfo>> => {
+  return new Promise((resolve, reject) => {
+    getResource("audio", id, expand)
+      .then((response) => {
+        if (response.data.file && response.data.file.url) {
+          response.data.file.url = convertToHttps(response.data.file.url);
+        }
+        resolve(response);
+      })
+      .catch((error) => {
+        reject(error);
+      });
+  });
+};

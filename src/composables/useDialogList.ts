@@ -1,4 +1,4 @@
-import { getCurrentScope, onScopeDispose, ref, watch, type Ref } from "vue";
+import { ref, type Ref } from "vue";
 
 type Pagination = {
   current: number;
@@ -38,11 +38,7 @@ export type DialogListFetchFn<T> = (
   sorted: string,
   searched: string,
   page: number
-) => Promise<{
-  data: T[];
-  headers?: Record<string, unknown>;
-  pagination?: Pagination;
-}>;
+) => Promise<{ data: T[]; headers?: Record<string, unknown> }>;
 
 /**
  * 为 MrPP 弹窗（MetaDialog / PrefabDialog / VerseDialog / ResourceDialog 等）
@@ -50,24 +46,16 @@ export type DialogListFetchFn<T> = (
  *
  * @param fetchFn 异步数据获取函数，接收 (sorted, searched, page) 三个参数
  */
-export function useDialogList<T>(fetchFn: DialogListFetchFn<T>) {
+export function useDialogList<T>(
+  fetchFn: (
+    sorted: string,
+    searched: string,
+    page: number
+  ) => Promise<{ data: T[]; headers?: Record<string, unknown> }>
+) {
   const dialogVisible = ref(false);
   const loading = ref(false);
-  const loadFailed = ref(false);
   let requestId = 0;
-  const invalidate = () => {
-    requestId++;
-    loading.value = false;
-    loadFailed.value = false;
-  };
-  watch(
-    dialogVisible,
-    (open) => {
-      if (!open) invalidate();
-    },
-    { flush: "sync" }
-  );
-  if (getCurrentScope()) onScopeDispose(invalidate);
 
   // 使用显式 Ref 类型规避 Vue 泛型 ref 的 UnwrapRefSimple 冲突
   const active = ref<ActiveState<T>>({
@@ -80,7 +68,6 @@ export function useDialogList<T>(fetchFn: DialogListFetchFn<T>) {
   const refresh = async () => {
     const currentRequestId = ++requestId;
     loading.value = true;
-    loadFailed.value = false;
     try {
       const response = await fetchFn(
         active.value.sorted,
@@ -92,19 +79,14 @@ export function useDialogList<T>(fetchFn: DialogListFetchFn<T>) {
         return;
       }
 
-      if (!Array.isArray(response.data))
-        throw new Error("Invalid list response");
       active.value.items = response.data;
       const h = response.headers;
-      if (response.pagination) {
-        active.value.pagination = response.pagination;
-      } else if (h?.["x-pagination-current-page"] !== undefined) {
+      if (h?.["x-pagination-current-page"] !== undefined) {
         active.value.pagination = parsePaginationHeaders(h);
       }
     } catch {
       if (currentRequestId === requestId) {
         active.value.items = [];
-        loadFailed.value = true;
       }
     } finally {
       if (currentRequestId === requestId) {
@@ -114,7 +96,6 @@ export function useDialogList<T>(fetchFn: DialogListFetchFn<T>) {
   };
 
   const resetState = () => {
-    invalidate();
     active.value = {
       items: [],
       sorted: "-created_at",
@@ -156,7 +137,6 @@ export function useDialogList<T>(fetchFn: DialogListFetchFn<T>) {
   return {
     dialogVisible,
     loading,
-    loadFailed,
     active,
     refresh,
     resetState,

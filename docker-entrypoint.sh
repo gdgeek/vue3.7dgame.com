@@ -14,8 +14,6 @@ set -e
 #   APP_API_3_WEIGHT=10
 #   APP_AUTH_1_URL=https://identity.d.xrteeth.com
 #   APP_AUTH_2_URL=https://identity.d.tmrpp.com
-#   APP_AIUI_1_URL=https://aiui-a.example.test   （仅开发站，两个 HTTPS 源站同时设置）
-#   APP_AIUI_2_URL=https://aiui-b.example.test
 #   AUTH_PROVIDER=identity
 #   VITE_AUTH_PROVIDER=identity
 #   VITE_APP_AUTH_API=/api-auth
@@ -143,7 +141,6 @@ generate_lb_config() {
         set \$${PREFIX_NAME}_single_backend \"${url}\";
         rewrite ^${LOC_PATH}(.*)\$ /\$1 break;
         proxy_pass \$${PREFIX_NAME}_single_backend;
-        proxy_next_upstream off;
 
         # HTTPS 上游：启用 SNI
         proxy_ssl_server_name on;
@@ -286,19 +283,6 @@ map \$${PREFIX_NAME}_pool \$${PREFIX_NAME}_fb_host {"
   done
 
   # --- 6. 生成 location 块（server 层级）---
-  # AIUI uses the same two upstream maps with a distinct full-path protocol.
-  if [ "$PREFIX_NAME" = "aiui" ]; then
-    return
-  fi
-  # 仅双节点及以上的健康检查允许在入口路由短暂缺失时切换一次。
-  # 保留原有网关错误处理，业务 404 和写请求不进入这条规则。
-  HEALTH_FAILOVER=""
-  if [ "$PREFIX_NAME" = "api" ] || [ "$PREFIX_NAME" = "auth" ]; then
-    HEALTH_FAILOVER="
-        if (\$backend_health_get) {
-            error_page 404 ${FAILOVER_STATUS_CODES} = @${PREFIX_NAME}_failover;
-        }"
-  fi
   CHAIN_RESULT="
     # ============ 反向代理 - ${EXACT_LOC_PATH} 规范化 ============
     location = ${EXACT_LOC_PATH} {
@@ -307,13 +291,6 @@ map \$${PREFIX_NAME}_pool \$${PREFIX_NAME}_fb_host {"
 
     # ============ 反向代理 - ${LOC_PATH} (负载均衡 + Failover) ============
     location ${LOC_PATH} {
-        proxy_next_upstream off;
-        proxy_intercept_errors on;
-        if (\$allow_identity_failover) {
-            error_page ${FAILOVER_STATUS_CODES} = @${PREFIX_NAME}_failover;
-        }
-${HEALTH_FAILOVER}
-
         rewrite ^${LOC_PATH}(.*)\$ /\$1 break;
         proxy_pass \$${PREFIX_NAME}_backend_url;
 
@@ -331,6 +308,9 @@ ${GEEK_BLOCK}
         proxy_read_timeout 120s;
         proxy_send_timeout 120s;
 
+        # Failover 到环形下一个后端
+        proxy_intercept_errors on;
+        error_page ${FAILOVER_STATUS_CODES} = @${PREFIX_NAME}_failover;
     }
 
     # ============ 反向代理 - ${LOC_PATH} Failover ============
@@ -355,97 +335,6 @@ ${GEEK_BLOCK}
 }
 
 # ============================================================
-# AIUI origins must be DNS names without credentials, paths, query strings or
-# nginx variables. Validate before passing them to the shared shell generator.
-valid_aiui_origin() {
-  case "$1" in
-    https://*) hostname=${1#https://} ;;
-    *) return 1 ;;
-  esac
-  case "$hostname" in
-    ''|*[!a-z0-9.-]*|.*|*.|*..*|-*|*-|*.-*|*-.*) return 1 ;;
-  esac
-  [ "${#hostname}" -le 253 ] && printf '%s\n' "$hostname" | awk -F. '
-    NF < 2 { exit 1 }
-    { for (i = 1; i <= NF; i++) if (length($i) > 63) exit 1 }'
-}
-
-aiui_proxy() {
-  printf '%s\n' "
-        proxy_pass \$aiui_$1_url\$request_uri;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade \$aiui_upgrade;
-        proxy_set_header Connection \$aiui_connection;
-        proxy_next_upstream off;
-        proxy_ssl_server_name on;
-        proxy_ssl_name \$aiui_$1_host;
-        proxy_ssl_verify on;
-        proxy_ssl_verify_depth 4;
-        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
-        proxy_set_header Host \$aiui_$1_host;
-        proxy_set_header Authorization \$http_authorization;
-        proxy_set_header X-AIUI-Service-Key \"\";
-        proxy_set_header Cookie \"\";
-        proxy_hide_header Set-Cookie;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_cache off;
-        proxy_connect_timeout 5s;
-        proxy_read_timeout 20s;
-        proxy_send_timeout 20s;"
-}
-
-generate_aiui_config() {
-  AIUI_LOCATIONS=""
-  # The shared frontend stack has a dedicated develop service. Only that
-  # exact upstream pair defaults on. Setting both AIUI URLs empty disables it.
-  if [ -z "${APP_AIUI_1_URL+x}${APP_AIUI_2_URL+x}" ] &&
-     [ "${APP_API_1_URL:-}" = "https://api.d.b0.01xr.com" ] &&
-     [ "${APP_API_2_URL:-}" = "https://api.d.b1.01xr.com" ]; then
-    APP_AIUI_1_URL="https://aiui.d.b0.01xr.com"
-    APP_AIUI_2_URL="https://aiui.d.b1.01xr.com"
-  fi
-  if [ -z "${APP_AIUI_1_URL:-}${APP_AIUI_2_URL:-}" ]; then return; fi
-  if ! valid_aiui_origin "${APP_AIUI_1_URL:-}" ||
-     ! valid_aiui_origin "${APP_AIUI_2_URL:-}" ||
-     [ "$APP_AIUI_1_URL" = "$APP_AIUI_2_URL" ]; then
-    echo "[entrypoint] WARNING: AIUI disabled, configure two distinct HTTPS origins" >&2
-    return
-  fi
-  # Derive SNI and Host from the validated origins. Never use a third backend.
-  APP_AIUI_1_HOST="" APP_AIUI_2_HOST="" APP_AIUI_1_WEIGHT="" APP_AIUI_2_WEIGHT="" APP_AIUI_3_URL="" \
-    generate_lb_config "APP_AIUI" "/api-aiui/v1/" "aiui" "no"
-  # Only the exact query-free public classroom reader supports a WebSocket.
-  LB_HTTP_BLOCK="${LB_HTTP_BLOCK}
-map \"\$request_method:\$request_uri:\$http_upgrade\" \$aiui_upgrade {
-    default \"\";
-    \"~^GET:/api-aiui/v1/classroom/[0-9a-f]{32}:(?i:websocket)\$\" websocket;
-}
-map \$aiui_upgrade \$aiui_connection {
-    default close;
-    websocket upgrade;
-}
-"
-  # AIX envelope: 4-byte length + 400000 bytes of JSON + 2 MiB of binary.
-  # The service separately enforces each component limit.
-  AIUI_LOCATIONS="
-    location ^~ /api-aiui/v1/ {
-        if (\$host !~ ^(d[.])?dev[.]xrugc[.]com\$) { return 404; }
-        client_max_body_size 2497156;
-        proxy_intercept_errors on;
-        if (\$request_method = GET) {
-            error_page 502 503 504 = @aiui_failover;
-        }
-$(aiui_proxy backend)
-    }
-
-    location @aiui_failover {
-        proxy_intercept_errors off;
-$(aiui_proxy fb)
-    }"
-}
-
 # generate_iam_authz_subject_binding_probe_location
 #   Develop-only IAM AuthZ probe route pinned to the canonical xrteeth API.
 #
@@ -556,8 +445,6 @@ API_LOCATIONS="${IAM_AUTHZ_SUBJECT_BINDING_PROBE_LOCATION}${CHAIN_RESULT}"
 generate_lb_config "APP_AUTH" "/api-auth/" "auth" "yes"
 AUTH_LOCATIONS="$CHAIN_RESULT"
 
-generate_aiui_config
-
 # --- 3. 生成配置 API 负载均衡配置 ---
 # api-config 鉴权依赖 system-admin 版本和主站 Host 上下文；线上双后端滚动期间，
 # 旧实例可能误判有效 token 为 401，因此这里对 401 做一次环形 failover。
@@ -572,7 +459,7 @@ echo "[entrypoint] DNS resolver: ${RESOLVER_SERVERS} (valid=30s)"
 
 # --- 5. 用 envsubst 处理其他 APP_ 变量（文档 API 等）---
 # 排除编号变量（APP_API_N_*、APP_AUTH_N_*、APP_CONFIG_N_*）和 APP_RESOLVER，只替换其余 APP_ 变量
-VARS=$(env | grep '^APP_' | grep -v '^APP_API_[0-9]' | grep -v '^APP_AUTH_[0-9]' | grep -v '^APP_AIUI_[0-9]' | grep -v '^APP_CONFIG_[0-9]' | grep -v '^APP_RESOLVER' | sed 's/=.*//' | sed 's/^/\$/' | tr '\n' ' ')
+VARS=$(env | grep '^APP_' | grep -v '^APP_API_[0-9]' | grep -v '^APP_AUTH_[0-9]' | grep -v '^APP_CONFIG_[0-9]' | grep -v '^APP_RESOLVER' | sed 's/=.*//' | sed 's/^/\$/' | tr '\n' ' ')
 if [ -n "$VARS" ]; then
   envsubst "$VARS" < "$TEMPLATE" > "$OUTPUT"
 else
@@ -606,7 +493,6 @@ inject_locations "# __LB_HTTP_BLOCK__" "$LB_HTTP_BLOCK"
 # 注入 server 层级配置（location 块）
 inject_locations "# __API_LOCATIONS__" "$API_LOCATIONS"
 inject_locations "# __AUTH_LOCATIONS__" "$AUTH_LOCATIONS"
-inject_locations "# __AIUI_LOCATIONS__" "$AIUI_LOCATIONS"
 inject_locations "# __CONFIG_LOCATIONS__" "$CONFIG_LOCATIONS"
 
 echo "[entrypoint] Nginx config generated at $OUTPUT"

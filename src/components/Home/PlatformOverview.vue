@@ -3,9 +3,7 @@
     <section class="overview-hero">
       <div class="overview-hero__content">
         <span class="overview-eyebrow">
-          {{
-            isStandardTheme ? t("homepage.overview.hero.eyebrow") : siteTitle
-          }}
+          {{ t("homepage.overview.hero.eyebrow") }}
         </span>
         <h3>{{ t("homepage.overview.hero.title") }}</h3>
         <p>{{ t("homepage.overview.hero.description") }}</p>
@@ -208,10 +206,6 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 
-import { useSiteTitle } from "@/composables/useSiteTitle";
-import { isStandardTheme } from "@/composables/themeState";
-
-const siteTitle = useSiteTitle();
 const router = useRouter();
 const { t } = useI18n();
 

@@ -18,7 +18,7 @@
       </el-tooltip> -->
 
       <!-- 语言选择 -->
-      <lang-select v-if="!isDshStudio" class="setting-item"></lang-select>
+      <lang-select class="setting-item"></lang-select>
     </template>
     <div>
       <!-- 或者独立使用它，不从父级获取属性 -->
@@ -26,7 +26,17 @@
     <!-- 用户头像 -->
     <el-dropdown class="setting-item" trigger="click">
       <div class="flex-center h100% p10px">
-        <ProfileAvatar class="rounded-md mr-10px w24px h24px"></ProfileAvatar>
+        <img
+          v-if="avatarUrl !== null"
+          :src="avatarUrl + '?imageView2/1/w/80/h/80'"
+          class="rounded-md mr-10px w24px w24px"
+        />
+
+        <img
+          v-else
+          :src="getUserAvatarUrl(null, nickname || 'user')"
+          class="rounded-md mr-10px w24px w24px"
+        />
 
         <span :class="['gradient-text', { mobile: isMobile }]">{{
           nickname
@@ -72,10 +82,9 @@
   </div>
 </template>
 <script setup lang="ts">
-import { isDshStudio } from "@/utils/dshStudio";
 import { logger } from "@/utils/logger";
 import { useAppStore, useUserStore, useSettingsStore } from "@/store";
-import ProfileAvatar from "./ProfileAvatar.vue";
+import { getUserAvatarUrl } from "@/utils/avatar";
 import { defineAsyncComponent } from "vue";
 import {
   webMcpDevEnabled,
@@ -97,11 +106,28 @@ const WebMcpDevDialog = defineAsyncComponent(
 );
 
 const isMobile = computed(() => appStore.device === DeviceEnum.MOBILE);
-const nickname = computed(() => {
-  const profile = userStore.userInfo?.userData;
-  return profile?.nickname || profile?.username || "";
-});
+const nickname = ref<string | null>(null);
+const avatarUrl = ref<string | null>(null);
 const { isFullscreen, toggle } = useFullscreen();
+watch(
+  () => userStore.userInfo,
+  (newUserInfo) => {
+    if (newUserInfo == null) {
+      return;
+    }
+    if (
+      newUserInfo.id !== null &&
+      newUserInfo.id !== 0 &&
+      newUserInfo.userData !== null
+    ) {
+      nickname.value =
+        newUserInfo.userData.nickname ?? newUserInfo.userData.username;
+
+      avatarUrl.value = newUserInfo.userInfo?.avatar?.url ?? null;
+    }
+  },
+  { deep: true, immediate: true }
+);
 /**
  * 注销
  */

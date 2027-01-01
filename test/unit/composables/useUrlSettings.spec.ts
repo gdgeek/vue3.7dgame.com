@@ -75,7 +75,6 @@ describe("useUrlSettings", () => {
 
     expect(mocks.loadLanguageAsync).toHaveBeenCalledWith("zh-CN");
     expect(mocks.setTheme).toHaveBeenCalledWith("modern-blue");
-    expect(mocks.initTheme).not.toHaveBeenCalled();
     expect(localStorage.getItem("language")).toBe("zh-CN");
     expect(localStorage.getItem("appTheme")).toBe("modern-blue");
   });
@@ -92,8 +91,7 @@ describe("useUrlSettings", () => {
 
     expect(mocks.appStore.language).toBe("en-US");
     expect(mocks.currentThemeName.value).toBe("deep-space");
-    expect(mocks.setTheme).toHaveBeenCalledOnce();
-    expect(mocks.initTheme).not.toHaveBeenCalled();
+    expect(mocks.initTheme).toHaveBeenCalledOnce();
   });
 
   it("leaves preferences unset when the initial URL has no overrides", async () => {
@@ -103,7 +101,6 @@ describe("useUrlSettings", () => {
 
     expect(mocks.loadLanguageAsync).not.toHaveBeenCalled();
     expect(mocks.setTheme).not.toHaveBeenCalled();
-    expect(mocks.initTheme).toHaveBeenCalledOnce();
     expect(localStorage.getItem("language")).toBeNull();
     expect(localStorage.getItem("appTheme")).toBeNull();
   });
@@ -116,7 +113,6 @@ describe("useUrlSettings", () => {
 
     expect(mocks.loadLanguageAsync).not.toHaveBeenCalled();
     expect(mocks.setTheme).not.toHaveBeenCalled();
-    expect(mocks.initTheme).toHaveBeenCalledOnce();
     expect(localStorage.getItem("language")).toBeNull();
     expect(localStorage.getItem("appTheme")).toBeNull();
   });
@@ -139,9 +135,7 @@ describe("useUrlSettings", () => {
   it("restores both preferences after router navigation", async () => {
     const guards: (() => void)[] = [];
     const router = {
-      afterEach: vi.fn((guard: () => void) => {
-        guards.push(guard);
-      }),
+      afterEach: vi.fn((guard: () => void) => guards.push(guard)),
     };
     mocks.appStore.language = "en-US";
     mocks.currentThemeName.value = "deep-space";

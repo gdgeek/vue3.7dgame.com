@@ -70,7 +70,7 @@ test/
 
 ### 环境变量
 - **禁止**在源码中硬编码域名/URL/密钥
-- 统一通过 `src/environment.ts` 读取；构建变量使用 `import.meta.env.VITE_XXX`，容器运行时变量由 `/__env.js` 注入 `window.__ENV__`，优先级见部署指南
+- 统一通过 `import.meta.env.VITE_XXX` 读取
 - 新增变量必须同步到 `.env.development` / `.env.staging` / `.env.production`
 
 ### 组件

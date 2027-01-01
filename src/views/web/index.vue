@@ -1,21 +1,16 @@
 <template>
-  <div
-    class="app-container"
-    :class="{ 'dark-theme': isDark }"
-    @keydown.esc="sidebarVisible = false"
-  >
+  <div class="app-container" :class="{ 'dark-theme': isDark }">
     <!-- 导航栏 -->
     <nav
       class="nav-container"
       :class="{ 'nav-scrolled': scrolled, 'dark-theme': isDark }"
     >
-      <div class="nav-left" :title="siteTitle">
-        <picture class="site-mark"
-          ><img
-            :src="domainStore.icon || '/media/image/logo.gif'"
-            alt="Logo"
-            class="logo"
-        /></picture>
+      <div class="nav-left">
+        <img
+          :src="domainStore.icon || '/media/image/logo.gif'"
+          alt="Logo"
+          class="logo"
+        />
         <RadiantText
           class="company-name"
           :duration="5"
@@ -28,12 +23,6 @@
       <div class="nav-middle" v-if="!isMobile">
         <div
           class="nav-menu-item"
-          role="link"
-          tabindex="0"
-          :aria-current="
-            route.path === item.path.split('?')[0] ? 'page' : undefined
-          "
-          @keydown.enter="select(item)"
           v-for="(item, index) in navMenuItems"
           :key="index"
           @click="select(item)"
@@ -43,17 +32,16 @@
         </div>
       </div>
       <div class="nav-right">
-        <div class="theme-switch" v-if="!isMobile && !isDshStudio">
+        <div class="theme-switch" v-if="!isMobile">
           <el-switch
-            :model-value="isDark"
-            :ariaLabel="t('ui.switchTheme')"
+            v-model="isDark"
             inline-prompt
-            :active-icon="Moon"
-            :inactive-icon="Sunny"
+            active-icon="Moon"
+            inactive-icon="Sunny"
             @change="toggleTheme"
           ></el-switch>
         </div>
-        <div class="lang-select" v-if="!isMobile && !isDshStudio">
+        <div class="lang-select" v-if="!isMobile">
           <LangSelect></LangSelect>
         </div>
         <el-button
@@ -64,17 +52,7 @@
         >
           {{ $t("web.login") }}
         </el-button>
-        <div
-          class="hamburger-menu"
-          v-if="isMobile"
-          role="button"
-          tabindex="0"
-          :aria-label="t('ui.toggleSidebar')"
-          :aria-expanded="sidebarVisible"
-          @keydown.enter="toggleSidebar"
-          @keydown.space.prevent="toggleSidebar"
-          @click="toggleSidebar"
-        >
+        <div class="hamburger-menu" v-if="isMobile" @click="toggleSidebar">
           <el-icon>
             <component :is="sidebarVisible ? Close : Fold"></component>
           </el-icon>
@@ -90,49 +68,35 @@
     ></div>
     <div
       class="sidebar-menu"
-      :inert="!sidebarVisible"
       :class="{ 'sidebar-visible': sidebarVisible, 'dark-theme': isDark }"
       v-if="isMobile"
     >
       <!-- 侧边栏顶部 -->
       <div class="sidebar-header">
-        <picture class="site-mark"
-          ><img
-            :src="domainStore.icon || '/media/image/logo.gif'"
-            alt="Logo"
-            class="sidebar-logo"
-        /></picture>
+        <img
+          :src="domainStore.icon || '/media/image/logo.gif'"
+          alt="Logo"
+          class="sidebar-logo"
+        />
         <span class="sidebar-company-name">{{ siteTitle }}</span>
       </div>
       <div class="sidebar-items">
-        <div v-if="!isDshStudio" class="theme-switch-mobile">
-          <span v-if="!isStandardTheme">{{ t("ui.switchTheme") }}</span>
+        <div class="theme-switch-mobile">
           <el-switch
-            :model-value="isDark"
-            :ariaLabel="t('ui.switchTheme')"
+            v-model="isDark"
             inline-prompt
-            :active-icon="Moon"
-            :inactive-icon="Sunny"
+            active-icon="Moon"
+            inactive-icon="Sunny"
             @change="toggleTheme"
           ></el-switch>
         </div>
-        <div v-if="!isDshStudio" class="lang-select-mobile">
-          <span v-if="!isStandardTheme">{{ t("ui.language") }}</span>
+        <div class="lang-select-mobile">
           <LangSelect></LangSelect>
         </div>
         <div
           v-for="item in navMenuItems"
           :key="item.key"
           class="sidebar-item"
-          role="link"
-          tabindex="0"
-          :aria-current="
-            route.path === item.path.split('?')[0] ? 'page' : undefined
-          "
-          @keydown.enter="
-            select(item);
-            toggleSidebar();
-          "
           @click="
             select(item);
             toggleSidebar();
@@ -140,14 +104,7 @@
         >
           {{ item.label }}
         </div>
-        <div
-          class="sidebar-item"
-          role="button"
-          tabindex="0"
-          @click="openLoginDialog"
-          @keydown.enter="openLoginDialog"
-          @keydown.space.prevent="openLoginDialog"
-        >
+        <div class="sidebar-item" @click="openLoginDialog">
           {{ $t("web.login") }}
         </div>
       </div>
@@ -169,24 +126,19 @@
 </template>
 
 <script setup lang="ts">
-import { isDshStudio } from "@/utils/dshStudio";
-import { Close, Fold, Moon, Sunny } from "@element-plus/icons-vue";
+import { Close, Fold } from "@element-plus/icons-vue";
 import { logger } from "@/utils/logger";
 import "@/assets/font/font.css";
 import { useRouter, useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { isMiniLoginTrialLink } from "@/api/auth/wechatMini";
 import LoginDialog from "@/components/Account/LoginDialog.vue";
 import LangSelect from "@/components/LangSelect/index.vue";
 import { ThemeEnum } from "@/enums/ThemeEnum";
 import { useSettingsStore } from "@/store/modules/settings";
 import { useAppStore } from "@/store/modules/app";
 import { useDomainStore } from "@/store/modules/domain";
-import { useTheme } from "@/composables/useTheme";
-import { isStandardTheme } from "@/composables/themeState";
 import { useAOS } from "@/composables/useAOS";
 import { useSiteTitle } from "@/composables/useSiteTitle";
-import authClient from "@/services/auth/authClient";
 import { debounce } from "@/utils/utilityFunctions";
 import {
   buildHomepageRedirectUrl,
@@ -202,8 +154,7 @@ const settingsStore = useSettingsStore();
 const appStore = useAppStore();
 const domainStore = useDomainStore();
 const siteTitle = useSiteTitle();
-const { setTheme } = useTheme();
-const isDark = computed(() => settingsStore.theme === ThemeEnum.DARK);
+const isDark = ref<boolean>(settingsStore.theme === ThemeEnum.DARK);
 
 defineOptions({
   name: "WebHome",
@@ -234,12 +185,8 @@ const loginDialogRef = ref<LoginDialogExpose | null>(null);
 
 /** 主题切换 */
 const toggleTheme = () => {
-  // 标准主题的官网开关仍只切换官网明暗。其他风格与工作区共享选择。
-  if (isStandardTheme.value) {
-    settingsStore.changeTheme(isDark.value ? ThemeEnum.LIGHT : ThemeEnum.DARK);
-    return;
-  }
-  setTheme(isDark.value ? "modern-blue" : "deep-space");
+  const newTheme = isDark.value ? ThemeEnum.DARK : ThemeEnum.LIGHT;
+  settingsStore.changeTheme(newTheme);
 };
 
 const textColor = computed(() => {
@@ -312,13 +259,7 @@ const handleScroll = () => {
   debouncedSaveScrollPosition();
 };
 
-const viewportWidth = ref(window.innerWidth);
-const isMobile = computed(() => {
-  if (isStandardTheme.value) return viewportWidth.value <= 768;
-  // 为长导航译文预留空间，窄屏使用已有抽屉。
-  const compact = ["en-US", "th-TH", "ja-JP"].includes(appStore.language);
-  return viewportWidth.value <= (compact ? 1080 : 900);
-});
+const isMobile = ref(false);
 const sidebarVisible = ref(false);
 
 const toggleSidebar = () => {
@@ -326,8 +267,7 @@ const toggleSidebar = () => {
 };
 
 const checkMobile = () => {
-  viewportWidth.value = window.innerWidth;
-  if (!isMobile.value) sidebarVisible.value = false;
+  isMobile.value = window.innerWidth <= 768;
 };
 
 const select = (item: { path?: string }) => {
@@ -367,23 +307,8 @@ const scrollToSection = (sectionId: string) => {
 
 // 监听窗口大小变化和滚动事件
 onMounted(() => {
-  const redirect = route.query.redirect;
-  const studioTarget =
-    import.meta.env.VITE_APP_STUDIO_AVAILABLE === "true" &&
-    route.path === "/web/index" &&
-    typeof redirect === "string" &&
-    /^\/studio\/(?:\?|$)/.test(redirect)
-      ? redirect
-      : null;
-  if (studioTarget) {
-    if (authClient.getAccessToken()) {
-      window.location.replace(studioTarget);
-      return;
-    }
-    openLoginDialog();
-  } else if (isMiniLoginTrialLink(route.path, route.query.miniLogin)) {
-    openLoginDialog();
-  } else if (domainStore.homepage && !import.meta.env.DEV) {
+  // 如果设置了 homepage，自动跳转（本地开发环境跳过）
+  if (domainStore.homepage && !import.meta.env.DEV) {
     const homepageUrl = buildHomepageRedirectUrl(
       domainStore.homepage,
       appStore.language

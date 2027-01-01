@@ -242,7 +242,7 @@ export function createSceneReliabilityTools(
     ),
     read(
       "xrugc_get_scene_runtime_diagnostics",
-      "读取当前页面运行预览诊断；区分加载、桥接就绪与运行，不代表线上插件或头显验收。",
+      "读取当前页面 Unity 预览诊断；区分加载、桥接就绪与运行，不代表线上插件或头显验收。",
       () => {
         const state = options.getPreviewStatus();
         return {

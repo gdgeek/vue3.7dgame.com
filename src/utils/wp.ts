@@ -1,7 +1,7 @@
-import axios, { type AxiosError } from "axios";
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 import { useDomainStoreHook } from "@/store/modules/domain";
-import { parseHttpUrl } from "./requestUrl";
 
+// 创建一个 axios 实例
 const service = axios.create({
   baseURL: import.meta.env.DEV
     ? import.meta.env.VITE_APP_DOC_API || ""
@@ -9,28 +9,25 @@ const service = axios.create({
   timeout: 50000,
 });
 
+// 请求拦截器
 service.interceptors.request.use(
-  (config) => {
-    // 公开文档不使用平台登录态，也不继承 Axios 全局默认认证头。
-    config.headers?.delete("Authorization");
-    config.auth = undefined;
-    config.withCredentials = false;
-    config.withXSRFToken = false;
-
+  (config: InternalAxiosRequestConfig) => {
+    // 如果域名配置了 blog 地址，动态覆盖 baseURL
     try {
-      const blog = useDomainStoreHook().blog;
-      if (blog) {
-        const url = parseHttpUrl(blog, window.location.origin);
-        if (url && !url.search && !url.hash) {
-          config.baseURL = `${url.href.replace(/\/+$/, "")}/wp-json/wp/v2/`;
-        }
+      const domainStore = useDomainStoreHook();
+      if (domainStore.blog) {
+        // blog 存的是 WordPress 域名，拼接 WP REST API 路径
+        const blogUrl = domainStore.blog.replace(/\/+$/, "");
+        config.baseURL = `${blogUrl}/wp-json/wp/v2/`;
       }
     } catch {
-      // store 未初始化时使用默认文档地址
+      // store 未初始化时忽略，使用默认 baseURL
     }
     return config;
   },
-  (error) => Promise.reject(error)
+  (error) => {
+    return Promise.reject(error);
+  }
 );
 
 // WordPress provides optional content. Its callers handle missing content locally.

@@ -1,6 +1,4 @@
-import { startupBudget } from "./build/vite-plugin-startup-budget";
 import { appReleasePlugin } from "./build/vite-plugin-app-release";
-import { homePreload } from "./build/vite-plugin-home-preload";
 import vue from "@vitejs/plugin-vue";
 import vueJsx from "@vitejs/plugin-vue-jsx";
 import { UserConfig, ConfigEnv, loadEnv, defineConfig } from "vite";
@@ -17,7 +15,6 @@ import { visualizer } from "rollup-plugin-visualizer";
 import viteCompression from "vite-plugin-compression";
 
 import UnoCSS from "unocss/vite";
-import { existsSync } from "node:fs";
 import { resolve } from "path";
 import { normalizeDevProxyTarget } from "./build/dev-proxy-target";
 import { domainManifestJson } from "./build/vite-plugin-domain-manifest";
@@ -57,10 +54,6 @@ const pathSrc = resolve(__dirname, "src");
 //  https://cn.vitejs.dev/config
 export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
   const env = loadEnv(mode, process.cwd());
-  const studioOrigin = env.VITE_APP_STUDIO_ORIGIN;
-  const studioAvailable =
-    Boolean(studioOrigin) ||
-    existsSync(resolve(__dirname, "public/studio/index.html"));
   const configApiProxyTarget = normalizeDevProxyTarget(
     env.VITE_APP_CONFIG_API_URL || "http://localhost:8088"
   );
@@ -98,13 +91,6 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
       open: false,
       strictPort: true,
       proxy: {
-        ...(studioOrigin
-          ? {
-              "^/studio(?:/|$)": {
-                target: normalizeDevProxyTarget(studioOrigin),
-              },
-            }
-          : {}),
         ...(env.VITE_APP_API_URL
           ? {
               /** 代理前缀为 /dev-api 的请求  */
@@ -114,16 +100,6 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
                 target: env.VITE_APP_API_URL,
                 rewrite: (path) =>
                   path.replace(new RegExp("^" + env.VITE_APP_API_URL), ""),
-              },
-            }
-          : {}),
-        // Local browser pairing POSTs must preserve the page's Origin.
-        ...(env.VITE_APP_API_URL === "http://localhost:8081"
-          ? {
-              "/api/v1/wechat/mini/": {
-                target: env.VITE_APP_API_URL,
-                changeOrigin: false,
-                rewrite: (path: string) => path.slice("/api".length),
               },
             }
           : {}),
@@ -156,8 +132,6 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
     },
     plugins: [
       appReleasePlugin(__APP_INFO__.buildTimestamp),
-      startupBudget(),
-      homePreload(),
       vue(),
       // jsx、tsx语法支持
       vueJsx(),
@@ -172,7 +146,7 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
         imports: ["vue", "@vueuse/core", "pinia", "vue-router", "vue-i18n"],
         resolvers: [
           // 自动导入 Element Plus 相关函数，如：ElMessage, ElMessageBox... (带样式)
-          ElementPlusResolver({ importStyle: false }),
+          ElementPlusResolver(),
           // 自动导入图标组件
           IconsResolver({}),
         ],
@@ -191,29 +165,24 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
       }),
       Components({
         resolvers: [
-          // main.ts 统一引入 Element Plus 样式，组件按路由加载，避免每个页面重复下载 CSS。
-          ElementPlusResolver({ importStyle: false }),
+          // 自动导入 Element Plus 组件
+          ElementPlusResolver(),
           // 自动注册图标组件
           IconsResolver({
             // element-plus图标库，其他图标库 https://icon-sets.iconify.design/
             enabledCollections: ["ep"],
           }),
         ],
-        // Keep legacy global names stable. The navbar imports its own
-        // Breadcrumb explicitly, as must callers of the person avatar.
-        globs: [
-          "src/**/components/**/*.vue",
-          "!src/components/MrPP/Person/Id2Image.vue",
-          "!src/layout/components/NavBar/components/Breadcrumb.vue",
-        ],
+        // 指定自定义组件位置(默认:src/components)
+        dirs: ["src/components", "src/**/components"],
         // 指定自动导入组件TS类型声明文件路径 (false:关闭自动生成)
         dts: false,
         // dts: "src/typings/components.d.ts",
       }),
       Icons({
         compiler: "vue3",
-        // Icon collections are pinned by pnpm-lock.yaml.
-        autoInstall: false,
+        // 自动安装图标库
+        autoInstall: true,
       }),
       createSvgIconsPlugin({
         // 指定需要缓存的图标文件夹
@@ -224,13 +193,12 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
       VueDevTools({
         openInEditorHost: `http://localhost:${env.VITE_APP_PORT}`,
       }),
-      process.env.ANALYZE === "true" &&
-        visualizer({
-          open: false,
-          gzipSize: true,
-          brotliSize: true,
-          filename: "stats.html",
-        }),
+      visualizer({
+        open: true,
+        gzipSize: true,
+        brotliSize: true,
+        filename: "stats.html",
+      }),
       viteCompression({
         verbose: true,
         disable: false,
@@ -245,10 +213,7 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
     ],
     // 预加载项目必需的组件
     optimizeDeps: {
-      // Fengari reads this Node environment setting even in browser workers.
-      esbuildOptions: { define: { "process.env.FENGARICONF": "undefined" } },
       include: [
-        "fengari",
         "vue",
         "vue-router",
         "pinia",
@@ -266,24 +231,35 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
     },
     // 构建配置
     build: {
-      chunkSizeWarningLimit: 750,
+      chunkSizeWarningLimit: 4000, // 消除打包大小超过500kb警告
       minify: "esbuild",
       commonjsOptions: {
         include: [/node_modules/],
         transformMixedEsModules: true,
       },
       rollupOptions: {
-        input:
-          env.VITE_WEBXR_PREVIEW === "true" || mode === "development"
-            ? ["index.html", "webxr.html"]
-            : "index.html",
         output: {
           // 手动分割第三方库到独立 chunk
           manualChunks: {
             // Vue 核心
             "vue-core": ["vue", "vue-router", "pinia", "vue-i18n"],
-            // 解码器仅随 3D 功能加载。录入页、弹窗等由 Rollup 按实际依赖拆分。
+            // Element Plus 组件库
+            "element-plus": ["element-plus"],
+            // 3D 相关
             three: ["three"],
+            // 代码编辑器
+            codemirror: [
+              "codemirror",
+              "@codemirror/lang-javascript",
+              "@codemirror/lang-json",
+              "@codemirror/lint",
+              "@codemirror/theme-one-dark",
+              "vue-codemirror",
+            ],
+            // JSON Schema 编辑器（仅在 phototype/edit 中使用）
+            "json-schema-editor": ["json-schema-editor-vue3"],
+            // AOS 动画库（仅 web/ 使用，独立 chunk 避免重复打包）
+            aos: ["aos"],
             // FontAwesome 图标
             fontawesome: [
               "@fortawesome/fontawesome-svg-core",
@@ -313,12 +289,6 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
       },
     },
     define: {
-      "import.meta.env.VITE_WEBXR_OFFLINE_ZH": JSON.stringify(
-        env.VITE_WEBXR_OFFLINE_ZH === "true" ? "true" : "false"
-      ),
-      "import.meta.env.VITE_APP_STUDIO_AVAILABLE": JSON.stringify(
-        String(studioAvailable)
-      ),
       __APP_INFO__: JSON.stringify(__APP_INFO__),
       __APP_VERSION__: JSON.stringify(buildVersion()),
       __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: false,

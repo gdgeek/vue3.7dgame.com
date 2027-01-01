@@ -120,7 +120,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             BUILD_MODE=production
-            VITE_WEBXR_PREVIEW=${{ github.ref == 'refs/heads/develop' }}
             UNITY_PREVIOUS_IMAGE=${{ vars.UNITY_PREVIOUS_IMAGE || 'hkccr.ccs.tencentyun.com/gdgeek/vue3@sha256:43db003cbbf69688a85a44d94ca3daee8ebe8483f11c2ab1734ba2e4006fe7d1' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

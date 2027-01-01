@@ -7,13 +7,13 @@
           <span class="project_title">{{ siteTitle }}</span>
         </RouterLink>
         <div class="link" style="margin-left: 250px"></div>
-        <div v-if="!isDshStudio" class="header-right">
+        <div class="header-right">
           <div class="top-bar">
             <el-switch
               v-model="isDark"
               inline-prompt
-              :active-icon="Moon"
-              :inactive-icon="Sunny"
+              active-icon="Moon"
+              inactive-icon="Sunny"
               @change="toggleTheme"
             ></el-switch>
             <lang-select
@@ -73,13 +73,13 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <div v-if="!isDshStudio" class="header-right">
+        <div class="header-right">
           <div :class="['top-bar', { mobile: isMobile }]">
             <el-switch
               v-model="isDark"
               inline-prompt
-              :active-icon="Moon"
-              :inactive-icon="Sunny"
+              active-icon="Moon"
+              inactive-icon="Sunny"
               @change="toggleTheme"
             ></el-switch>
             <lang-select
@@ -126,8 +126,6 @@
 </template>
 
 <script setup lang="ts">
-import { isDshStudio } from "@/utils/dshStudio";
-import { Moon, Sunny } from "@element-plus/icons-vue";
 import "@/assets/font/font.css";
 import { useRouter, useRoute } from "vue-router";
 

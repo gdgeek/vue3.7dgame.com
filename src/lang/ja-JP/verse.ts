@@ -3,10 +3,6 @@ export default {
   verse: {
     toolbar: {
       run: "実行",
-      webxr: "WebXR を実行",
-      webxrLoadFailed: "WebXR シーンを読み込めません。再試行してください。",
-      webxrAssetDenied:
-        "許可されていないリソース URL があるため、WebXR テストを開始できません。",
       versions: "バージョン",
       history: "履歴",
       script: "スクリプト",

@@ -1,52 +1,24 @@
 <template>
   <div
-    v-if="wechatLoginEnabled || miniEnabled"
+    v-if="wechatLoginEnabled"
     class="wechat-container"
     :class="{ 'dark-theme': isDark }"
   >
     <el-button
-      v-if="wechatLoginEnabled"
       class="wechat-login-button"
       :loading="isFetchingQrcode"
-      :disabled="isFetchingQrcode || isLoginFinalizing || miniOpen"
+      :disabled="isFetchingQrcode || isLoginFinalizing"
       @click="login"
     >
       <el-icon class="wechat-icon">
         <ChatRound></ChatRound>
       </el-icon>
-      <span>{{ t("login.officialLogin") }}</span>
+      <span>{{ t("login.register") }}</span>
     </el-button>
 
-    <el-button
-      v-if="miniEnabled"
-      class="wechat-login-button mini-login-button"
-      :disabled="
-        isFetchingQrcode || isLoginFinalizing || dialogVisible || miniOpen
-      "
-      @click="openMiniLogin"
-    >
-      {{
-        t(
-          registrationEnabled ? "login.miniSignInOrRegister" : "login.miniLogin"
-        )
-      }}
-    </el-button>
-    <p v-if="registrationClosed" class="mini-unavailable" role="status">
-      {{ t("login.miniRegistrationClosed") }}
-    </p>
-    <p v-if="miniUnavailable" class="mini-unavailable" role="alert">
-      {{ t("login.miniUnavailable") }}
-    </p>
-    <WechatMiniDialog
-      v-if="miniEnabled && miniOpen"
-      :official-enabled="wechatLoginEnabled"
-      @close="miniOpen = false"
-      @unavailable="showMiniUnavailable"
-    ></WechatMiniDialog>
     <el-dialog
-      v-if="wechatLoginEnabled"
       v-model="dialogVisible"
-      :title="t('login.officialLogin')"
+      :title="t('login.register')"
       width="340px"
       class="qrcode-dialog"
       :class="{ 'dark-theme': isDark }"
@@ -104,17 +76,14 @@
 
 <script setup lang="ts">
 import { ChatRound, Loading } from "@element-plus/icons-vue";
-import { miniBindingEnabled, miniLoginEnabled } from "@/api/auth/wechatMini";
-import WechatMiniDialog from "./WechatMiniDialog.vue";
+import { logger } from "@/utils/logger";
 import { useUserStore } from "@/store";
 import Qrcode from "./Qrcode.vue";
 import { getQrcode, refresh } from "@/api/auth/wechat";
 import { useSettingsStore } from "@/store/modules/settings";
 import { useDomainStore } from "@/store/modules/domain";
 import { ThemeEnum } from "@/enums/ThemeEnum";
-import { useRouter, useRoute } from "vue-router";
-import authClient from "@/services/auth/authClient";
-import { afterSignIn } from "@/services/auth/signInTarget";
+import { useRouter, LocationQuery, useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
 import env from "@/environment";
 
@@ -130,31 +99,11 @@ const isDark = computed(() => settingsStore.theme === ThemeEnum.DARK);
 const wechatLoginEnabled = computed(() =>
   env.featureEnabled("wechatLogin", env.deploymentMode() !== "local")
 );
-const miniEnabled = computed(miniLoginEnabled);
-const registrationEnabled = computed(miniBindingEnabled);
-const registrationClosed = ref(false);
-const miniOpen = ref(false);
-const miniUnavailable = ref(false);
-
-function openMiniLogin() {
-  registrationClosed.value = false;
-  miniUnavailable.value = false;
-  miniOpen.value = true;
-}
-
-function showMiniUnavailable() {
-  miniOpen.value = false;
-  miniUnavailable.value = true;
-}
-
 const dialogVisible = ref(false);
 const isScanning = ref(false);
 const scanProgress = ref(0);
 const isFetchingQrcode = ref(false);
 const isLoginFinalizing = ref(false);
-let unmounted = false;
-let refreshing = false;
-let assertCurrentScan: (() => void) | undefined;
 let intervalId: NodeJS.Timeout | string | number | undefined = undefined;
 let progressInterval: NodeJS.Timeout | undefined = undefined;
 
@@ -167,6 +116,23 @@ const qrOptions = computed(() => ({
     light: "#ffffff00", // 透明背景
   },
 }));
+
+const parseRedirect = (): {
+  path: string;
+  queryParams: Record<string, string>;
+} => {
+  const query: LocationQuery = route.query;
+  const redirect = (query.redirect as string) ?? "/home/index";
+  const url = new URL(redirect, window.location.origin);
+  const path = url.pathname;
+  const queryParams: Record<string, string> = {};
+
+  url.searchParams.forEach((value, key) => {
+    queryParams[key] = value;
+  });
+
+  return { path, queryParams };
+};
 
 const clearPollingTimers = () => {
   if (intervalId) {
@@ -182,30 +148,19 @@ const clearPollingTimers = () => {
 
 const close = () => {
   clearPollingTimers();
-  token = null;
-  assertCurrentScan = undefined;
+
   dialogVisible.value = false;
   isScanning.value = false;
   scanProgress.value = 0;
 };
 
 const fetchRefresh = async () => {
-  if (isLoginFinalizing.value || refreshing || !dialogVisible.value) {
+  if (isLoginFinalizing.value) {
     return;
   }
 
-  refreshing = true;
   try {
-    const requested = token;
-    const response = await refresh(requested);
-    if (requested !== token || !dialogVisible.value || isLoginFinalizing.value)
-      return;
-    try {
-      assertCurrentScan?.();
-    } catch {
-      close();
-      return;
-    }
+    const response = await refresh(token);
     if (response.data.success) {
       clearPollingTimers();
       isScanning.value = true;
@@ -216,57 +171,43 @@ const fetchRefresh = async () => {
         dialogVisible.value = false;
 
         if (response.data.message === "signup") {
-          // The official account scan cannot authorize a Mini Program registration.
-          token = null;
-          if (registrationEnabled.value) openMiniLogin();
-          else registrationClosed.value = true;
+          await router.push({
+            path: "/site/register",
+            query: { token: response.data.token },
+          });
         } else if (response.data.message === "signin") {
           await userStore.loginByWechat({ token: response.data.token });
-          const session = authClient.getSessionVersion();
-          const target = await afterSignIn(route.query.redirect, () =>
-            userStore.getUserInfo()
-          );
-          if (unmounted || session !== authClient.getSessionVersion()) return;
-          if (target) await router.push(target);
-          else ElMessage.error(t("login.profileInvalid"));
+          await userStore.getUserInfo();
+
+          const { path, queryParams } = parseRedirect();
+          await router.push({ path: path, query: queryParams });
         }
-      } catch {
+      } catch (error) {
+        logger.error("微信登录处理错误:", error);
         ElMessage.error(t("login.loginFailed"));
       } finally {
         isLoginFinalizing.value = false;
       }
     }
-  } catch {
-    // The next poll can recover without logging the scan token.
-  } finally {
-    refreshing = false;
+  } catch (error) {
+    logger.error("微信登录刷新错误:", error);
   }
 };
 
 onUnmounted(() => {
-  unmounted = true;
-  close();
+  clearPollingTimers();
   isLoginFinalizing.value = false;
 });
 
 let token: string | null = null;
 
 const login = async function () {
-  if (
-    !wechatLoginEnabled.value ||
-    miniOpen.value ||
-    isFetchingQrcode.value ||
-    isLoginFinalizing.value ||
-    dialogVisible.value
-  ) {
+  if (!wechatLoginEnabled.value) {
     return;
   }
   try {
-    registrationClosed.value = false;
     isFetchingQrcode.value = true;
-    assertCurrentScan = authClient.beginSignIn();
     const ret = await getQrcode();
-    if (unmounted) return;
     url.value = ret.data.qrcode.url;
     token = ret.data.token;
     dialogVisible.value = true;
@@ -284,7 +225,8 @@ const login = async function () {
 
     // 启动轮询检查登录状态
     intervalId = setInterval(fetchRefresh, 3000);
-  } catch {
+  } catch (error) {
+    logger.error("获取微信二维码失败:", error);
     ElMessage.error(t("login.qrcodeFetchFailed"));
   } finally {
     isFetchingQrcode.value = false;
@@ -297,22 +239,12 @@ const login = async function () {
   width: 100%;
 }
 
-.mini-unavailable {
-  margin: 8px 0 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--el-color-danger);
-}
-
 .wechat-login-button {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
-  min-height: 42px;
-  height: auto;
-  line-height: 1.4;
-  white-space: normal;
+  height: 42px;
   font-size: 16px;
   font-weight: 500;
   color: white;
@@ -335,13 +267,6 @@ const login = async function () {
   &:active {
     transform: translateY(0);
   }
-}
-
-.wechat-login-button + .mini-login-button {
-  margin: 10px 0 0;
-  color: var(--el-text-color-primary);
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color);
 }
 
 .qrcode-dialog {

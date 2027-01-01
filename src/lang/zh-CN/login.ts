@@ -1,12 +1,7 @@
 // 登录页面国际化
 export default {
   login: {
-    officialLogin: "微信公众号登录",
-    miniSignInOrRegister: "微信小程序登录或注册",
-    miniRegistrationGuide:
-      "用微信扫码，在手机上核对域名和六位确认码。确认后，若微信尚未关联账号，请选择“注册新账号”。",
-    miniRegistrationClosed:
-      "新账号需通过微信小程序注册。本站暂未开放注册，已有账号可直接登录。如需新账号，请联系管理员。",
+    register: "平台注册/登录",
     h1: "欢迎！",
     h4: "准备好出发了么？",
     registerHeroTitle: "开启混合现实创作",
@@ -16,6 +11,7 @@ export default {
     registerFeatureWorkspace: "空间编程",
     registerFeatureAssets: "3D 构建",
     registerFeaturePlugins: "实时协作",
+    registerFormHint: "填写以下信息，开启你的创作之旅",
     registerSecurityHint:
       "我们会对你的账号进行加密保护，并严格保护你的隐私安全。",
     username: "用户名",
@@ -24,46 +20,7 @@ export default {
     showPassword: "显示密码",
     hidePassword: "隐藏密码",
     login: "登录",
-    miniLogin: "微信小程序登录",
-    miniScanTip: "用微信扫码打开「不加班AR打卡平台」小程序。",
-    miniScanned: "已扫码，请在手机上确认登录。",
-    miniVerify: "请核对手机上的域名和六位确认码，完全一致后再确认。",
-    miniCancelled: "已在手机上取消登录。请刷新二维码后重新扫码。",
-    miniFallback:
-      "暂时无法匹配原账号，请返回并使用公众号扫码或原账号密码登录。",
-    miniFallbackAccount: "暂时无法匹配原账号，请返回并使用原账号密码登录。",
-    miniBindFallback: "此微信尚未绑定开发站账号。",
-    miniBindExistingOnly:
-      "此微信已通过公众号关联账号。请输入原用户名和密码，绑定并登录。",
-    miniBind: "绑定已有账号",
-    miniBindPassword: "原账号密码",
-    miniBindConsent:
-      "请确认刚才扫码的是你本人的微信。绑定后，可用此微信扫码登录这个账号。",
-    miniBindConfirm: "绑定并登录",
-    miniBindFailed: "未能绑定，请核对用户名和密码，或使用密码登录。",
-    miniBindOwnerMismatch:
-      "此账号与微信原来关联的开发站账号不符。请改用原账号的用户名和密码。",
-    miniBindConflict: "此微信与当前账号无法绑定。请先登录原账号核实绑定情况。",
-    miniBindWaitRescan: "尝试次数过多。请在 {seconds} 秒后重新扫码。",
-    miniBindWait: "尝试次数过多。请在 {seconds} 秒后重新提交，无需再次扫码。",
-    miniBindLimited: "暂时无法提交，服务未返回可重试时间。请稍后重新扫码。",
-    miniRegister: "注册新账号",
-    miniNewUsername: "新用户名",
-    miniRegisterConsent:
-      "请确认刚才扫码的是你本人的微信。注册后会绑定此微信并自动登录，今后可扫码登录。",
-    miniRegisterConfirm: "注册、绑定并登录",
-    miniRegisterConflict:
-      "未能注册并绑定。请换一个用户名，或选择绑定已有账号。",
-    miniRegisterRejected:
-      "注册未完成。请检查用户名是否已被使用、密码是否符合要求，或切换到绑定已有账号。",
-    miniUnavailable: "未能核实微信授权或账号归属。请使用账号密码登录。",
-    miniBindInvalidUser: "请输入有效的用户名，最多 255 个字符。",
-    miniBindUncertain:
-      "暂时无法确认是否成功。请先用刚才的用户名和密码登录，避免重复操作。",
-    miniPasswordLogin: "返回密码登录",
     loginCode: "登录码",
-    loginCodeLoading: "正在生成登录码…",
-    loginCodeFailed: "未能生成登录码，请重试。",
     scanTip: "请使用平板扫描二维码登录",
     loginCodeUsed: "登录码已使用，请刷新二维码",
     loginCodeExpired: "登录码已失效，请刷新二维码",
@@ -94,11 +51,6 @@ export default {
     success: "登录成功",
     error: "表单检验未通过",
     invalidCredentials: "用户名或密码错误",
-    homeProfileRetryHint: "请检查网络连接后重试，无需刷新页面。",
-    profileUnavailable: "暂时无法加载账号资料",
-    retryProfileHint:
-      "网络恢复后将自动重试。你也可以手动重试，继续打开原来的页面。",
-    profileInvalid: "无法确认账号资料，请重新登录。",
     loginFailed: "登录失败，请稍后重试",
     createAccount: "创建新账号",
     repassword: "确认密码",

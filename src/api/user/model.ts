@@ -12,8 +12,6 @@ export type _UserDataType = {
 export type UploadFileType = {
   md5: string;
   particleType?: string;
-  size?: number;
-  type?: string;
   url: string;
   filename: string;
   key: string;

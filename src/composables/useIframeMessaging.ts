@@ -72,8 +72,5 @@ export function useIframeMessaging(
     sendRequest,
     pendingRequests,
     getHostSessionId,
-    resumeHostSession: (session: string) => {
-      hostSessionId = session;
-    },
   };
 }

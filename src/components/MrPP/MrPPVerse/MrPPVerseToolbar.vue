@@ -15,15 +15,15 @@
         v-if="saveable"
         type="success"
         size="small"
-        :icon="EditIcon"
+        icon="Edit"
         @click="changedWindow"
       ></el-button>
       <el-button
         v-if="deleteable"
         type="danger"
         size="small"
-        :icon="Delete"
-        :loading-icon="Eleme"
+        icon="delete"
+        loading-icon="Eleme"
         :loading="deleteLoading"
         @click="deletedWindow"
       ></el-button>
@@ -33,7 +33,6 @@
 </template>
 
 <script setup lang="ts">
-import { Delete, Edit as EditIcon, Eleme } from "@element-plus/icons-vue";
 import { logger } from "@/utils/logger";
 import { useI18n } from "vue-i18n";
 import { ElMessage, ElMessageBox } from "element-plus";

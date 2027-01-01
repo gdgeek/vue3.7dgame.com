@@ -6,23 +6,6 @@ import type { RouteRecordRaw } from "vue-router";
 
 export const publicRoutes: RouteRecordRaw[] = [
   {
-    path: "/internal/studio-data",
-    meta: { hidden: true, private: true },
-    component: () => import("@/views/studio/DataBridge.vue"),
-  },
-  {
-    path: "/studio/",
-    meta: { hidden: true, private: true },
-    beforeEnter: (to, from) => {
-      if (from.matched.length) {
-        window.location.assign(to.fullPath);
-        return false;
-      }
-      return "/home/index";
-    },
-    component: () => import("@/views/studio/DataBridge.vue"),
-  },
-  {
     path: "/web",
     meta: { hidden: true, private: true },
     component: () => import("@/views/web/index.vue"),
@@ -70,11 +53,6 @@ export const publicRoutes: RouteRecordRaw[] = [
       },
       {
         path: "/site/register",
-        // Discard old WeChat scan tokens, invite codes and redirect targets.
-        beforeEnter: (to) =>
-          to.hash || Object.keys(to.query).length
-            ? { path: "/site/register", query: {}, hash: "", replace: true }
-            : true,
         component: () => import("@/views/site/register/index.vue"),
       },
     ],

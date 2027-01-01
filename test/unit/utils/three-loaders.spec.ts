@@ -9,7 +9,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 // ---------------------------------------------------------------------------
 const mockSetDRACO = vi.hoisted(() => vi.fn());
 const mockSetKTX2 = vi.hoisted(() => vi.fn());
-const mockDracoDispose = vi.hoisted(() => vi.fn());
 const mockDRACOSetPath = vi.hoisted(() => vi.fn());
 const mockKTX2SetPath = vi.hoisted(() => vi.fn());
 const mockDetectSupport = vi.hoisted(() => vi.fn().mockReturnThis());
@@ -38,7 +37,6 @@ vi.mock("three/examples/jsm/loaders/GLTFLoader.js", () => ({
 vi.mock("three/examples/jsm/loaders/DRACOLoader.js", () => ({
   DRACOLoader: vi.fn(() => ({
     setDecoderPath: mockDRACOSetPath,
-    dispose: mockDracoDispose,
   })),
 }));
 
@@ -90,31 +88,6 @@ describe("getConfiguredGLTFLoader()", () => {
     const { getConfiguredGLTFLoader } = await import("@/lib/three/loaders");
     getConfiguredGLTFLoader();
     expect(mockSetKTX2).toHaveBeenCalledTimes(1);
-  });
-
-  it("shares workers and frees both pools exactly once at shutdown", async () => {
-    const { getConfiguredGLTFLoader } = await import("@/lib/three/loaders");
-    const { disposeModelDecoders } = await import("@/lib/three/decoderPool");
-    getConfiguredGLTFLoader();
-    getConfiguredGLTFLoader();
-    expect(mockDRACOSetPath).toHaveBeenCalledTimes(1);
-    disposeModelDecoders();
-    disposeModelDecoders();
-    expect(mockDracoDispose).toHaveBeenCalledTimes(1);
-    expect(mockKTX2Dispose).toHaveBeenCalledTimes(1);
-    getConfiguredGLTFLoader();
-    expect(mockDRACOSetPath).toHaveBeenCalledTimes(2);
-    expect(mockKTX2SetPath).toHaveBeenCalledTimes(2);
-  });
-
-  it("releases the temporary GL context even if support detection fails", async () => {
-    mockDetectSupport.mockImplementationOnce(() => {
-      throw new Error("no WebGL");
-    });
-    const { getConfiguredGLTFLoader } = await import("@/lib/three/loaders");
-    getConfiguredGLTFLoader();
-    expect(mockRendererDispose).toHaveBeenCalledOnce();
-    expect(mockForceContextLoss).toHaveBeenCalledOnce();
   });
 
   it("creates a new GLTFLoader on every call", async () => {

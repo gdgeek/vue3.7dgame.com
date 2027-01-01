@@ -3,13 +3,6 @@ import { NavigationGuardNext, RouteLocationNormalized } from "vue-router";
 import NProgress from "@/utils/nprogress";
 import { useRouter } from "@/router";
 import authClient from "@/services/auth/authClient";
-import { isTransientProfileError } from "@/services/auth/profileRead";
-import {
-  afterSignIn,
-  clearPendingSignIn,
-  hasPendingSignIn,
-  profileRecoveryRoute,
-} from "@/services/auth/signInTarget";
 const router = useRouter();
 import { useUserStore } from "@/store";
 import { useDomainStore } from "@/store/modules/domain";
@@ -17,10 +10,6 @@ import {
   canViewOrganizationScenes,
   type OrganizationSceneUser,
 } from "@/utils/organizationSceneAccess";
-import {
-  PHOTOTYPE_CAPABILITY,
-  PHOTOTYPE_PLUGIN_ID,
-} from "@/plugin-system/utils/phototype";
 
 type RouteAccessUser =
   | (NonNullable<OrganizationSceneUser> & {
@@ -63,12 +52,8 @@ export function hasRouteCapabilityAccess(
 }
 
 export function setupPermission() {
-  // Only the first navigation of a new document may resume an interrupted
-  // login. A normal visit to a public URL with ?redirect never opts in.
-  let resumeSignIn = hasPendingSignIn();
   // 白名单路由
   const whiteList = [
-    "/internal/studio-data",
     "/site/login",
     "/sso",
     "/site/register",
@@ -95,30 +80,9 @@ export function setupPermission() {
 
   router.beforeEach(async (to, from, next) => {
     NProgress.start(); //开始进度条
-    const resume = resumeSignIn;
-    resumeSignIn = false;
+
+    // next({ path: "/404" });
     if (authClient.getAccessToken()) {
-      if (
-        resume &&
-        to.path === window.location.pathname &&
-        (to.path === "/site/login" ||
-          to.path === "/site/register" ||
-          to.path.startsWith("/web/"))
-      ) {
-        const version = authClient.getSessionVersion();
-        // The retired registration page never accepts legacy redirect inputs.
-        const redirect =
-          to.path === "/site/register" ? undefined : to.query.redirect;
-        const target = await afterSignIn(redirect, () =>
-          useUserStore().getUserInfo()
-        ).catch(() => undefined);
-        // A marker authorizes no route. The replacement navigation still
-        // passes through capability, organization and plugin access checks.
-        if (version !== authClient.getSessionVersion()) next(false);
-        else next(target ?? "/401");
-        NProgress.done();
-        return;
-      }
       // 判断是否有token
       if (to.path === "/site/login") {
         // 如果已登录，跳转到首页
@@ -129,15 +93,6 @@ export function setupPermission() {
           //   alert(JSON.stringify(to));
           next(from.name ? { name: from.name } : "/404");
         } else {
-          const sessionVersion = authClient.getSessionVersion();
-          // 旧守卫不能放行原有路由，也不能把新会话带到错误页。
-          const cancelIfSessionChanged = () => {
-            if (authClient.getSessionVersion() === sessionVersion) return false;
-            next(false);
-            NProgress.done();
-            return true;
-          };
-
           const limitedResource = /^\/resource\/(voxel|subtitle)(\/|$)/i.exec(
             to.path
           );
@@ -147,12 +102,10 @@ export function setupPermission() {
               // defaultInfo 可能只是 Cookie 品牌缓存，必须等本次配置请求完成。
               await domainStore.fetchDefaultInfo();
             } catch {
-              if (cancelIfSessionChanged()) return;
               next("/404");
               NProgress.done();
               return;
             }
-            if (cancelIfSessionChanged()) return;
             const enabled =
               limitedResource[1].toLowerCase() === "voxel"
                 ? domainStore.voxelEnabled
@@ -180,37 +133,25 @@ export function setupPermission() {
               )
             : [];
 
-          const protectedPage =
+          if (
             requiredCapabilities.length > 0 ||
             requiredRoles.length > 0 ||
-            to.meta.requiresOrganization === true;
-
-          // Redirect routes do not run their own guards. Preserve the existing
-          // phototype capability on direct plugin URLs and legacy bookmarks.
-          if (to.params.pluginId === PHOTOTYPE_PLUGIN_ID) {
-            requiredCapabilities.push(PHOTOTYPE_CAPABILITY);
-          }
-
-          if (protectedPage || requiredCapabilities.length) {
+            to.meta.requiresOrganization === true
+          ) {
             const userStore = useUserStore();
-            // Native protected pages must re-read current roles. In the iframe
-            // host this is only an early denial: usePluginRoute checks the live
-            // plugin session before mounting, including after a role change.
-            let userInfo = protectedPage ? null : userStore.userInfo;
-            try {
-              userInfo ??= (await userStore.getUserInfo()) ?? null;
-            } catch (error) {
-              if (cancelIfSessionChanged()) return;
-              next(
-                isTransientProfileError(error)
-                  ? profileRecoveryRoute(to.fullPath)
-                  : "/401"
-              );
-              NProgress.done();
-              return;
+            let userInfo = userStore.userInfo;
+
+            if (!userInfo && typeof userStore.getUserInfo === "function") {
+              try {
+                const loadedUserInfo = await userStore.getUserInfo();
+                if (loadedUserInfo) userInfo = loadedUserInfo;
+              } catch {
+                next("/401");
+                NProgress.done();
+                return;
+              }
             }
 
-            if (cancelIfSessionChanged()) return;
             const hasAccess =
               requiredCapabilities.length > 0
                 ? hasRouteCapabilityAccess(userInfo, requiredCapabilities)
@@ -263,9 +204,6 @@ export function setupPermission() {
     }
   });
 
-  // Keep the marker until lazy route imports have succeeded. Clear it on
-  // the source entry before a push creates the next history entry.
-  router.beforeResolve(() => clearPendingSignIn());
   router.afterEach(() => {
     NProgress.done();
   });
@@ -276,8 +214,9 @@ function redirectToLogin(
   to: RouteLocationNormalized,
   next: NavigationGuardNext
 ) {
-  // Vue Router already encoded nested plugin links, repeated keys and hashes.
-  const redirect = to.fullPath;
+  const params = new URLSearchParams(to.query as Record<string, string>);
+  const queryString = params.toString();
+  const redirect = queryString ? `${to.path}?${queryString}` : to.path;
   next(`/web/index?redirect=${encodeURIComponent(redirect)}`);
 }
 

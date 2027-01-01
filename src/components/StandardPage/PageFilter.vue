@@ -1,71 +1,43 @@
 <template>
   <el-popover
-    ref="popover"
-    :persistent="false"
-    :hide-after="0"
-    v-bind="{ role: 'dialog' }"
     placement="bottom-start"
     :width="220"
     trigger="click"
     popper-class="page-filter-popper"
-    @before-enter="dropdownVisible = true"
-    @before-leave="dropdownVisible = false"
+    @show="handleShow"
+    @hide="handleHide"
   >
     <template #reference>
-      <button
-        type="button"
-        ref="trigger"
+      <div
         class="filter-trigger"
-        aria-haspopup="dialog"
-        :aria-expanded="dropdownVisible"
-        @keydown.tab="enterOptions"
-        @keydown.esc="closeFromKeyboard"
         :class="{ 'is-active': dropdownVisible || selectedCount > 0 }"
       >
-        <ThemeIcon
-          v-if="icon === 'filter'"
-          name="filter"
-          class="filter-icon"
-        ></ThemeIcon>
         <font-awesome-icon
-          v-else
           :icon="['fas', icon]"
           class="filter-icon"
         ></font-awesome-icon>
         <span class="filter-label">
           {{ displayLabel }}
         </span>
-        <ThemeIcon
-          name="chevron-down"
+        <font-awesome-icon
+          :icon="['fas', 'chevron-down']"
           class="filter-arrow"
           :class="{ 'is-open': dropdownVisible }"
-        ></ThemeIcon>
-      </button>
+        ></font-awesome-icon>
+      </div>
     </template>
 
     <!-- Popover Content -->
-    <div
-      ref="panel"
-      class="filter-content"
-      :aria-label="displayLabel"
-      role="group"
-      @keydown.tab="leaveOptions"
-      @keydown.esc="closeFromKeyboard"
-    >
+    <div class="filter-content">
       <el-scrollbar max-height="320px">
         <div class="filter-list">
-          <span v-if="!options.length" class="filter-empty">{{
-            t("common.noData")
-          }}</span>
-          <button
+          <div
             v-for="opt in options"
-            type="button"
-            :aria-pressed="isChecked(opt.value)"
             :key="opt.value"
             class="filter-item"
             @click="toggleOption(opt.value)"
           >
-            <span
+            <div
               class="filter-checkbox"
               :class="{ 'is-checked': isChecked(opt.value) }"
             >
@@ -74,29 +46,22 @@
                 :icon="['fas', 'check']"
                 class="check-icon"
               ></font-awesome-icon>
-            </span>
+            </div>
             <span class="filter-item-label">{{ opt.label }}</span>
-          </button>
+          </div>
         </div>
       </el-scrollbar>
 
       <!-- Clear Button (only show when has selection) -->
       <div v-if="selectedCount > 0" class="filter-footer">
-        <button type="button" class="clear-btn" @click="clearSelection">
-          {{ t("ui.clearFilters") }}
-        </button>
+        <button class="clear-btn" @click="clearSelection">清除筛选</button>
       </div>
     </div>
   </el-popover>
 </template>
 
 <script setup lang="ts">
-import ThemeIcon from "@/components/ThemeIcon.vue";
 import { ref, computed, watch } from "vue";
-
-import { useI18n } from "vue-i18n";
-
-const { t } = useI18n();
 
 interface FilterOption {
   label: string;
@@ -115,6 +80,7 @@ const props = withDefaults(
     modelValue: () => [],
     options: () => [],
     icon: "filter",
+    placeholder: "筛选",
   }
 );
 
@@ -124,9 +90,6 @@ const emit = defineEmits<{
 }>();
 
 const dropdownVisible = ref(false);
-const popover = ref<{ hide: () => void }>();
-const trigger = ref<HTMLButtonElement>();
-const panel = ref<HTMLDivElement>();
 const internalValue = ref<(string | number)[]>([]);
 
 watch(
@@ -141,9 +104,9 @@ const selectedCount = computed(() => internalValue.value.length);
 
 const displayLabel = computed(() => {
   if (selectedCount.value > 0) {
-    return `${props.label || props.placeholder || t("ui.filter")} (${selectedCount.value})`;
+    return `${props.label || props.placeholder} (${selectedCount.value})`;
   }
-  return props.label || props.placeholder || t("ui.filter");
+  return props.label || props.placeholder;
 });
 
 const isChecked = (value: string | number) => {
@@ -161,39 +124,15 @@ const toggleOption = (value: string | number) => {
   emit("change", [...internalValue.value]);
 };
 
-// 浮层由 Element Plus 移到 body 下，需保持触发器与选项之间的 Tab 顺序。
-function enterOptions(event: KeyboardEvent) {
-  if (!dropdownVisible.value) return;
-  const first = panel.value?.querySelector("button");
-  if (event.shiftKey || !first) {
-    popover.value?.hide();
-    return;
-  }
-  event.preventDefault();
-  first.focus();
-}
+const handleShow = () => {
+  dropdownVisible.value = true;
+};
 
-function leaveOptions(event: KeyboardEvent) {
-  const buttons = panel.value?.querySelectorAll("button");
-  if (!buttons?.length) return;
-  const boundary = event.shiftKey ? buttons[0] : buttons[buttons.length - 1];
-  if (event.target !== boundary) return;
-  // 从首项反向回到触发器。从末项向前时让浏览器继续到下一个工具按钮。
-  if (event.shiftKey) event.preventDefault();
-  else popover.value?.hide();
-  trigger.value?.focus({ preventScroll: true });
-}
-
-function closeFromKeyboard(event: KeyboardEvent) {
-  if (!dropdownVisible.value || event.isComposing) return;
-  event.preventDefault();
-  event.stopPropagation();
-  popover.value?.hide();
-  trigger.value?.focus({ preventScroll: true });
-}
+const handleHide = () => {
+  dropdownVisible.value = false;
+};
 
 const clearSelection = () => {
-  panel.value?.querySelector<HTMLButtonElement>("button.filter-item")?.focus();
   internalValue.value = [];
   emit("update:modelValue", []);
   emit("change", []);
@@ -273,25 +212,12 @@ const clearSelection = () => {
     padding: 12px 8px;
   }
 
-  .filter-empty {
-    display: block;
-    padding: 10px;
-    color: var(--text-secondary);
-    text-align: center;
-  }
-
   .filter-item {
     display: flex;
     gap: 16px;
     align-items: center;
-    width: 100%;
     padding: 16px;
-    font: inherit;
-    color: inherit;
-    text-align: start;
     cursor: pointer;
-    background: none;
-    border: 0;
     border-radius: calc(var(--radius-md, 20px) - 8px);
     transition: background var(--transition-fast, 0.15s ease);
 

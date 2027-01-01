@@ -7,7 +7,7 @@
           type="danger"
           link
           size="small"
-          :icon="Delete"
+          icon="Delete"
           @click="removeItem(index)"
         >
           Remove
@@ -26,13 +26,7 @@
     </div>
 
     <div class="array-actions">
-      <el-button
-        type="primary"
-        plain
-        size="small"
-        :icon="Plus"
-        @click="addItem"
-      >
+      <el-button type="primary" plain size="small" icon="Plus" @click="addItem">
         Add Item
       </el-button>
     </div>
@@ -40,7 +34,6 @@
 </template>
 
 <script setup lang="ts">
-import { Delete, Plus } from "@element-plus/icons-vue";
 import { defineAsyncComponent, toRefs } from "vue";
 import type { JsonSchema, JsonSchemaArray, JsonValue } from "./types";
 // Circular dependency: SchemaField needs ArrayField, ArrayField needs SchemaField.

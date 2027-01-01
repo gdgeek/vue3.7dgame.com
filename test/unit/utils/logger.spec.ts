@@ -53,29 +53,6 @@ describe("createLogger / Logger", () => {
       prefixed.error("oops");
       expect(consoleSpy.error).toHaveBeenCalledWith("[SCENE]", "oops");
     });
-
-    it("reports HTTP errors and responses without logging request data or modifying the error", async () => {
-      const { logger } = await import("@/utils/logger");
-      const config = {
-        headers: { Authorization: "Bearer private" },
-        data: "payload",
-      };
-      const response = {
-        status: 503,
-        headers: {},
-        config,
-        data: "private response",
-      };
-      const error = { isAxiosError: true, config, response };
-      logger.error("Failed", error, response);
-      expect(consoleSpy.error).toHaveBeenCalledWith(
-        "",
-        "Failed",
-        { type: "AxiosError", status: 503 },
-        { type: "AxiosResponse", status: 503 }
-      );
-      expect(error.config.headers.Authorization).toBe("Bearer private");
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -260,17 +237,6 @@ describe("Logger in development mode (isDev = true)", () => {
     const { logger } = await import("@/utils/logger");
     logger.warn("watch out");
     expect(consoleSpy.warn).toHaveBeenCalledWith("", "watch out");
-  });
-
-  it("keeps request headers out of development logs on transport failures", async () => {
-    const { createLogger } = await import("@/utils/logger");
-    createLogger("API").warn({
-      isAxiosError: true,
-      config: { headers: { Authorization: "Bearer private" } },
-    });
-    expect(consoleSpy.warn).toHaveBeenCalledWith("[API]", {
-      type: "AxiosError",
-    });
   });
 
   it("info() calls console.info in dev mode", async () => {

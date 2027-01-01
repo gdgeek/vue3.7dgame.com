@@ -41,7 +41,7 @@
           </el-card>
           <br />
           <el-button
-            :icon="EditIcon"
+            icon="Edit"
             @click="saveChanges"
             type="primary"
             size="small"
@@ -92,7 +92,6 @@
 </template>
 
 <script setup lang="ts">
-import { Edit as EditIcon } from "@element-plus/icons-vue";
 // @ts-ignore
 import JsonSchemaEditorPlugin from "json-schema-editor-vue3";
 import "json-schema-editor-vue3/lib/json-schema-editor-vue3.css";

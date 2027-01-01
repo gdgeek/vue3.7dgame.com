@@ -1,4 +1,3 @@
-import { profileWriteErrorKey } from "@/views/settings/composables/profileWrite";
 import { ref } from "vue";
 import type { Ref } from "vue";
 import { ElMessage } from "element-plus";
@@ -62,20 +61,12 @@ export const useNicknameForm = (deps: UseNicknameFormDeps) => {
       if (valid) {
         try {
           deps.isLoading.value = true;
-          const updated = await userStore.setUserInfo({
+          await userStore.setUserInfo({
             nickname: nicknameForm.value.nickname,
           });
-          if (!updated) {
-            ElMessage.error(t("request.profileWriteUnknown"));
-            return;
-          }
           ElMessage.success(t("homepage.edit.rules.nickname.success"));
-        } catch (error) {
-          ElMessage.error(
-            t(
-              profileWriteErrorKey(error, "homepage.edit.rules.nickname.error3")
-            )
-          );
+        } catch {
+          ElMessage.error(t("homepage.edit.rules.nickname.error3"));
         } finally {
           deps.isLoading.value = false;
         }

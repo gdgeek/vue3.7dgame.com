@@ -1,261 +1,191 @@
 <template>
   <Teleport to="body">
-    <Transition name="panel-fade" @after-leave="restoreFocus">
+    <Transition name="panel-fade">
       <div
         v-if="modelValue"
         class="detail-panel-overlay"
         :style="{ zIndex: String(overlayZIndex) }"
         @click.self="handleClose"
       >
-        <div
-          ref="panelRef"
-          role="dialog"
-          aria-modal="true"
-          :aria-labelledby="titleId"
-          class="detail-panel"
-          :style="{ width: panelWidth }"
-        >
-          <!-- 与 Element Plus 对话框共用焦点栈，子弹窗打开时自动暂停外层。 -->
-          <FocusTrap
-            :focus-trap-el="panelRef"
-            loop
-            trapped
-            @focusout-prevented="handleFocusOut"
-            @release-requested="handleEscape"
-          ></FocusTrap>
-          <!-- Header -->
-          <div class="panel-header">
-            <h3 :id="titleId" class="panel-title">
-              {{ title || t("ui.resourceDetail") }}
-            </h3>
-            <button
-              ref="closeRef"
-              type="button"
-              class="panel-close"
-              :aria-label="t('ui.close')"
-              @click="handleClose"
-            >
-              <ThemeIcon name="xmark"></ThemeIcon>
-            </button>
-          </div>
-
-          <!-- Content -->
+        <Transition name="panel-slide">
           <div
-            v-if="waitingForDetail"
-            class="panel-body"
-            aria-busy="true"
-            role="status"
-            :aria-label="t('tools.loading')"
+            v-if="modelValue"
+            class="detail-panel"
+            :style="{ width: panelWidth }"
           >
-            <ElSkeleton
-              class="workspace-skeleton detail-skeleton"
-              v-bind="{ 'aria-hidden': 'true' }"
-            >
-              <template #template>
-                <ElSkeletonItem
-                  variant="rect"
-                  class="detail-skeleton__preview"
-                  :style="{ height: previewHeight }"
-                ></ElSkeletonItem>
-                <ElSkeletonItem
-                  variant="h3"
-                  class="detail-skeleton__title"
-                ></ElSkeletonItem>
-                <div v-for="n in 4" :key="n" class="detail-skeleton__row">
-                  <ElSkeletonItem></ElSkeletonItem>
-                  <ElSkeletonItem></ElSkeletonItem>
-                </div>
-              </template>
-            </ElSkeleton>
-          </div>
-          <div
-            v-else
-            class="panel-body content-reveal"
-            v-loading="loading"
-            :inert="loading || undefined"
-            :aria-busy="loading"
-          >
-            <!-- Preview Area -->
-            <div class="panel-preview" :style="{ height: previewHeight }">
-              <slot name="preview">
-                <div class="preview-placeholder">
-                  <font-awesome-icon
-                    :icon="placeholderIcon"
-                  ></font-awesome-icon>
-                  <span v-if="placeholderText">{{ placeholderText }}</span>
-                </div>
-              </slot>
-            </div>
-
-            <!-- Info Area -->
-            <div class="panel-info">
-              <!-- Name with inline edit -->
-              <div class="info-name-section">
-                <div v-if="!isEditing" class="info-name-row">
-                  <h4 class="info-name">
-                    <slot name="name">{{ name }}</slot>
-                  </h4>
-                  <button
-                    v-if="editable"
-                    ref="renameRef"
-                    type="button"
-                    :disabled="loading"
-                    class="btn-icon-only"
-                    :aria-label="t('common.rename')"
-                    @click="startEditing"
-                  >
-                    <ThemeIcon name="pen-to-square"></ThemeIcon>
-                  </button>
-                </div>
-                <div v-else class="info-name-edit">
-                  <input
-                    ref="nameInputRef"
-                    v-model="editingName"
-                    type="text"
-                    :aria-label="t('common.name')"
-                    class="name-input"
-                    @keydown.enter="handleEditEnter"
-                  />
-                  <div class="edit-actions">
-                    <button class="btn-edit-cancel" @click="cancelEdit">
-                      {{ t("common.cancel") }}
-                    </button>
-                    <button
-                      class="btn-edit-save"
-                      @click="saveEdit"
-                      :disabled="loading || !editingName.trim()"
-                    >
-                      {{ t("ui.save") }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Properties Table -->
-              <div class="info-table">
-                <div
-                  v-for="(item, index) in properties"
-                  :key="index"
-                  class="info-row"
-                >
-                  <span class="info-label">{{ item.label }}</span>
-                  <div class="info-value">
-                    <template v-if="item.slotName">
-                      <slot :name="`property-${item.slotName}`" :item="item">
-                        {{ item.value }}
-                      </slot>
-                    </template>
-                    <template v-else>
-                      {{ item.value }}
-                    </template>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Extra slot for custom info -->
-              <slot name="info"></slot>
-            </div>
-          </div>
-
-          <!-- Footer Area (Fixed) -->
-          <div
-            v-if="waitingForDetail"
-            class="panel-footer workspace-skeleton"
-            aria-hidden="true"
-          >
-            <ElSkeletonItem
-              variant="button"
-              class="detail-skeleton__button"
-            ></ElSkeletonItem>
-          </div>
-          <div
-            v-else
-            class="panel-footer content-reveal"
-            :inert="loading || undefined"
-          >
-            <!-- Actions Area -->
-            <div
-              class="panel-actions"
-              :class="{ 'layout-grid': actionLayout === 'grid' }"
-            >
-              <slot name="actions">
-                <template v-if="actionLayout === 'grid'">
-                  <!-- Top: Secondary Action (Enter Editor) -->
-                  <button
-                    v-if="secondaryAction"
-                    class="btn-pill-primary"
-                    @click="$emit('secondary')"
-                  >
-                    <font-awesome-icon
-                      :icon="['fas', 'file-lines']"
-                    ></font-awesome-icon>
-                    {{ secondaryActionText || t("ui.useInEditor") }}
-                  </button>
-                  <!-- Bottom: Download and Delete side by side -->
-                  <div class="actions-row">
-                    <button
-                      class="btn-pill-secondary"
-                      @click="$emit('download')"
-                    >
-                      <font-awesome-icon
-                        :icon="downloadIcon"
-                      ></font-awesome-icon>
-                      {{ downloadText || t("ui.copy") }}
-                    </button>
-                    <button
-                      v-if="showDelete"
-                      class="btn-pill-danger"
-                      @click="$emit('delete')"
-                    >
-                      <font-awesome-icon
-                        :icon="['fas', 'trash-can']"
-                      ></font-awesome-icon>
-                      {{ deleteText || t("common.delete") }}
-                    </button>
-                  </div>
-                </template>
-                <template v-else>
-                  <button class="btn-primary-full" @click="$emit('download')">
-                    <font-awesome-icon
-                      :icon="['fas', 'download']"
-                    ></font-awesome-icon>
-                    {{ downloadText || t("ui.download") }}
-                  </button>
-                  <button
-                    v-if="secondaryAction"
-                    class="btn-text-link"
-                    @click="$emit('secondary')"
-                  >
-                    {{ secondaryActionText || t("ui.useInEditor") }}
-                  </button>
-                </template>
-              </slot>
-            </div>
-
-            <!-- Danger Zone (only for stacked layout) -->
-            <div
-              v-if="showDelete && actionLayout === 'stacked'"
-              class="panel-danger"
-            >
-              <button class="btn-danger-text" @click="$emit('delete')">
-                <font-awesome-icon
-                  :icon="['fas', 'trash-can']"
-                ></font-awesome-icon>
-                {{ deleteText || t("ui.deleteResource") }}
+            <!-- Header -->
+            <div class="panel-header">
+              <h3 class="panel-title">{{ title || t("ui.resourceDetail") }}</h3>
+              <button class="panel-close" @click="handleClose">
+                <font-awesome-icon :icon="['fas', 'xmark']"></font-awesome-icon>
               </button>
             </div>
+
+            <!-- Content -->
+            <div class="panel-body" v-loading="loading">
+              <!-- Preview Area -->
+              <div class="panel-preview" :style="{ height: previewHeight }">
+                <slot name="preview">
+                  <div class="preview-placeholder">
+                    <font-awesome-icon
+                      :icon="placeholderIcon"
+                    ></font-awesome-icon>
+                    <span v-if="placeholderText">{{ placeholderText }}</span>
+                  </div>
+                </slot>
+              </div>
+
+              <!-- Info Area -->
+              <div class="panel-info">
+                <!-- Name with inline edit -->
+                <div class="info-name-section">
+                  <div v-if="!isEditing" class="info-name-row">
+                    <h4 class="info-name">
+                      <slot name="name">{{ name }}</slot>
+                    </h4>
+                    <button
+                      v-if="editable"
+                      class="btn-icon-only"
+                      @click="startEditing"
+                    >
+                      <font-awesome-icon
+                        :icon="['fas', 'pen-to-square']"
+                      ></font-awesome-icon>
+                    </button>
+                  </div>
+                  <div v-else class="info-name-edit">
+                    <input
+                      ref="nameInputRef"
+                      v-model="editingName"
+                      type="text"
+                      class="name-input"
+                      @keyup.enter="saveEdit"
+                      @keyup.escape="cancelEdit"
+                    />
+                    <div class="edit-actions">
+                      <button class="btn-edit-cancel" @click="cancelEdit">
+                        {{ t("common.cancel") }}
+                      </button>
+                      <button
+                        class="btn-edit-save"
+                        @click="saveEdit"
+                        :disabled="!editingName.trim()"
+                      >
+                        {{ t("ui.save") }}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Properties Table -->
+                <div class="info-table">
+                  <div
+                    v-for="(item, index) in properties"
+                    :key="index"
+                    class="info-row"
+                  >
+                    <span class="info-label">{{ item.label }}</span>
+                    <div class="info-value">
+                      <template v-if="item.slotName">
+                        <slot :name="`property-${item.slotName}`" :item="item">
+                          {{ item.value }}
+                        </slot>
+                      </template>
+                      <template v-else>
+                        {{ item.value }}
+                      </template>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Extra slot for custom info -->
+                <slot name="info"></slot>
+              </div>
+            </div>
+
+            <!-- Footer Area (Fixed) -->
+            <div class="panel-footer">
+              <!-- Actions Area -->
+              <div
+                class="panel-actions"
+                :class="{ 'layout-grid': actionLayout === 'grid' }"
+              >
+                <slot name="actions">
+                  <template v-if="actionLayout === 'grid'">
+                    <!-- Top: Secondary Action (Enter Editor) -->
+                    <button
+                      v-if="secondaryAction"
+                      class="btn-pill-primary"
+                      @click="$emit('secondary')"
+                    >
+                      <font-awesome-icon
+                        :icon="['fas', 'file-lines']"
+                      ></font-awesome-icon>
+                      {{ secondaryActionText || t("ui.useInEditor") }}
+                    </button>
+                    <!-- Bottom: Download and Delete side by side -->
+                    <div class="actions-row">
+                      <button
+                        class="btn-pill-secondary"
+                        @click="$emit('download')"
+                      >
+                        <font-awesome-icon
+                          :icon="downloadIcon"
+                        ></font-awesome-icon>
+                        {{ downloadText || t("ui.copy") }}
+                      </button>
+                      <button
+                        v-if="showDelete"
+                        class="btn-pill-danger"
+                        @click="$emit('delete')"
+                      >
+                        <font-awesome-icon
+                          :icon="['fas', 'trash-can']"
+                        ></font-awesome-icon>
+                        {{ deleteText || t("common.delete") }}
+                      </button>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <button class="btn-primary-full" @click="$emit('download')">
+                      <font-awesome-icon
+                        :icon="['fas', 'download']"
+                      ></font-awesome-icon>
+                      {{ downloadText || t("ui.download") }}
+                    </button>
+                    <button
+                      v-if="secondaryAction"
+                      class="btn-text-link"
+                      @click="$emit('secondary')"
+                    >
+                      {{ secondaryActionText || t("ui.useInEditor") }}
+                    </button>
+                  </template>
+                </slot>
+              </div>
+
+              <!-- Danger Zone (only for stacked layout) -->
+              <div
+                v-if="showDelete && actionLayout === 'stacked'"
+                class="panel-danger"
+              >
+                <button class="btn-danger-text" @click="$emit('delete')">
+                  <font-awesome-icon
+                    :icon="['fas', 'trash-can']"
+                  ></font-awesome-icon>
+                  {{ deleteText || t("ui.deleteResource") }}
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
+        </Transition>
       </div>
     </Transition>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import ThemeIcon from "@/components/ThemeIcon.vue";
-import { ref, computed, watch, nextTick, onBeforeUnmount, useId } from "vue";
-import FocusTrap from "element-plus/es/components/focus-trap/index";
-import { ElSkeleton, ElSkeletonItem } from "element-plus";
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 
 const { t } = useI18n();
@@ -271,7 +201,6 @@ interface Props {
   title?: string;
   name?: string;
   loading?: boolean;
-  hasContent?: boolean;
   editable?: boolean;
   properties?: PropertyItem[];
   previewHeight?: string;
@@ -310,10 +239,6 @@ const props = withDefaults(defineProps<Props>(), {
   closeOnEscape: true,
 });
 
-// Cover updates share the loading flag. Preserve the mounted preview and
-// form in that case, and withhold actions while an initial read is pending.
-const waitingForDetail = computed(() => props.loading && !props.hasContent);
-
 const emit = defineEmits<{
   (e: "update:modelValue", value: boolean): void;
   (e: "close"): void;
@@ -325,30 +250,6 @@ const emit = defineEmits<{
 
 const panelWidth = computed(() => props.width);
 const overlayZIndex = computed(() => props.zIndex);
-const titleId = useId();
-const panelRef = ref<HTMLElement>();
-const renameRef = ref<HTMLButtonElement>();
-const closeRef = ref<HTMLButtonElement>();
-
-// 离场动画结束后，若焦点已移到另一个对话框或页面则不抢回。
-let opener: HTMLElement | null = null;
-watch(
-  () => props.modelValue,
-  (open) => {
-    if (open && document.activeElement instanceof HTMLElement) {
-      opener = document.activeElement;
-    }
-  },
-  { immediate: true }
-);
-
-const restoreFocus = () => {
-  if (opener?.isConnected && document.activeElement === document.body) {
-    opener.focus({ preventScroll: true });
-  }
-  opener = null;
-};
-onBeforeUnmount(() => nextTick(restoreFocus));
 
 // Inline editing state
 const isEditing = ref(false);
@@ -365,53 +266,59 @@ const startEditing = () => {
 };
 
 const cancelEdit = () => {
-  if (!isEditing.value) return;
   isEditing.value = false;
   editingName.value = "";
-  nextTick(() => {
-    if (!props.modelValue || document.activeElement !== document.body) return;
-    const target = props.editable && !props.loading ? renameRef : closeRef;
-    target.value?.focus();
-  });
 };
 
 watch(
-  [() => props.name, () => props.editable, () => props.modelValue],
-  cancelEdit
+  () => props.editable,
+  (editable) => {
+    if (!editable) cancelEdit();
+  }
 );
 
 const saveEdit = () => {
-  const name = editingName.value.trim();
-  if (!name || !props.editable || props.loading) return;
-  if (name !== props.name) {
-    emit("rename", name);
+  if (editingName.value.trim() && editingName.value !== props.name) {
+    emit("rename", editingName.value.trim());
   }
-  cancelEdit();
+  isEditing.value = false;
 };
 
-const handleEditEnter = (event: KeyboardEvent) => {
-  if (event.isComposing) return;
-  event.preventDefault();
-  saveEdit();
-};
+// Reset editing state when panel closes or name changes
+watch(
+  () => props.modelValue,
+  (newVal) => {
+    if (!newVal) {
+      isEditing.value = false;
+      editingName.value = "";
+    }
+  }
+);
 
 const handleClose = () => {
   emit("update:modelValue", false);
   emit("close");
 };
 
-const handleEscape = (event: KeyboardEvent) => {
-  if (!props.closeOnEscape || event.defaultPrevented || event.isComposing) {
-    return;
+// Close on Escape key (but not when editing)
+const handleKeydown = (e: KeyboardEvent) => {
+  if (
+    e.key === "Escape" &&
+    props.modelValue &&
+    props.closeOnEscape &&
+    !isEditing.value
+  ) {
+    handleClose();
   }
-  if (isEditing.value) cancelEdit();
-  else handleClose();
 };
 
-// 与 el-dialog 一致，允许鼠标进入挂载到 body 上的选择器弹层。
-const handleFocusOut = (event: CustomEvent) => {
-  if (event.detail?.focusReason === "pointer") event.preventDefault();
-};
+onMounted(() => {
+  document.addEventListener("keydown", handleKeydown);
+});
+
+onUnmounted(() => {
+  document.removeEventListener("keydown", handleKeydown);
+});
 </script>
 
 <style scoped lang="scss">
@@ -474,39 +381,6 @@ const handleFocusOut = (event: CustomEvent) => {
   .svg-inline--fa {
     font-size: 20px;
   }
-}
-
-.detail-skeleton {
-  display: grid;
-  gap: 24px;
-}
-
-.detail-skeleton__preview {
-  background: var(--skeleton-soft);
-}
-
-.detail-skeleton__title {
-  width: 42%;
-  height: 18px;
-}
-
-.detail-skeleton__row {
-  display: grid;
-  grid-template-columns: min(25%, 90px) min(46%, 196px);
-  gap: 24px;
-
-  .el-skeleton__item {
-    height: 12px;
-  }
-
-  &:nth-child(even) .el-skeleton__item:last-child {
-    width: 65%;
-  }
-}
-
-.detail-skeleton__button {
-  width: 100%;
-  height: 44px;
 }
 
 // Body (Scrollable)
@@ -769,8 +643,7 @@ const handleFocusOut = (event: CustomEvent) => {
   font-weight: 600;
   line-height: 1.4;
   color: var(--text-primary, #1e293b);
-  word-break: normal;
-  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 // Actions
@@ -1044,23 +917,23 @@ const handleFocusOut = (event: CustomEvent) => {
 }
 
 // Transitions
-@media (prefers-reduced-motion: no-preference) {
-  .panel-fade-enter-active,
-  .panel-fade-leave-active {
-    transition: opacity var(--content-enter-time) var(--content-enter-ease);
+.panel-fade-enter-active,
+.panel-fade-leave-active {
+  transition: opacity 0.3s ease;
+}
 
-    .detail-panel {
-      transition: transform var(--content-enter-time) var(--content-enter-ease);
-    }
-  }
+.panel-fade-enter-from,
+.panel-fade-leave-to {
+  opacity: 0;
+}
 
-  .panel-fade-enter-from,
-  .panel-fade-leave-to {
-    opacity: 0;
+.panel-slide-enter-active,
+.panel-slide-leave-active {
+  transition: transform 0.3s ease;
+}
 
-    .detail-panel {
-      transform: translateX(16px);
-    }
-  }
+.panel-slide-enter-from,
+.panel-slide-leave-to {
+  transform: translateX(100%);
 }
 </style>

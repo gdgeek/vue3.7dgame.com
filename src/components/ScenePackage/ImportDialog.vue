@@ -2,8 +2,7 @@
   <el-dialog
     v-model="dialogVisible"
     :title="t('ui.importScene')"
-    width="min(480px, calc(100vw - 32px))"
-    append-to-body
+    width="480px"
     :close-on-click-modal="!importing"
     :close-on-press-escape="!importing"
     :show-close="!importing"
@@ -90,6 +89,8 @@ import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { Loading, Upload } from "@element-plus/icons-vue";
 
+import { importScene } from "@/services/scene-package/import-service";
+
 import type { UploadFile } from "element-plus";
 
 // ============================================================================
@@ -135,9 +136,6 @@ const handleFileChange = async (uploadFile: UploadFile) => {
   importError.value = "";
 
   try {
-    const { importScene } = await import(
-      "@/services/scene-package/import-service"
-    );
     const result = await importScene(file);
 
     if (result.success) {

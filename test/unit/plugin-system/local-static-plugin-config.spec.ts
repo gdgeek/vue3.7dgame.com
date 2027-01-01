@@ -16,8 +16,6 @@ type PluginConfig = {
     group: string;
     url: string;
     allowedOrigin?: string;
-    accessScope?: string;
-    developmentOnly?: boolean;
   }>;
 };
 
@@ -50,23 +48,9 @@ describe("local static plugin config", () => {
     expect(config.plugins.map((plugin) => plugin.id)).toEqual([
       "user-management",
       "system-admin",
-      "phototype",
-      "sn-management",
     ]);
     expect(config.plugins[0].group).toBe("builtins");
     expect(config.plugins[1].group).toBe("builtins");
-    expect(config.plugins[2]).toMatchObject({
-      group: "builtins",
-      url: "http://localhost:3017/",
-      accessScope: "root-only",
-      developmentOnly: true,
-    });
-    expect(config.plugins[3]).toMatchObject({
-      group: "builtins",
-      url: "http://localhost:3018/",
-      accessScope: "root-only",
-      developmentOnly: true,
-    });
   });
 
   it("keeps only the builtins menu group in public/config/plugins.json.template", () => {

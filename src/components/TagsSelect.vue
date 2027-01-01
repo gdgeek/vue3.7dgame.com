@@ -9,7 +9,8 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, onMounted, onBeforeUnmount } from "vue";
+import { logger } from "@/utils/logger";
+import { ref, onMounted } from "vue";
 import { PageFilter } from "@/components/StandardPage";
 import { getTags } from "@/api/v1/tags";
 
@@ -20,25 +21,16 @@ const options = ref<{ label: string; value: string | number }[]>([]);
 type TagRecord = { id: number; name: string };
 
 const handleChange = (val: (string | number)[]) => {
+  logger.log("选择完毕，选中的标签:", val);
   emit("tagsChange", val);
 };
 
-const controller = new AbortController();
-onBeforeUnmount(() => controller.abort());
-
-onMounted(async () => {
-  try {
-    const { data } = await getTags(controller.signal);
-    if (controller.signal.aborted || !Array.isArray(data)) return;
-    options.value = data
-      .filter(
-        (item): item is TagRecord =>
-          Number.isInteger(item?.id) && typeof item?.name === "string"
-      )
-      .map(({ name, id }) => ({ label: name, value: id }));
-  } catch {
-    // 请求层负责提示网络错误，筛选不可用时保留已有列表。
-    options.value = [];
-  }
+onMounted(() => {
+  getTags().then((res) => {
+    options.value = (res.data as TagRecord[]).map((item) => ({
+      label: item.name,
+      value: item.id,
+    }));
+  });
 });
 </script>

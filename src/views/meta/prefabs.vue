@@ -29,9 +29,6 @@
         :items="items"
         :view-mode="viewMode"
         :loading="loading"
-        :load-failed="loadFailed"
-        :filtered="filtered"
-        @retry="refresh"
         @row-click="(item) => router.push(url(item.id))"
       >
         <template #grid-card="{ item }">
@@ -56,16 +53,14 @@
           </div>
           <div class="col-name">
             <div class="item-thumb">
-              <ThumbnailImage
-                :src="item.image?.url && toHttps(item.image.url)"
+              <img
+                v-if="item.image?.url"
+                :src="toHttps(item.image.url)"
                 :alt="item.title"
-              >
-                <div class="thumb-placeholder">
-                  <font-awesome-icon
-                    :icon="['fas', 'cubes']"
-                  ></font-awesome-icon>
-                </div>
-              </ThumbnailImage>
+              />
+              <div v-else class="thumb-placeholder">
+                <font-awesome-icon :icon="['fas', 'cubes']"></font-awesome-icon>
+              </div>
             </div>
             <span class="item-name">{{ item.title || "—" }}</span>
           </div>
@@ -110,7 +105,6 @@
 </template>
 
 <script setup lang="ts">
-import ThumbnailImage from "@/components/StandardPage/ThumbnailImage.vue";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
@@ -125,7 +119,6 @@ import {
 import TransitionWrapper from "@/components/TransitionWrapper.vue";
 import { getPrefabs, deletePrefab, postPrefab } from "@/api/v1/prefab";
 import { useUserStore } from "@/store/modules/user";
-import { usePageRead } from "@/composables/usePageRead";
 import { usePageData } from "@/composables/usePageData";
 import { useSelection } from "@/composables/useSelection";
 import { toHttps } from "@/utils/helper";
@@ -141,8 +134,6 @@ const isRoot = computed(() => userStore.getRole() === userStore.RoleEnum.Root);
 const {
   items,
   loading,
-  loadFailed,
-  filtered,
   pagination,
   viewMode,
   totalPages,
@@ -152,9 +143,9 @@ const {
   handlePageChange,
   handleViewChange,
 } = usePageData<PrefabData>({
-  fetchFn: usePageRead((params, signal) =>
-    getPrefabs(params.sort, params.search, params.page, undefined, signal)
-  ),
+  fetchFn: async (params) => {
+    return await getPrefabs(params.sort, params.search, params.page);
+  },
 });
 
 const {
@@ -167,13 +158,6 @@ const {
   selectItems,
   deselectItems,
 } = useSelection();
-watch(
-  loading,
-  (busy) => {
-    if (busy) clearSelection();
-  },
-  { flush: "sync" }
-);
 
 const isPageSelected = computed(() => {
   if (!items.value || items.value.length === 0) return false;
@@ -181,7 +165,6 @@ const isPageSelected = computed(() => {
 });
 
 const handleSelectAllPage = () => {
-  if (loading.value || loadFailed.value) return;
   if (items.value && items.value.length > 0) {
     selectItems(items.value);
   }
@@ -252,7 +235,6 @@ const del = async (id: number) => {
 };
 
 const handleBatchDelete = async () => {
-  if (loading.value || loadFailed.value) return;
   const selected = getSelectedItems(items.value || []);
   try {
     await MessageBox.confirm(

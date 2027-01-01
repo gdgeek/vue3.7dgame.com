@@ -20,7 +20,40 @@ export type PersonOrganization = {
   title: string;
 };
 
-// Shared lookup for user selectors. Account changes belong to the user-management plugin.
+export const postPerson = (data: unknown) => {
+  return request({
+    url: `/v1/people`,
+    method: "post",
+    data: data,
+  });
+};
+
+export const deletePerson = (id: number) => {
+  return request({
+    url: `/v1/people/${id}`,
+    method: "delete",
+  });
+};
+
+export const putPerson = (data: { id: number; auth: string }) => {
+  return request({
+    url: `/v1/people/auth`,
+    method: "put",
+    data,
+  });
+};
+
+export const putPersonNickname = (
+  id: number,
+  data: { nickname: string | null }
+) => {
+  return request({
+    url: `/v1/people/${id}`,
+    method: "put",
+    data,
+  });
+};
+
 export const getPerson = (
   sort = "-created_at",
   search = "",

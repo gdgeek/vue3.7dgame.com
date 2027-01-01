@@ -61,6 +61,26 @@ describe("Auth API", () => {
   });
 
   // -----------------------------------------------------------------------
+  // register
+  // -----------------------------------------------------------------------
+  describe("register()", () => {
+    it("calls POST /v1/auth/register", async () => {
+      request.mockResolvedValue({ data: {} });
+      await authApi.register({
+        username: "bob",
+        password: "p@ss",
+        email: "b@b.com",
+      });
+      expect(request).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "/v1/auth/register",
+          method: "post",
+        })
+      );
+    });
+  });
+
+  // -----------------------------------------------------------------------
   // link
   // -----------------------------------------------------------------------
   describe("link()", () => {
@@ -114,11 +134,33 @@ describe("Auth API", () => {
     });
   });
 
+  describe("register() — sends all fields", () => {
+    it("sends all registration fields in body", async () => {
+      request.mockResolvedValue({ data: {} });
+      const payload = { username: "bob", password: "p@ss", email: "b@b.com" };
+      await authApi.register(payload as Parameters<typeof authApi.register>[0]);
+      expect(request.mock.calls[0][0].data).toEqual(payload);
+    });
+  });
+
   describe("login() — return value", () => {
     it("returns the request result", async () => {
       const mockResp = { data: { accessToken: "tok", refreshToken: "rtok" } };
       request.mockResolvedValue(mockResp);
       const result = await authApi.login({ username: "u", password: "p" });
+      expect(result).toEqual(mockResp);
+    });
+  });
+
+  describe("register() — return value", () => {
+    it("returns the request result", async () => {
+      const mockResp = { data: { id: 1, username: "bob" } };
+      request.mockResolvedValue(mockResp);
+      const result = await authApi.register({
+        username: "bob",
+        password: "p@ss",
+        email: "b@b.com",
+      } as Parameters<typeof authApi.register>[0]);
       expect(result).toEqual(mockResp);
     });
   });

@@ -1,6 +1,6 @@
 import type { LocationQuery, LocationQueryValue } from "vue-router";
 
-export { signInTarget as sanitizeSsoRedirect } from "@/services/auth/signInTarget";
+const DEFAULT_REDIRECT = "/home/index";
 const SUPPORTED_LANGUAGES = new Set([
   "zh-CN",
   "zh-TW",
@@ -55,6 +55,30 @@ export function normalizeSsoLanguage(lang?: string): string | undefined {
 
   const normalized = LANGUAGE_ALIASES[lang] ?? lang;
   return SUPPORTED_LANGUAGES.has(normalized) ? normalized : undefined;
+}
+
+export function sanitizeSsoRedirect(
+  redirect?: string,
+  fallback = DEFAULT_REDIRECT
+): string {
+  const target = redirect?.trim() || fallback;
+
+  if (
+    !target.startsWith("/") ||
+    target.startsWith("//") ||
+    /[\u0000-\u001f\u007f]/.test(target) ||
+    /^\/sso(?:[/?#]|$)/.test(target)
+  ) {
+    return fallback;
+  }
+
+  const url = new URL(target, window.location.origin);
+
+  if (url.origin !== window.location.origin) {
+    return fallback;
+  }
+
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 export function clearSsoCallbackUrl() {

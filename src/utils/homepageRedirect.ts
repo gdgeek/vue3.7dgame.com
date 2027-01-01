@@ -1,5 +1,3 @@
-import { parseHttpUrl } from "./requestUrl";
-
 const SUPPORTED_HOMEPAGE_LANGUAGES = new Set([
   "zh-CN",
   "zh-TW",
@@ -28,15 +26,15 @@ export function buildHomepageRedirectUrl(
   lang?: string | null,
   baseOrigin?: string
 ): string {
+  const normalizedLang = normalizeHomepageRedirectLanguage(lang);
+  if (!normalizedLang) return homepageUrl;
+
   const base =
     baseOrigin ??
     (typeof window !== "undefined"
       ? window.location.origin
       : "http://localhost");
-  const url = parseHttpUrl(homepageUrl, base);
-  if (!url) return "/";
-  const normalizedLang = normalizeHomepageRedirectLanguage(lang);
-  if (!normalizedLang) return homepageUrl;
+  const url = new URL(homepageUrl, base);
   url.searchParams.set("lang", normalizedLang);
 
   return url.toString();
@@ -53,12 +51,8 @@ export function pointsToCurrentSiteRoot(
       : "http://localhost/");
 
   const currentUrl = new URL(current);
-  const targetUrl = parseHttpUrl(homepageUrl, currentUrl.origin);
-  if (!targetUrl) return true;
+  const targetUrl = new URL(homepageUrl, currentUrl.origin);
   const normalizedPath = targetUrl.pathname.replace(/\/+$/, "") || "/";
-  const currentPath = currentUrl.pathname.replace(/\/+$/, "") || "/";
-  return (
-    targetUrl.origin === currentUrl.origin &&
-    (normalizedPath === "/" || normalizedPath === currentPath)
-  );
+
+  return targetUrl.origin === currentUrl.origin && normalizedPath === "/";
 }

@@ -8,12 +8,7 @@
     ></resource-dialog>
 
     <!-- 2. 图片展示区域 -->
-    <button
-      type="button"
-      class="image-display"
-      :aria-label="t('imageSelector.selectImageMethod')"
-      @click="showImageSelectDialog"
-    >
+    <div class="image-display" @click="showImageSelectDialog">
       <div v-if="!displayImageUrl && !props.itemId" class="upload-placeholder">
         <el-icon :size="28">
           <Plus></Plus>
@@ -35,13 +30,45 @@
         thumbnailSize="256x"
         fit="cover"
       ></Id2Image>
-    </button>
+    </div>
 
-    <CoverSourceDialog
+    <!-- 3. 选择方式弹窗 -->
+    <el-dialog
       v-model="imageSelectDialogVisible"
-      @library="openResourceDialog"
-      @upload="openUploadDialog"
-    ></CoverSourceDialog>
+      :title="$t('imageSelector.selectImageMethod')"
+      width="500px"
+      align-center
+      :close-on-click-modal="false"
+      append-to-body
+    >
+      <div class="selection-container">
+        <div class="selection-card" @click="openResourceDialog">
+          <div class="card-icon">
+            <el-icon :size="32">
+              <FolderOpened></FolderOpened>
+            </el-icon>
+          </div>
+          <div class="card-title">
+            {{ $t("imageSelector.selectFromResource") }}
+          </div>
+          <div class="card-description">
+            {{ $t("imageSelector.selectFromResourceDesc") }}
+          </div>
+        </div>
+
+        <div class="selection-card" @click="openUploadDialog">
+          <div class="card-icon">
+            <el-icon :size="32">
+              <Upload></Upload>
+            </el-icon>
+          </div>
+          <div class="card-title">{{ $t("imageSelector.uploadLocal") }}</div>
+          <div class="card-description">
+            {{ $t("imageSelector.uploadLocalDesc") }}
+          </div>
+        </div>
+      </div>
+    </el-dialog>
 
     <!-- 4. 上传对话框 -->
     <mr-p-p-upload-dialog
@@ -124,8 +151,7 @@ import { UploadFileType } from "@/api/user/model";
 import { postFile } from "@/api/v1/files";
 import { useFileStore } from "@/store/modules/config";
 import { ref, watch } from "vue";
-import CoverSourceDialog from "@/components/StandardPage/CoverSourceDialog.vue";
-import { Plus } from "@element-plus/icons-vue";
+import { FolderOpened, Upload, Plus } from "@element-plus/icons-vue";
 import ResourceDialog from "./ResourceDialog.vue";
 import MrPPUploadDialog from "./MrPPUploadDialog/index.vue";
 import Id2Image from "@/components/Id2Image.vue";
@@ -303,9 +329,15 @@ const handleUploadSuccess = async (uploadedIds: number | number[]) => {
   const ids = Array.isArray(uploadedIds) ? uploadedIds : [uploadedIds];
   const pictureResourceId = ids[0];
 
+  logger.log(
+    "ImageSelector: Upload success, picture resource ID:",
+    pictureResourceId
+  );
+
   try {
     // Fetch the picture resource to get its image_id (file ID)
     const response = await getPicture(pictureResourceId);
+    logger.log("ImageSelector: Fetched picture resource:", response.data);
 
     // For picture resources, strictly speaking the 'file' IS the image.
     // Sometimes 'image_id' (thumbnail) might not be generated or linked yet,
@@ -464,19 +496,19 @@ const finishCropAndUpload = async () => {
 
 <style scoped>
 .image-display {
-  display: flex;
-  justify-content: center;
-  padding: 0;
-  color: inherit;
   text-align: center;
   cursor: pointer;
-  background: none;
-  border: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.3s;
 }
 
 .image-display:hover {
   opacity: 0.8;
+}
+
+.selection-container {
+  display: flex;
+  gap: 15px;
+  padding: 5px;
 }
 
 .crop-tip {
@@ -496,6 +528,52 @@ const finishCropAndUpload = async () => {
   gap: 12px;
   align-items: center;
   justify-content: space-between;
+}
+
+.selection-card {
+  flex: 1;
+  padding: 20px 15px;
+  text-align: center;
+  cursor: pointer;
+  background: linear-gradient(135deg, #f5f7fa 0%, #fff 100%);
+  border: 2px solid #e4e7ed;
+  border-radius: 12px;
+  transition: all 0.3s ease;
+}
+
+.selection-card:hover {
+  background: linear-gradient(135deg, #ecf5ff 0%, #fff 100%);
+  border-color: #409eff;
+  box-shadow: 0 8px 16px rgb(64 158 255 / 20%);
+  transform: translateY(-5px);
+}
+
+.card-icon {
+  margin-bottom: 15px;
+  color: #409eff;
+  transition: transform 0.3s ease;
+}
+
+.selection-card:hover .card-icon {
+  transform: scale(1.1);
+}
+
+.card-title {
+  margin-bottom: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #303133;
+}
+
+.card-description {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #909399;
+}
+
+.image-display {
+  display: flex;
+  justify-content: center;
 }
 
 .upload-placeholder {
