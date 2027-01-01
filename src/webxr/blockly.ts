@@ -377,9 +377,11 @@ export function compileWorkspace(raw: unknown, scope: Scope) {
               "exhibit:" +
               exhibit +
               ":" +
-              fieldNumber("AT", 0, 3600) +
+              (exhibit === "reset" ? 0 : fieldNumber("AT", 0, 3600)) +
               ":" +
-              fieldNumber("DURATION", 0, 60);
+              (exhibit === "clear" || exhibit === "reset"
+                ? 0
+                : fieldNumber("DURATION", 0, 60));
           return "_G.point.play_particle(" + target + "," + quote(key) + ")";
         }
         case "start_parallel_loop":

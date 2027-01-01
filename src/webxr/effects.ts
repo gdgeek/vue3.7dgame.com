@@ -9,6 +9,9 @@ export interface RuntimeNode {
   index?: string;
   uuid?: string;
   kind?: string;
+  asset?: THREE.Object3D;
+  exhibitParts?: string[];
+  setTimeGate?: (on: boolean) => void;
   setBlackKey?: (on: boolean) => void;
   cues?: Cue[];
   captions?: Omit<Caption, "text"> & { enabled: boolean };
@@ -508,8 +511,10 @@ export class Effects {
         return true;
       }
       const clip = node.clips.find((c) => c.name === name);
-      if (clip) this.animate(node, clip, loop);
-      else this.report("找不到动画片段 " + name);
+      if (clip) {
+        this.animate(node, clip, loop);
+        this.decorations.animationStarted(node);
+      } else this.report("找不到动画片段 " + name);
       if (loop) return true;
       // Unity uses a one-second fallback when the clip metadata is absent.
       end = elapsed + Math.max(0, clip?.duration ?? 1);

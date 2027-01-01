@@ -187,6 +187,7 @@ export class Visuals {
       transition?: Transition;
       glow?: Glow;
       tint?: T.Color;
+      exhibit?: number;
       amount: number;
     }
   >();
@@ -198,6 +199,11 @@ export class Visuals {
         amount: node.object.visible ? 1 : 0,
       });
     return this.effects.get(node)!;
+  }
+  exhibitFade(node: RuntimeNode, opacity: number) {
+    if (opacity === 1 && !this.effects.has(node)) return;
+    this.state(node).exhibit = opacity === 1 ? undefined : opacity;
+    this.render(node, 0);
   }
   highlight(node: RuntimeNode, tint?: T.Color) {
     const state = this.state(node);
@@ -270,12 +276,17 @@ export class Visuals {
       }
     }
     const anim = s.transition;
-    if (!anim && !s.glow && !s.tint) {
+    if (s.exhibit === undefined && !anim && !s.glow && !s.tint) {
       s.appearance.restore();
       this.effects.delete(node);
       return;
     }
-    if (!s.tint && !s.glow && anim?.kind === "scale") {
+    if (
+      s.exhibit === undefined &&
+      !s.tint &&
+      !s.glow &&
+      anim?.kind === "scale"
+    ) {
       s.appearance.restore();
       return;
     }
@@ -285,7 +296,8 @@ export class Visuals {
     const reverse = [4, 3, 5, 1, 0, 2];
     s.appearance.update(
       dt,
-      anim && !dissolve && anim.kind !== "scale" ? s.amount : 1,
+      (s.exhibit ?? 1) *
+        (anim && !dissolve && anim.kind !== "scale" ? s.amount : 1),
       dissolve ? s.amount : 1,
       anim?.to === 0 ? (reverse[direction] ?? 0) : direction,
       s.glow,

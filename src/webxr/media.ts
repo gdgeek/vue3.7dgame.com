@@ -61,7 +61,11 @@ export function configureSurface(
   const key = { value: 0 };
   // Three has already decoded sRGB at map_fragment. Match VideoUI's soft
   // black key in display space, without touching the decoder or blend mode.
+  const gate = { value: 0 };
+  const gateRect = { value: bounds ?? new T.Vector4(0, 0, 1, 1) };
   mat.onBeforeCompile = (shader) => {
+    shader.uniforms.xrGate = gate;
+    shader.uniforms.xrGateRect = gateRect;
     shader.uniforms.xrBlackKey = key;
     if (bounds) {
       shader.uniforms.xrVideoCrop = { value: bounds };
@@ -69,7 +73,7 @@ export function configureSurface(
         "uniform vec4 xrVideoCrop;\n" + shader.fragmentShader;
     }
     shader.fragmentShader =
-      "uniform float xrBlackKey;\n" +
+      "uniform vec4 xrGateRect; uniform float xrGate, xrBlackKey;\n" +
       shader.fragmentShader.replace(
         "#include <map_fragment>",
         `
@@ -78,14 +82,29 @@ export function configureSurface(
         float peak=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
         float level=peak<0.0031308?peak*12.92:1.055*pow(peak,1.0/2.4)-0.055;
         diffuseColor.a*=smoothstep(0.035,0.16,level);
-      }`
+      }
+      #ifdef USE_MAP
+        if(xrGate > 0.5){
+          vec2 p=(vMapUv-xrGateRect.xy)/max(xrGateRect.zw-xrGateRect.xy,vec2(1e-6))*2.-1.;
+          float r=length(p);
+          if(r>1.)discard;
+          diffuseColor=mix(diffuseColor,vec4(.02,.6,1.,opacity),smoothstep(.916,.96,r));
+        }
+      #endif`
       );
   };
   mat.customProgramCacheKey = () =>
     bounds ? "xr-video-key-crop-v2" : "xr-video-key-v1";
-  return (on: boolean) => {
-    key.value = on ? 1 : 0;
-  };
+  return Object.assign(
+    (on: boolean) => {
+      key.value = on ? 1 : 0;
+    },
+    {
+      gate: (on: boolean) => {
+        gate.value = on ? 1 : 0;
+      },
+    }
+  );
 }
 
 export interface Cue {

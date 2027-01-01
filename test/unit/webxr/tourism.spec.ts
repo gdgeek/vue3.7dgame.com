@@ -180,6 +180,63 @@ describe("tourism Blockly runtime", () => {
     expect(logs()).toEqual(["movie"]);
     vm.dispose();
   });
+  it("recovers the eight new presets and old exhibit blocks without saved Lua", () => {
+    const presets = [
+      "timeGateOn",
+      "timeGateOff",
+      "hologramOn",
+      "hologramOff",
+      "tubeRimsOn",
+      "tubeRimsOff",
+      "exhibitFade",
+      "exhibitReset",
+      "legacy",
+    ];
+    const entity = {
+      block: { type: "polygen_entity", fields: { Polygen: "item" } },
+    };
+    let chain: unknown;
+    for (const preset of presets.reverse()) {
+      chain = {
+        block: {
+          type: preset === "legacy" ? "exhibit_hologram" : "play_particle",
+          fields: { PRESET: preset, ACTION: "rims", AT: 4, DURATION: 0.5 },
+          inputs: { entity },
+          next: chain,
+        },
+      };
+    }
+    const { source } = compileWorkspace(
+      {
+        blocks: {
+          blocks: [
+            {
+              type: "video_ended",
+              fields: { Video: "item" },
+              inputs: { content: chain },
+            },
+          ],
+        },
+      },
+      "meta"
+    );
+    const { vm, output, post } = script(source);
+    post("video-ended:item");
+    expect(
+      output.filter((m) => m.type === "command").map((m) => m.command.args[1])
+    ).toEqual([
+      "timeGateOn",
+      "timeGateOff",
+      "exhibit:on:4:0.5",
+      "exhibit:off:4:0.5",
+      "exhibit:rims:4:0.5",
+      "exhibit:clear:4:0",
+      "exhibit:fade:4:0.5",
+      "exhibit:reset:0:0",
+      "exhibit:rims:4:0.5",
+    ]);
+    vm.dispose();
+  });
   it("recovers video, transition and subtitle blocks when the saved Lua is missing", () => {
     const entity = {
       block: { type: "video_entity", fields: { Video: "item" } },
@@ -401,6 +458,128 @@ describe("tourism rendering and playback", () => {
     particle("orbit");
     fx.dispose();
     expect(object.children.length).toBe(1);
+  });
+  it("anchors one gate on the threshold and releases a video gate independently", () => {
+    const { fx, particle, object } = fixture();
+    particle("timeGateOn");
+    const frame = object.children[1]!;
+    particle("timeGateOn");
+    expect(object.children[1]).toBe(frame);
+    expect(frame.position.toArray()).toEqual([0, 1, 0]);
+    fx.dispose();
+    const toggle = vi.fn();
+    const video = fixture({ kind: "video", setTimeGate: toggle });
+    video.particle("timeGateOn");
+    expect(toggle).toHaveBeenLastCalledWith(true);
+    expect(video.object.children.length).toBe(1);
+    video.fx.dispose();
+    expect(toggle).toHaveBeenLastCalledWith(false);
+  });
+  it("uses the animation start even if a command arrives later and reverses without flashing", () => {
+    const { fx, object, particle, command } = fixture({
+      kind: "polygen",
+      clips: [new T.AnimationClip("open", 7, [])],
+    });
+    command("polygen.play_animation", "open");
+    fx.update(3);
+    particle("exhibit:on:2:2");
+    const overlay = object.children[1]!.children[0] as T.Mesh<
+      T.BufferGeometry,
+      T.MeshBasicMaterial
+    >;
+    expect(overlay.material.opacity).toBeCloseTo(0.4);
+    particle("exhibit:off:0:2");
+    expect(overlay.material.opacity).toBeCloseTo(0.4);
+    fx.update(1);
+    expect(overlay.material.opacity).toBeCloseTo(0.2);
+    fx.update(1);
+    expect(object.children).toHaveLength(1);
+    fx.dispose();
+  });
+  it("orders named groups explicitly, follows animated children and cleans up owned resources", () => {
+    const { node, mesh, object, particle, fx } = fixture({
+      kind: "polygen",
+      exhibitParts: ["Assembly/Cap", "Bolt"],
+    });
+    mesh.name = "Bolt";
+    const assembly = new T.Group();
+    assembly.name = "Assembly";
+    const cap = new T.Group();
+    cap.name = "Cap";
+    assembly.add(cap);
+    cap.add(mesh.clone(), mesh.clone());
+    object.add(assembly);
+    node.asset = object;
+    const shared = vi.spyOn(mesh.geometry, "dispose");
+    particle("exhibit:rims:0:2");
+    const layer = object.children[2]!;
+    expect(layer.children.map((x) => x.visible)).toEqual([false, true, true]);
+    const released = vi.spyOn(
+      (layer.children[0] as T.Mesh<T.BufferGeometry, T.MeshBasicMaterial>)
+        .material,
+      "dispose"
+    );
+    cap.position.x = 3;
+    fx.update(1.1);
+    expect(layer.children.map((x) => x.visible)).toEqual([true, true, true]);
+    expect(layer.children[1]!.matrix.elements[12]).toBeCloseTo(3);
+    particle("exhibit:clear:0:0");
+    expect(object.children).toHaveLength(2);
+    particle("exhibit:reset:0:0");
+    expect(released).toHaveBeenCalledOnce();
+    expect(shared).not.toHaveBeenCalled();
+    fx.dispose();
+  });
+  it("falls back to numeric order and never treats Primary as a rim", () => {
+    const { mesh, object, particle, fx } = fixture();
+    mesh.name = "tube-10";
+    const second = mesh.clone();
+    second.name = "tube-2";
+    const third = mesh.clone();
+    third.name = "Primary";
+    object.add(second, third);
+    particle("exhibit:rims:0:3");
+    expect(object.children[3]!.children.map((o) => o.visible)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    particle("exhibit:rims:1:0");
+    particle("exhibit:clear:0:0");
+    fx.update(2);
+    expect(object.children.length).toBe(3);
+    fx.dispose();
+  });
+  it("fades the layers with the surface and restores the asset after reset or disposal", () => {
+    const { mesh, object, particle, fx } = fixture();
+    const material = mesh.material;
+    particle("exhibit:on:0:0");
+    particle("exhibit:fade:0:60");
+    fx.update(30);
+    const overlay = object.children[1]!.children[0] as T.Mesh<
+      T.BufferGeometry,
+      T.MeshBasicMaterial
+    >;
+    expect(overlay.material.opacity).toBeCloseTo(0.4);
+    expect(mesh.material).not.toBe(material);
+    particle("exhibit:reset:0:0");
+    fx.update(31);
+    expect(mesh.material).toBe(material);
+    expect(object.visible).toBe(true);
+    particle("exhibit:fade:0:0");
+    expect(object.visible).toBe(false);
+    fx.dispose();
+    expect(object.visible).toBe(true);
+  });
+  it("does not apply model effects to text or accept non-finite timing", () => {
+    for (const kind of ["text", "polygen"]) {
+      const { fx, particle, object, report } = fixture({ kind });
+      particle(kind === "text" ? "exhibit:fade:0:0" : "exhibit:on:NaN:0");
+      expect(report).toHaveBeenCalledOnce();
+      expect(object.children).toHaveLength(1);
+      expect(object.visible).toBe(true);
+      fx.dispose();
+    }
   });
   it("uses the decoder clock for captions and posts only a natural end once", () => {
     const media = document.createElement("video");

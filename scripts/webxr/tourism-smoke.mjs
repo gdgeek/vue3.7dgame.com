@@ -184,6 +184,7 @@ try {
       uuid: "screen",
       media,
       setBlackKey: toggle,
+      setTimeGate: toggle.gate,
       cues: [{ start: 0, end: 10, text: "视频测试" }],
     };
     const events = [];
@@ -246,13 +247,21 @@ try {
     const edgeRestored = [read(12, 0), read(52, 0)];
     const continuous =
       media.currentTime >= time && mesh.material.map === videoTexture;
+    command("point.play_particle", "timeGateOn");
+    const gateOpen = [read(2, 2), read(43, 30), read(62, 32)];
     await finished;
+    const gateEnded = read(2, 2);
+    command("point.play_particle", "timeGateOff");
+    const gateOff = read(2, 2);
     player.dispose();
     URL.revokeObjectURL(media.src);
     videoTexture.dispose();
     map.dispose();
     renderer.dispose();
     const video = {
+      gateOpen,
+      gateEnded,
+      gateOff,
       edgeBefore,
       edgeKeyed,
       edgeRestored,
@@ -282,6 +291,11 @@ try {
   const black = [0, 0, 0],
     green = [0, 255, 0],
     red = [255, 0, 0];
+  assert.deepEqual(samples.video.gateOpen[0], green);
+  assert(samples.video.gateOpen[1][0] > 240);
+  assert(samples.video.gateOpen[2][2] > 135);
+  assert.deepEqual(samples.video.gateEnded, green);
+  assert(Math.max(...samples.video.gateOff) < 12);
   assert.deepEqual(samples.video.events, ["video-ended:screen"]);
   assert(samples.video.caption && samples.video.continuous);
   assert(

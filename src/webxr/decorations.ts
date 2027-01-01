@@ -1,13 +1,9 @@
 import * as T from "three";
+import { Exhibit } from "./exhibit";
 import type { RuntimeNode } from "./effects";
 import type { Visuals } from "./visuals";
 
 type Effect = { root: T.Group; step: (time: number) => boolean; time: number };
-type Exhibit = {
-  initial: boolean;
-  time: number;
-  queue: { at: number; op: string; duration: number }[];
-};
 
 function dimensions(root: T.Object3D) {
   root.updateWorldMatrix(true, true);
@@ -46,6 +42,14 @@ function mark(child: T.Object3D) {
 
 export class Decorations {
   private effects = new Map<RuntimeNode, Map<string, Effect>>();
+  private clock = 0;
+  private starts = new WeakMap<RuntimeNode, number>();
+  private gates = new Set<RuntimeNode>();
+  animationStarted(node: RuntimeNode) {
+    this.starts.set(node, this.clock);
+    const exhibit = this.exhibits.get(node);
+    if (exhibit) exhibit.epoch = this.clock;
+  }
   private exhibits = new Map<RuntimeNode, Exhibit>();
   constructor(
     private report: (message: string) => void,
@@ -75,6 +79,16 @@ export class Decorations {
   }
   play(node: RuntimeNode, key: string) {
     if (key.startsWith("exhibit:")) return this.schedule(node, key);
+    if (key === "timeGateOn" || key === "timeGateOff") {
+      const open = key === "timeGateOn";
+      if (node.setTimeGate) {
+        if (open) this.gates.add(node);
+        else this.gates.delete(node);
+        node.setTimeGate(open);
+        return;
+      }
+      if (open && this.effects.get(node)?.has(key)) return;
+    }
     const stop: Record<string, string> = {
       stopOrbit: "orbit",
       oceanOff: "oceanOn",
@@ -98,12 +112,8 @@ export class Decorations {
         root.rotation.x = -Math.PI / 2;
         root.position.y -= size.y / 2;
       } else {
-        root.scale.set(
-          size.x ? size.x / (2 * r) : 1,
-          size.y ? size.y / (2 * r) : 1,
-          1
-        );
-        root.position.z += 0.002;
+        root.position.set(0, 1, 0);
+        root.scale.set(0.6 / r, 1 / r, 1);
       }
       const rings = Array.from({ length: 4 }, (_, i) => {
         const mesh = new T.Mesh(
@@ -177,114 +187,53 @@ export class Decorations {
     });
   }
   private schedule(node: RuntimeNode, key: string) {
-    const [, op, delay, duration] = key.split(":");
-    if (!op || !["on", "off", "rims", "clear", "fade", "reset"].includes(op))
+    if (node.kind && node.kind !== "polygen") {
+      this.report("展品特效需要模型节点");
       return;
+    }
+    const fields = key.split(":");
+    const op = fields[1];
+    const at = Number(fields[2]),
+      seconds = Number(fields[3]);
+    if (
+      fields.length !== 4 ||
+      !op ||
+      !["on", "off", "rims", "clear", "fade", "reset"].includes(op) ||
+      !fields[2]?.trim() ||
+      !fields[3]?.trim() ||
+      !Number.isFinite(at) ||
+      !Number.isFinite(seconds)
+    ) {
+      this.report("无效的展品指令 " + key);
+      return;
+    }
     if (op === "reset") {
-      const initial = this.exhibits.get(node)?.initial;
+      this.exhibits.get(node)?.dispose();
       this.exhibits.delete(node);
-      this.stop(node, "on");
-      this.stop(node, "rims");
-      if (initial !== undefined)
-        this.visuals.visibility(node, initial, [], () => {
-          node.object.visible = initial;
-        });
       return;
     }
-    if (!this.exhibits.has(node))
-      this.exhibits.set(node, {
-        time: 0,
-        initial: node.object.visible,
-        queue: [],
-      });
-    const entry = this.exhibits.get(node)!;
-    entry.queue.push({
-      op,
-      at: entry.time + T.MathUtils.clamp(Number(delay) || 0, 0, 3600),
-      duration: T.MathUtils.clamp(Number(duration) || 0, 0, 60),
-    });
-    entry.queue.sort((a, b) => a.at - b.at);
-  }
-  private exhibit(
-    node: RuntimeNode,
-    op: string,
-    duration: number,
-    entry: Exhibit
-  ) {
-    if (op === "clear") {
-      entry.queue = entry.queue.filter((e) => e.op !== "rims");
-      this.stop(node, "rims");
-      return;
-    }
-    if (op === "fade") {
-      this.visuals.visibility(node, false, [null, null, duration], () => {
-        node.object.visible = false;
-        this.stop(node, "on");
-        this.stop(node, "rims");
-      });
-      return;
-    }
-    if (op === "off" && (!duration || !this.effects.get(node)?.has("on"))) {
-      this.stop(node, "on");
-      return;
-    }
-    const rims = op === "rims";
-    const source: T.Mesh[] = [];
-    node.object.traverse((mesh) => {
-      if (!(mesh instanceof T.Mesh) || mesh.userData.xrDecoration) return;
-      if (!rims || /tube|rim|pipe|nozzle|管口|喷口/i.test(mesh.name))
-        source.push(mesh);
-    });
-    if (!source.length) {
-      this.report(rims ? "展品缺少命名的管口网格" : "展品缺少模型网格");
-      return;
-    }
-    if (rims)
-      source.sort((a, b) =>
-        a.name.localeCompare(b.name, undefined, { numeric: true })
+    let exhibit = this.exhibits.get(node);
+    if (!exhibit) {
+      exhibit = new Exhibit(
+        node,
+        this.visuals,
+        this.report,
+        this.starts.get(node) ?? this.clock
       );
-    const root = new T.Group();
-    const overlays = source.map((mesh) => {
-      const material = new T.MeshBasicMaterial({
-        color: rims ? 0xffb95c : 0x53f6ff,
-        wireframe: !rims,
-        transparent: true,
-        depthWrite: false,
-        blending: T.AdditiveBlending,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      });
-      const overlay = new T.Mesh(mesh.geometry, material);
-      overlay.userData.sharedGeometry = true;
-      overlay.matrixAutoUpdate = false;
-      root.add(overlay);
-      return overlay;
-    });
-    this.add(node, rims ? "rims" : "on", root, (t) => {
-      node.object.updateWorldMatrix(true, true);
-      const inverse = node.object.matrixWorld.clone().invert();
-      const u = duration ? Math.min(1, t / duration) : 1;
-      overlays.forEach((mesh, i) => {
-        mesh.matrix.multiplyMatrices(inverse, source[i]!.matrixWorld);
-        mesh.matrixWorldNeedsUpdate = true;
-        mesh.material.opacity = rims
-          ? u * source.length >= i
-            ? 0.92
-            : 0
-          : (0.68 + 0.2 * Math.sin(5 * t)) * (op === "off" ? 1 - u : u);
-      });
-      return op === "off" && u >= 1;
-    });
+      this.exhibits.set(node, exhibit);
+    }
+    exhibit.schedule(
+      {
+        op,
+        at: T.MathUtils.clamp(at, 0, 3600),
+        duration: T.MathUtils.clamp(seconds, 0, 60),
+      },
+      this.clock
+    );
   }
   update(dt: number) {
-    for (const [node, entry] of this.exhibits) {
-      entry.time += dt;
-      while (entry.queue.length && entry.queue[0]!.at <= entry.time) {
-        const e = entry.queue.shift()!;
-        this.exhibit(node, e.op, e.duration, entry);
-      }
-    }
+    this.clock += dt;
+    for (const entry of this.exhibits.values()) entry.update(this.clock);
     for (const [node, effects] of this.effects)
       for (const [key, fx] of effects) {
         if (fx.step((fx.time += dt))) this.stop(node, key);
@@ -294,6 +243,9 @@ export class Decorations {
     for (const effects of this.effects.values())
       for (const fx of effects.values()) release(fx.root);
     this.effects.clear();
+    for (const node of this.gates) node.setTimeGate?.(false);
+    this.gates.clear();
+    for (const entry of this.exhibits.values()) entry.dispose();
     this.exhibits.clear();
   }
 }

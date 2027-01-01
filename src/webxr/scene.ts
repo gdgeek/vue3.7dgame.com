@@ -640,14 +640,22 @@ export async function loadAssets(
             : await gltf.loadAsync(url);
         asset = model.scene;
         point.clips = model.animations;
+        point.asset = asset;
+        if (Array.isArray(data.exhibitParts))
+          point.exhibitParts = data.exhibitParts.filter(
+            (v): v is string => typeof v === "string" && !!v.trim()
+          );
       } else throw Error("暂不支持的节点 " + kind);
     }
     if (signal.aborted) {
       releaseObject(asset);
       return;
     }
-    if ((kind === "video" || kind === "picture") && asset instanceof T.Mesh)
-      point.setBlackKey = configureSurface(asset, data, kind === "video");
+    if ((kind === "video" || kind === "picture") && asset instanceof T.Mesh) {
+      const controls = configureSurface(asset, data, kind === "video");
+      point.setBlackKey = controls;
+      point.setTimeGate = controls?.gate;
+    }
     asset.renderOrder = num(data.sortingOrder);
     if (data.alpha !== undefined)
       asset.traverse((o) => {
