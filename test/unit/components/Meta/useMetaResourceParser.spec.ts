@@ -553,6 +553,89 @@ describe("buildMetaResourceIndex", () => {
 });
 
 describe("Blockly media binding availability", () => {
+  it("requires valid inline cues for legacy resources without a media type", () => {
+    const meta = makeMeta({
+      children: {
+        items: [
+          makeNode("Sound", "guide", { resource: "11" }),
+          makeNode("Sound", "repeat", { resource: 11 }),
+          makeNode("Sound", "flag-only", { resource: 12 }),
+          makeNode("Video", "film", { resource: 13 }),
+          makeNode("Video", "invalid", { resource: 14 }),
+          makeNode("Video", "empty", { resource: 15 }),
+        ],
+      },
+    });
+    const info = { subtitles: [{ start: 0, end: 2, text: "讲解" }] };
+    let reads = 0;
+    const guide = {
+      id: 11,
+      get info() {
+        reads++;
+        return JSON.stringify(info);
+      },
+    };
+    Object.assign(meta, {
+      resources: [
+        guide,
+        guide,
+        { id: 12, hasSubtitle: true, info: { subtitleResourceId: 57 } },
+        { id: "13", type: null, info },
+        { id: 14, hasSubtitle: true, info: { subtitles: [{ text: "无效" }] } },
+        { id: 15, info: { subtitles: [] } },
+      ],
+    });
+
+    const index = buildMetaResourceIndex(meta);
+    expect(index.sound.map((item) => item.hasSubtitles)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(index.video.map((item) => item.hasSubtitles)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(reads).toBe(1);
+  });
+
+  it.each([true, false])(
+    "prefers known types and library bindings with legacy links first=%s",
+    (legacyFirst) => {
+      const meta = makeMeta({
+        children: {
+          items: [
+            makeNode("Sound", "wrong", { resource: 21 }),
+            makeNode("Video", "bound", { resource: 21 }),
+            makeNode("Video", "picture", { resource: 22 }),
+            makeNode("Video", "plain", { resource: 23 }),
+          ],
+        },
+      });
+      const info = { subtitles: [{ start: 0, end: 2, text: "旧字幕" }] };
+      const legacy = [21, 22, 23].map((id) => ({ id: String(id), info }));
+      const typed = [
+        { id: 21, type: "video", hasSubtitle: false, info: "{}" },
+        { id: 21, type: "video", hasSubtitle: true },
+        { id: 22, type: "picture", hasSubtitle: true, info },
+        { id: 23, type: "video", hasSubtitle: false, info: "{}" },
+      ];
+      const resources = [...legacy, ...typed];
+      Object.assign(meta, {
+        resources: legacyFirst ? resources : resources.reverse(),
+      });
+
+      const index = buildMetaResourceIndex(meta);
+      expect(index.sound[0].hasSubtitles).toBe(false);
+      expect(index.video.map((item) => item.hasSubtitles)).toEqual([
+        true,
+        false,
+        false,
+      ]);
+    }
+  );
+
   it("indexes embedded cues once per resource, even without a library binding", () => {
     const meta = makeMeta({
       children: {

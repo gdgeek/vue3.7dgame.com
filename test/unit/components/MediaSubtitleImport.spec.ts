@@ -90,7 +90,7 @@ async function mount(dir: LibraryKind = "audio") {
       return () =>
         h(StandardUploadDialog, {
           dir,
-          fileType: dir === "video" ? "video/mp4" : "audio/mp3, audio/wav",
+          fileType: dir === "video" ? "video/mp4" : ".mp3,.wav",
           modelValue: open.value,
           onSaveResource: saveResource,
         });
@@ -113,13 +113,33 @@ async function mount(dir: LibraryKind = "audio") {
   await nextTick();
 }
 
-async function select(source: string | Promise<string> = text, size = 42) {
+function button(label: string) {
+  return Array.from(target.querySelectorAll("button")).find(
+    (item) => item.textContent?.trim() === label
+  );
+}
+
+async function select(
+  source: string | Promise<string> | null = text,
+  label = "选择字幕文件",
+  size = 42
+) {
   const file = target.querySelector("input")!;
+  const click = vi.spyOn(file, "click").mockImplementation(() => {});
+  button(label)!.click();
+  expect(click).toHaveBeenCalledOnce();
+  click.mockRestore();
+  Object.defineProperty(file, "value", {
+    configurable: true,
+    writable: true,
+    value: source === null ? "" : "subtitles.srt",
+  });
   Object.defineProperty(file, "files", {
     configurable: true,
-    value: [{ size, text: async () => source }],
+    value: source === null ? [] : [{ size, text: async () => source }],
   });
   file.dispatchEvent(new Event("change"));
+  expect(file.value).toBe("");
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
@@ -135,11 +155,14 @@ describe("media subtitle import with the standard resource uploader", () => {
     async (dir) => {
       await mount(dir);
       await select();
-      await select("WEBVTT\n\n00:00.000 --> 00:02.000\nHello");
+      await select("WEBVTT\n\n00:00.000 --> 00:02.000\nHello", "导入译文");
       const file = dir === "video" ? video : audio;
       mocks.fileOpen.mockResolvedValue([file]);
       target.querySelector<HTMLElement>(".browse-btn")!.click();
-      expect(mocks.fileOpen).toHaveBeenCalledWith(expect.any(String), false);
+      expect(mocks.fileOpen).toHaveBeenCalledWith(
+        dir === "video" ? "video/mp4" : ".mp3,.wav",
+        false
+      );
       await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
       const data = mocks.create.mock.calls[0][0];
       expect(data).toMatchObject({ file_id: 31, name: file.name });
@@ -152,6 +175,84 @@ describe("media subtitle import with the standard resource uploader", () => {
       expect(target.textContent).not.toContain("已导入");
     }
   );
+
+  it.each(["audio", "video"] as const)(
+    "preserves both %s tracks if a replacement is invalid or cancelled",
+    async (dir) => {
+      await mount(dir);
+      await select();
+      await select(text.replace("你好", "Hello"), "导入译文");
+      expect(target.textContent).toContain("替换当前原文并移除译文");
+      await select(null, "重选原字幕");
+      expect(mocks.error).not.toHaveBeenCalled();
+      await select("invalid", "重选原字幕");
+      expect(mocks.error).toHaveBeenCalledOnce();
+      expect(target.textContent).toContain("含译文");
+      drop(dir === "video" ? video : audio);
+      await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+      expect(JSON.parse(mocks.create.mock.calls[0][0].info).subtitles).toEqual([
+        { start: 0, end: 2, text: "你好", translation: "Hello" },
+      ]);
+    }
+  );
+
+  it("replaces the whole group only after reading and allows a new translation", async () => {
+    await mount();
+    await select();
+    await select(text.replace("你好", "Hello"), "导入译文");
+    let complete!: (value: string) => void;
+    await select(
+      new Promise<string>((resolve) => {
+        complete = resolve;
+      }),
+      "重选原字幕"
+    );
+    expect(target.textContent).toContain("含译文");
+    drop(audio);
+    expect(mocks.upload).not.toHaveBeenCalled();
+    complete(text.replace("你好", "再见"));
+    await vi.waitFor(() => expect(button("导入译文")).toBeDefined());
+    expect(target.textContent).not.toContain("含译文");
+    await select(text.replace("你好", "Bye"), "导入译文");
+    drop(audio);
+    await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+    expect(JSON.parse(mocks.create.mock.calls[0][0].info).subtitles).toEqual([
+      { start: 0, end: 2, text: "再见", translation: "Bye" },
+    ]);
+  });
+
+  it("can reselect the same original before adding a translation", async () => {
+    await mount();
+    await select();
+    await select(text, "重选原字幕");
+    expect(button("导入译文")).toBeDefined();
+    expect(button("移除字幕")).toBeDefined();
+    expect(mocks.error).not.toHaveBeenCalled();
+  });
+
+  it("accepts the same MP3 again in a fresh audio picker", async () => {
+    await mount();
+    const { fileOpen } = await import("@/assets/js/file/base");
+    mocks.fileOpen.mockImplementation(fileOpen);
+    const pickers: HTMLInputElement[] = [];
+    vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(function (
+      this: HTMLInputElement
+    ) {
+      pickers.push(this);
+      Object.defineProperty(this, "files", { value: [audio] });
+      this.dispatchEvent(new Event("change"));
+    });
+    for (const count of [1, 2]) {
+      button("浏览文件")!.click();
+      await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(count));
+      open.value = false;
+      await nextTick();
+      open.value = true;
+      await nextTick();
+    }
+    expect(pickers[0].accept).toBe(".mp3,.wav");
+    expect(pickers[0]).not.toBe(pickers[1]);
+  });
 
   it("keeps non-media and non-admin uploads unchanged", async () => {
     await mount("picture");
@@ -174,10 +275,7 @@ describe("media subtitle import with the standard resource uploader", () => {
     drop(audio, audio);
     expect(mocks.error).toHaveBeenCalledTimes(2);
     expect(mocks.upload).not.toHaveBeenCalled();
-    const remove = Array.from(target.querySelectorAll("button")).find(
-      (button) => button.textContent?.includes("移除字幕")
-    );
-    remove!.click();
+    button("移除字幕")!.click();
     await nextTick();
     drop(audio, audio);
     await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
@@ -238,10 +336,10 @@ describe("media subtitle import with the standard resource uploader", () => {
 
   it("rejects oversized files and mismatched translations without losing the original", async () => {
     await mount();
-    await select(text, 512 * 1024 + 1);
+    await select(text, "选择字幕文件", 512 * 1024 + 1);
     expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("512 KB"));
     await select();
-    await select(text.replace("02,000", "03,000"));
+    await select(text.replace("02,000", "03,000"), "导入译文");
     expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("不匹配"));
     drop(audio);
     await vi.waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());

@@ -212,12 +212,43 @@ function parsePoint(node: MetaNode, type: PointType): EntityInfo {
   };
 }
 
+function mediaSubtitleLookup(resources: metaInfo["resources"]) {
+  const byId = new Map<string, metaInfo["resources"][number]>();
+  for (const item of Array.isArray(resources) ? resources : []) {
+    if (item?.id == null) continue;
+    const id = String(item.id);
+    const previous = byId.get(id);
+    // A typed record supersedes a legacy link, even for non-media assets.
+    if (
+      !previous ||
+      (item.type != null &&
+        (previous.type == null || item.hasSubtitle === true))
+    ) {
+      byId.set(id, item);
+    }
+  }
+
+  // Only parse referenced media, caching both valid and invalid inline cues.
+  const inline = new Map<string, boolean>();
+  return (id: string, type: "audio" | "video") => {
+    const item = byId.get(id);
+    if (!item || (item.type != null && item.type !== type)) return false;
+    if (item.type === type && item.hasSubtitle === true) return true;
+    let available = inline.get(id);
+    if (available === undefined) {
+      available = readAudioSubtitles(item.info).length > 0;
+      inline.set(id, available);
+    }
+    return available;
+  };
+}
+
 // Traverse once in display order. A malformed node must not hide its valid
 // children, siblings or the independently loaded event catalog.
 function walk(
   root: MetaNode,
   acc: MetaResourceIndex,
-  subtitles: ReadonlyMap<string, string | undefined>,
+  hasSubtitles: ReturnType<typeof mediaSubtitleLookup>,
   onModel?: OnModel
 ) {
   const pending = [root];
@@ -241,8 +272,10 @@ function walk(
         (kind === "video" || kind === "sound") &&
         (typeof id === "number" || typeof id === "string")
       ) {
-        point.hasSubtitles =
-          subtitles.get(String(id)) === (kind === "sound" ? "audio" : "video");
+        point.hasSubtitles = hasSubtitles(
+          String(id),
+          kind === "sound" ? "audio" : "video"
+        );
       }
       if (
         kind === "polygen" &&
@@ -290,23 +323,7 @@ export function buildMetaResourceIndex(
       : { inputs: [], outputs: [] },
   };
   if (data) {
-    // The API may return a link per occurrence. Cache negative results too,
-    // and trust only hasSubtitle for library bindings.
-    const subtitles = new Map<string, string | undefined>();
-    for (const item of Array.isArray(meta.resources) ? meta.resources : []) {
-      if (item?.id == null || (item.type !== "audio" && item.type !== "video"))
-        continue;
-      const id = String(item.id);
-      if (item.hasSubtitle === true) {
-        subtitles.set(id, item.type);
-      } else if (!subtitles.has(id)) {
-        subtitles.set(
-          id,
-          readAudioSubtitles(item.info).length ? item.type : undefined
-        );
-      }
-    }
-    walk(data, index, subtitles, onModel);
+    walk(data, index, mediaSubtitleLookup(meta.resources), onModel);
   }
   return index;
 }

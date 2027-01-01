@@ -19,6 +19,7 @@
                   <source v-if="file !== null" id="src" :src="file" />
                 </video>
                 <InlineSubtitlePreview
+                  ref="subtitlePreview"
                   v-if="videoData"
                   :resource="videoData"
                   :player="mediaRef"
@@ -54,6 +55,7 @@
             v-if="videoData"
             :resource="videoData"
             :player="mediaRef"
+            @edit="subtitlePreview?.clearForEdit()"
             @saved="updateSubtitles"
           ></MediaSubtitleBinding>
           <br />
@@ -81,6 +83,9 @@ const router = useRouter();
 
 const videoData = ref<ResourceInfo | null>(null);
 const mediaRef = ref<HTMLMediaElement | null>(null);
+const subtitlePreview = ref<InstanceType<typeof InlineSubtitlePreview> | null>(
+  null
+);
 function updateSubtitles(id: number, patch: Pick<ResourceInfo, "info">) {
   if (videoData.value?.id === id) videoData.value.info = patch.info;
 }

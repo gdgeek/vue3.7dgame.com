@@ -253,7 +253,7 @@ const {
   remove: deleteAudio,
 });
 
-const fileType = "audio/mp3, audio/wav";
+const fileType = ".mp3,.wav";
 
 const mediaRef = ref<HTMLMediaElement | null>(null);
 watch(currentAudio, () => mediaRef.value?.pause(), { flush: "sync" });

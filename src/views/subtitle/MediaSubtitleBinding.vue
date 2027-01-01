@@ -40,6 +40,7 @@ const props = defineProps<{
   player: HTMLMediaElement | null;
 }>();
 const emit = defineEmits<{
+  edit: [];
   saved: [id: number, patch: Pick<ResourceInfo, "info">];
 }>();
 const domain = useDomainStore();
@@ -60,6 +61,7 @@ watch([() => props.resource.id, canEdit], () => (opened.value = false));
 
 function edit() {
   props.player?.pause();
+  emit("edit");
   opened.value = true;
 }
 function onSaved({ id, info }: ResourceInfo) {

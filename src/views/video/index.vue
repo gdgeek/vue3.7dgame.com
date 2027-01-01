@@ -133,6 +133,7 @@
             v-if="viewDialogVisible && currentVideo"
             :resource="currentVideo"
             :player="mediaRef"
+            @edit="subtitlePreview?.clearForEdit()"
             @saved="updateDisplayedResource"
           ></MediaSubtitleBinding>
         </template>
@@ -147,6 +148,7 @@
               class="video-preview"
             ></video>
             <InlineSubtitlePreview
+              ref="subtitlePreview"
               v-if="currentVideo"
               :resource="currentVideo"
               :player="mediaRef"
@@ -254,6 +256,9 @@ const {
 const fileType = "video/mp4";
 
 const mediaRef = ref<HTMLMediaElement | null>(null);
+const subtitlePreview = ref<InstanceType<typeof InlineSubtitlePreview> | null>(
+  null
+);
 watch(currentVideo, () => mediaRef.value?.pause(), { flush: "sync" });
 const getVideoAspectRatio = (item: ResourceInfo) =>
   getAspectRatioFromInfo(item.info);

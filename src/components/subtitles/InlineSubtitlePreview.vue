@@ -1,7 +1,11 @@
 <template>
   <div v-if="cues.length" class="inline-caption" :class="resource.type">
-    <Transition name="subtitle-fade">
-      <p v-if="lines.length">
+    <Transition name="subtitle-fade" mode="out-in">
+      <p
+        v-if="lines.length"
+        :key="resource.type === 'audio' ? lines.join('\n') : undefined"
+        :tabindex="resource.type === 'audio' ? 0 : undefined"
+      >
         <span v-for="(line, i) in lines" :key="i">{{ line }}</span>
       </p>
     </Transition>
@@ -23,8 +27,20 @@ const cues = computed(() => readAudioSubtitles(props.resource.info));
 const lines = computed(() => subtitleLinesAt(cues.value, time.value));
 const player = computed(() => props.player);
 const clear = () => (time.value = -1);
-watch([player, () => props.resource.id], clear);
-useEventListener(player, ["timeupdate", "seeking"], () => {
+// pause() may queue a final timeupdate after the editor has opened.
+let waitForPlayback = false;
+function clearForEdit() {
+  waitForPlayback = true;
+  clear();
+}
+defineExpose({ clearForEdit });
+watch([player, () => props.resource.id], () => {
+  waitForPlayback = false;
+  clear();
+});
+useEventListener(player, ["play", "seeking", "timeupdate"], (event) => {
+  if (waitForPlayback && event.type === "timeupdate") return;
+  waitForPlayback = false;
   time.value = player.value?.currentTime ?? -1;
 });
 useEventListener(player, ["ended", "emptied"], clear);
@@ -61,6 +77,14 @@ useEventListener(player, "pause", () => {
   white-space: pre-line;
   background: rgb(0 0 0 / 78%);
   border-radius: 5px;
+}
+
+.inline-caption.audio p {
+  box-sizing: border-box;
+  max-height: 48px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
 }
 
 .inline-caption span {

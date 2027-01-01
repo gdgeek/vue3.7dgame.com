@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createApp, h, nextTick, reactive, type App } from "vue";
+import { createApp, h, nextTick, reactive, ref, type App } from "vue";
 import type { ResourceInfo } from "@/api/v1/resources/model";
 import MediaSubtitleBinding from "@/views/subtitle/MediaSubtitleBinding.vue";
 import InlineSubtitlePreview from "@/components/subtitles/InlineSubtitlePreview.vue";
@@ -65,10 +65,16 @@ function mount(kind: "audio" | "video", owner = "owner") {
   const saved = vi.fn((id: number, patch: Pick<ResourceInfo, "info">) => {
     if (resource.id === id) Object.assign(resource, patch);
   });
+  const preview = ref<InstanceType<typeof InlineSubtitlePreview> | null>(null);
   app = createApp({
     render: () => [
-      h(MediaSubtitleBinding, { resource, player, onSaved: saved }),
-      h(InlineSubtitlePreview, { resource, player }),
+      h(MediaSubtitleBinding, {
+        resource,
+        player,
+        onSaved: saved,
+        onEdit: () => preview.value?.clearForEdit(),
+      }),
+      h(InlineSubtitlePreview, { ref: preview, resource, player }),
     ],
   });
   app.component("ElButton", { template: "<button><slot /></button>" });
@@ -148,3 +154,49 @@ describe.each(["audio", "video"] as const)(
     });
   }
 );
+
+it("keeps a paused video caption until edit, then ignores the queued timeupdate until playback or seeking", async () => {
+  const { player } = mount("video");
+  const caption = () => host.querySelector(".inline-caption p");
+  await nextTick();
+  player.currentTime = 1;
+  player.dispatchEvent(new Event("timeupdate"));
+  player.dispatchEvent(new Event("pause"));
+  await nextTick();
+  expect(caption()?.textContent).toBe("入口Entrance");
+  findButton("编辑双语字幕").click();
+  player.dispatchEvent(new Event("timeupdate"));
+  await vi.waitFor(() => expect(caption()).toBeNull());
+  await vi.waitFor(() => expect(findButton("关闭")).toBeDefined());
+  findButton("关闭").click();
+  await nextTick();
+  expect(caption()).toBeNull();
+  player.dispatchEvent(new Event("play"));
+  await vi.waitFor(() => expect(caption()?.textContent).toBe("入口Entrance"));
+});
+
+it("lets keyboard users scroll a long audio cue and resets the viewport for the next cue", async () => {
+  const { player, resource } = mount("audio");
+  resource.info = JSON.stringify({
+    subtitles: [
+      { start: 0, end: 3, text: "长字幕".repeat(75) },
+      { start: 3, end: 6, text: "下一条" },
+    ],
+  });
+  await nextTick();
+  const caption = () =>
+    host.querySelector<HTMLElement>(".inline-caption.audio p")!;
+  player.currentTime = 1;
+  player.dispatchEvent(new Event("timeupdate"));
+  await nextTick();
+  expect(caption().tabIndex).toBe(0);
+  caption().scrollTop = 20;
+  player.currentTime = 2;
+  player.dispatchEvent(new Event("timeupdate"));
+  await nextTick();
+  expect(caption().scrollTop).toBe(20);
+  player.currentTime = 4;
+  player.dispatchEvent(new Event("timeupdate"));
+  await vi.waitFor(() => expect(caption()?.textContent).toBe("下一条"));
+  expect(caption().scrollTop).toBe(0);
+});
