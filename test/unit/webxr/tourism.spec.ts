@@ -259,6 +259,35 @@ describe("tourism Blockly runtime", () => {
   });
 });
 describe("tourism rendering and playback", () => {
+  it("isolates cropped video shaders and keeps full or invalid frames unchanged", () => {
+    function surface(uvRect?: unknown) {
+      const screen = new T.Mesh(
+        new T.PlaneGeometry(),
+        new T.MeshBasicMaterial()
+      );
+      configureSurface(screen, { uvRect }, true);
+      const shader = {
+        uniforms: {},
+        fragmentShader: "#include <map_fragment>",
+      } as Parameters<T.Material["onBeforeCompile"]>[0];
+      screen.material.onBeforeCompile(shader, {} as T.WebGLRenderer);
+      return {
+        key: screen.material.customProgramCacheKey(),
+        bounds: shader.uniforms.xrVideoCrop?.value?.toArray(),
+      };
+    }
+    const full = surface();
+    expect(full.bounds).toBeUndefined();
+    expect(surface({ x: 0, y: 0, width: 1, height: 1 })).toEqual(full);
+    expect(surface({ y: 0.75, height: 0.5 })).toEqual(full);
+    expect(surface({ width: 0 })).toEqual(full);
+    const top = surface({ y: 0.5, height: 0.5 });
+    const bottom = surface({ height: 0.5 });
+    expect(top.key).not.toBe(full.key);
+    expect(top.key).toBe(bottom.key);
+    expect(top.bounds).toEqual([0, 0.5, 1, 1]);
+    expect(bottom.bounds).toEqual([0, 0, 1, 0.5]);
+  });
   it("keeps crop coordinates, additive blend and video texture on key changes", () => {
     const map = new T.Texture();
     const screen = new T.Mesh(

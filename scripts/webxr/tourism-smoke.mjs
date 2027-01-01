@@ -66,6 +66,39 @@ try {
       gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
       return Array.from(pixel.slice(0, 3));
     }
+    // Linear filtering must not pull the surrounding blue into any edge,
+    // even when only one source texel survives the crop.
+    function border(width) {
+      const source = document.createElement("canvas");
+      source.width = source.height = 16;
+      const context = source.getContext("2d");
+      context.fillStyle = "blue";
+      context.fillRect(0, 0, 16, 16);
+      context.fillStyle = "red";
+      context.fillRect(4, 4, width, width);
+      const texture = new T.CanvasTexture(source);
+      texture.generateMipmaps = false;
+      texture.minFilter = T.LinearFilter;
+      const panel = new T.Mesh(
+        new T.PlaneGeometry(2, 2),
+        new T.MeshBasicMaterial({ map: texture })
+      );
+      const uvRect = {
+        x: 4 / 16,
+        y: 1 - (4 + width) / 16,
+        width: width / 16,
+        height: width / 16,
+      };
+      configureSurface(panel, { uvRect }, true);
+      scene.add(panel);
+      const corners = [read(0, 0), read(63, 0), read(0, 63), read(63, 63)];
+      scene.remove(panel);
+      panel.material.dispose();
+      panel.geometry.dispose();
+      texture.dispose();
+      return corners;
+    }
+    const corners = [...border(8), ...border(1)];
     const canvas = document.createElement("canvas");
     canvas.width = 4;
     canvas.height = 4;
@@ -201,11 +234,16 @@ try {
     videoTexture.needsUpdate = true;
     player.update(0.01);
     const time = media.currentTime;
+    // The discarded half is blue. Inspect the first raster row on both
+    // sides of the black/red boundary, not just the interior of the video.
+    const edgeBefore = [read(12, 0), read(52, 0)];
     command("point.play_particle", "videoKeyOn");
+    const edgeKeyed = [read(12, 0), read(52, 0)];
     const clearPixel = read(12, 10),
       opaquePixel = read(52, 10);
     command("point.play_particle", "videoKeyOff");
     const blackPixel = read(12, 10);
+    const edgeRestored = [read(12, 0), read(52, 0)];
     const continuous =
       media.currentTime >= time && mesh.material.map === videoTexture;
     await finished;
@@ -215,6 +253,9 @@ try {
     map.dispose();
     renderer.dispose();
     const video = {
+      edgeBefore,
+      edgeKeyed,
+      edgeRestored,
       events,
       caption,
       clearPixel,
@@ -224,6 +265,7 @@ try {
     };
     return {
       video,
+      corners,
       before,
       keyed,
       colored,
@@ -235,7 +277,7 @@ try {
       base,
     };
   });
-  console.log(samples);
+  console.log(JSON.stringify(samples));
   assert.deepEqual(errors, []);
   const black = [0, 0, 0],
     green = [0, 255, 0],
@@ -246,6 +288,18 @@ try {
     samples.video.clearPixel[1] > 240 && samples.video.opaquePixel[0] > 240
   );
   assert(Math.max(...samples.video.blackPixel) < 12);
+  for (const [left, right] of [
+    samples.video.edgeBefore,
+    samples.video.edgeKeyed,
+    samples.video.edgeRestored,
+  ]) {
+    assert(left[2] < 12 && right[2] < 12, "blue leaked across video crop");
+    assert(right[0] > 240);
+  }
+  assert(Math.max(...samples.video.edgeBefore[0]) < 12);
+  assert(samples.video.edgeKeyed[0][1] > 240);
+  assert(Math.max(...samples.video.edgeRestored[0]) < 12);
+  for (const corner of samples.corners) assert.deepEqual(corner, red);
   assert.deepEqual(samples.before, black);
   assert.deepEqual(samples.keyed, green);
   assert.deepEqual(samples.colored, red);

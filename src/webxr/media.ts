@@ -4,12 +4,30 @@ type Row = Record<string, unknown>;
 const record = (v: unknown): Row =>
   typeof v === "object" && v !== null ? (v as Row) : {};
 
+// Clamp only the lookup so interior pixels keep their authored UVs.
+// A half texel isolates bilinear samples. Subsampled video can also carry
+// chroma from the adjacent row/column into the first decoded texel, so use
+// the second texel center where the crop is wide enough. Never inset an
+// uncut side. Query the actual GPU frame size to handle resolution changes.
+const croppedVideoMap = `
+#ifdef USE_MAP
+  vec2 frameSize = max(vec2(textureSize(map, 0)), vec2(1.0));
+  vec2 span = xrVideoCrop.zw - xrVideoCrop.xy;
+  vec2 margin = min(0.5 * span, (0.5 + step(vec2(4.0), span * frameSize)) / frameSize);
+  vec2 lower = xrVideoCrop.xy + margin * sign(xrVideoCrop.xy);
+  vec2 upper = xrVideoCrop.zw - margin * sign(1.0 - xrVideoCrop.zw);
+  vec2 xrVideoUv = clamp(vMapUv, lower, upper);
+#endif
+${T.ShaderChunk.map_fragment.replace("vMapUv", "xrVideoUv")}
+`;
+
 export function configureSurface(
   mesh: T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>,
   data: Row,
   video: boolean
 ) {
   const crop = record(data.uvRect);
+  let bounds: T.Vector4 | undefined;
   const x = crop.x ?? 0,
     y = crop.y ?? 0,
     w = crop.width ?? 1,
@@ -21,6 +39,8 @@ export function configureSurface(
     typeof h === "number" &&
     x >= 0 &&
     y >= 0 &&
+    x < 1 &&
+    y < 1 &&
     w > 0 &&
     h > 0 &&
     x + w <= 1.000001 &&
@@ -30,6 +50,10 @@ export function configureSurface(
     for (let i = 0; i < uv.count; i++)
       uv.setXY(i, x + w * uv.getX(i), y + h * uv.getY(i));
     uv.needsUpdate = true;
+    const right = Math.min(1, x + w),
+      top = Math.min(1, y + h);
+    if (video && (x > 0 || y > 0 || right < 1 || top < 1))
+      bounds = new T.Vector4(x, y, right, top);
   }
   const mat = mesh.material;
   if (data.blendMode === "additive") mat.blending = T.AdditiveBlending;
@@ -39,12 +63,17 @@ export function configureSurface(
   // black key in display space, without touching the decoder or blend mode.
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.xrBlackKey = key;
+    if (bounds) {
+      shader.uniforms.xrVideoCrop = { value: bounds };
+      shader.fragmentShader =
+        "uniform vec4 xrVideoCrop;\n" + shader.fragmentShader;
+    }
     shader.fragmentShader =
       "uniform float xrBlackKey;\n" +
       shader.fragmentShader.replace(
         "#include <map_fragment>",
         `
-      #include <map_fragment>
+      ${bounds ? croppedVideoMap : "#include <map_fragment>"}
       if (xrBlackKey > 0.5) {
         float peak=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
         float level=peak<0.0031308?peak*12.92:1.055*pow(peak,1.0/2.4)-0.055;
@@ -52,7 +81,8 @@ export function configureSurface(
       }`
       );
   };
-  mat.customProgramCacheKey = () => "xr-video-key-v1";
+  mat.customProgramCacheKey = () =>
+    bounds ? "xr-video-key-crop-v2" : "xr-video-key-v1";
   return (on: boolean) => {
     key.value = on ? 1 : 0;
   };
