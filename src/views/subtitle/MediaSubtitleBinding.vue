@@ -4,6 +4,7 @@
       v-if="domain.subtitleEnabled"
       :key="resource.id"
       :media-id="resource.id"
+      @changed="notifyMediaSubtitles(resource)"
     ></SubtitleBindingEditor>
     <section class="inline-subtitles" aria-label="内嵌双语字幕">
       <div>
@@ -27,6 +28,7 @@ import { computed, defineAsyncComponent, ref, watch } from "vue";
 import type { ResourceInfo } from "@/api/v1/resources/model";
 import { useDomainStore } from "@/store/modules/domain";
 import { useUserStore } from "@/store/modules/user";
+import { notifyMediaSubtitles } from "@/composables/useMediaSubtitleUpdates";
 import { readAudioSubtitles } from "@/utils/audioSubtitles";
 
 const SubtitleBindingEditor = defineAsyncComponent(
@@ -65,7 +67,9 @@ function edit() {
   opened.value = true;
 }
 function onSaved({ id, info }: ResourceInfo) {
-  if (props.resource.id === id) emit("saved", id, { info });
+  if (props.resource.id !== id || !canEdit.value) return;
+  notifyMediaSubtitles(props.resource);
+  emit("saved", id, { info });
 }
 </script>
 

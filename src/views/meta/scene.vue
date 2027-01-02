@@ -297,6 +297,7 @@ import type {
   ScriptDraftVersion,
   ScriptSaveTrigger,
 } from "@/composables/useScriptEditorBase";
+import { useMediaSubtitleUpdates } from "@/composables/useMediaSubtitleUpdates";
 import { useIframeMessaging } from "@/composables/useIframeMessaging";
 import { useSceneSaveGuard } from "@/composables/useSceneSaveGuard";
 import {
@@ -1219,6 +1220,7 @@ const selected = async (info: CardInfo, replace: boolean = false) => {
     }
     return;
   }
+  trackPickedMedia(info.context as ResourceInfo);
   if (replace) {
     sendRequest("replace-resource", info.context as Record<string, unknown>);
   } else {
@@ -1303,6 +1305,13 @@ const editorLoading = useEditorLoading({
   },
   target: () => `${id.value}:${src.value}:${editorFrameKey.value}`,
   probe: () => requestEditor("webmcp-get-entity-state", { progressOnly: true }),
+});
+const trackPickedMedia = useMediaSubtitleUpdates({
+  ready: () => editorLoading.ready.value,
+  owner: () =>
+    JSON.stringify([userStore.userInfo?.id, id.value, editorFrameKey.value]),
+  resources: () => (metaDetail.value as metaInfo | null)?.resources,
+  send: sendRequest,
 });
 const canInteract = computed(
   () =>

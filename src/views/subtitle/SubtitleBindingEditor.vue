@@ -205,6 +205,7 @@ import { uploadSubtitle } from "./uploadSubtitle";
 
 type Asset = { id: number; name: string };
 type Binding = { subtitle: Asset | null };
+const emit = defineEmits<{ changed: [] }>();
 const props = defineProps<{ mediaId: number }>();
 const endpoint = `/v1/resources/${props.mediaId}/subtitle`;
 const controller = new AbortController();
@@ -368,6 +369,7 @@ async function upload(event: Event) {
       options
     );
     current.value = data.subtitle;
+    emit("changed");
     editing.value = false;
     focusChoiceButton();
   } catch (e) {
@@ -391,6 +393,7 @@ async function save(target: number | null) {
       options
     );
     current.value = data.subtitle;
+    emit("changed");
     editing.value = false;
     focusChoiceButton();
   } catch (e) {

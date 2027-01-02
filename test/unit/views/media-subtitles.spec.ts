@@ -4,6 +4,10 @@ import type { ResourceInfo } from "@/api/v1/resources/model";
 import MediaSubtitleBinding from "@/views/subtitle/MediaSubtitleBinding.vue";
 import InlineSubtitlePreview from "@/components/subtitles/InlineSubtitlePreview.vue";
 
+const notify = vi.hoisted(() => vi.fn());
+vi.mock("@/composables/useMediaSubtitleUpdates", () => ({
+  notifyMediaSubtitles: notify,
+}));
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   put: vi.fn(),
@@ -107,10 +111,13 @@ describe.each(["audio", "video"] as const)(
       translation.value = "Entry";
       translation.dispatchEvent(new Event("input"));
       await nextTick();
+      expect(notify).not.toHaveBeenCalled();
       findButton("保存字幕").click();
       await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
       expect(api.write).toHaveBeenCalledWith("12", { info: resource.info });
       expect(saved).toHaveBeenCalledWith(12, { info: resource.info });
+      expect(notify).toHaveBeenCalledOnce();
+      expect(notify).toHaveBeenCalledWith(resource);
       expect(resource.hasSubtitle).toBe(true);
       expect(api.put).not.toHaveBeenCalled();
       expect(host.textContent).toContain("已绑定 · 导览.srt");
@@ -124,6 +131,7 @@ describe.each(["audio", "video"] as const)(
         expect.anything()
       );
       expect(api.write).toHaveBeenCalledOnce();
+      expect(notify).toHaveBeenCalledTimes(2);
       player.currentTime = 1;
       player.dispatchEvent(new Event("seeking"));
       await nextTick();
